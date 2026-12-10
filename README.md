@@ -20,7 +20,11 @@ A local web inbox for [Claude Code](https://claude.com/claude-code) (and other M
 git clone https://github.com/ankitkumar746/asyncPrompts.git && cd asyncPrompts
 npm ci && npm run build
 claude mcp add --scope user asyncPrompts -- node "$(pwd)/dist/server/index.js"
-claude --dangerously-load-development-channels server:asyncPrompts
+
+# A short command for Claude with live delivery (bash: use ~/.bashrc)
+echo "alias claude-ap='claude --dangerously-load-development-channels server:asyncPrompts'" >> ~/.zshrc
+source ~/.zshrc
+claude-ap
 ```
 
 Then ask Claude: _"Plan the checkout feature and ask me whatever you need via asyncPrompts."_
@@ -112,6 +116,17 @@ Start Claude Code with **live delivery** turned on:
 ```bash
 claude --dangerously-load-development-channels server:asyncPrompts
 ```
+
+To skip typing the flag every time, add a short alias to your shell (zsh shown;
+for bash use `~/.bashrc`), then start Claude with `claude-ap`:
+
+```bash
+echo "alias claude-ap='claude --dangerously-load-development-channels server:asyncPrompts'" >> ~/.zshrc
+source ~/.zshrc
+```
+
+It's a separate name on purpose: aliasing `claude` itself would put the flag in
+front of every `claude` command, including `claude mcp …`.
 
 Then ask Claude something that needs your input, for example _"Plan the
 checkout feature and ask me whatever you need via asyncPrompts."_ Claude
