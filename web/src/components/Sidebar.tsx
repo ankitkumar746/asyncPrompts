@@ -197,6 +197,11 @@ export function Sidebar({
   );
 }
 
+/** Why a menu item can't be used right now, shown under its label. */
+const Why = ({ children }: { children: string }) => (
+  <span className="prio-menu__why">{children}</span>
+);
+
 /** A project's "⋯" menu: clear its resolved cards, or remove it. */
 function ProjectMenu({
   project,
@@ -354,24 +359,24 @@ function ProjectMenu({
                 role="menuitem"
                 className="prio-menu__item"
                 aria-disabled={project.resolved === 0 || busy || undefined}
-                title={project.resolved === 0 ? 'No resolved cards' : undefined}
                 onClick={() => {
                   if (project.resolved > 0) void run(() => client.clear(project.key));
                 }}
               >
                 Clear resolved cards
+                {project.resolved === 0 && <Why>No resolved cards yet</Why>}
               </button>
               <button
                 type="button"
                 role="menuitem"
                 className="prio-menu__item"
                 aria-disabled={live || undefined}
-                title={live ? 'Close its Claude sessions first.' : undefined}
                 onClick={() => {
                   if (!live) setConfirming(true);
                 }}
               >
                 Remove project…
+                {live && <Why>Close its Claude sessions first</Why>}
               </button>
             </div>
           )}
