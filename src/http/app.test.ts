@@ -840,6 +840,12 @@ describe('hub routes (the sidebar)', () => {
           throw new DomainError('invalid_state', 'Close its Claude sessions first.');
         stores.delete(key);
       },
+      renamed: new Map<string, string>(),
+      renameProject(key: string, name: string) {
+        if (!stores.has(key)) throw new DomainError('not_found', 'No such project.');
+        if (name.length > 80) throw new DomainError('invalid', 'Too long.');
+        this.renamed.set(key, name);
+      },
     };
     const emit = (e: import('../hub/hub.js').HubEvent) => {
       for (const l of listeners) l(e);
@@ -1063,6 +1069,25 @@ describe('hub routes (the sidebar)', () => {
       );
     } finally {
       ac.abort();
+      await server.close();
+    }
+  });
+
+  it('PATCH renames a project; a bad body is 400 and an unknown key 404', async () => {
+    const setup = hubSetup();
+    const { server, api } = await serve(setup);
+    try {
+      const rename = (key: string, body: unknown) =>
+        api(`/api/projects/${key}`, { method: 'PATCH', body: JSON.stringify(body) });
+      const ok = await rename('k1', { name: 'Shop API' });
+      expect(ok.status).toBe(200);
+      expect(await json(ok)).toEqual({ ok: true });
+      expect(setup.hub.renamed.get('k1')).toBe('Shop API');
+      expect((await rename('k1', { name: 42 })).status).toBe(400);
+      expect((await rename('k1', { name: 'x'.repeat(81) })).status).toBe(400);
+      expect((await rename('zz', { name: 'x' })).status).toBe(404);
+      expect((await rename('0000000000000000', { name: 'x' })).status).toBe(404);
+    } finally {
       await server.close();
     }
   });

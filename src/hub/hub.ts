@@ -85,6 +85,8 @@ export const UNREADABLE_MESSAGE =
   "asyncPrompts can't read its saved cards for this folder (see hub.log)";
 
 const BLOB_NAME = /^[0-9a-f]{32}$/;
+/** The longest name the human can give a project. */
+const MAX_NAME = 80;
 
 export type { Notice, ProjectSummary };
 
@@ -105,6 +107,10 @@ export class Project {
   readonly unreadable: string | undefined;
   /** Removed by the human: never saved again. */
   #removed = false;
+  /** The human's name for the project, if they renamed it; wins over the session's. */
+  #label: string | undefined;
+  /** The name without a rename: the last session's, else the folder's. */
+  #defaultName: string;
 
   constructor(options: { home: string; path: string; name?: string; now?: () => number }) {
     this.path = options.path;
@@ -113,9 +119,11 @@ export class Project {
       onError: (err) => log.error(`could not save ${this.path}:`, err),
     });
     const loaded = this.files.load();
+    this.#defaultName = options.name ?? basename(options.path);
+    this.#label = loaded.state?.name;
     const session = {
       id: this.key,
-      name: options.name ?? basename(options.path),
+      name: this.#label ?? this.#defaultName,
       path: displayPath(options.path),
       delivery: 'poll' as const,
     };
@@ -149,6 +157,29 @@ export class Project {
       this.#linkFor(event.item.owner)?.offer(event.item, event.message);
     });
     this.refreshSession();
+  }
+
+  /** A session attached under `name`: the project takes it unless the human renamed it. */
+  sessionNamed(name: string): void {
+    this.#defaultName = name;
+    this.store.updateSession({ name: this.#label ?? name });
+  }
+
+  /** The human's name for the project; blank goes back to the default. Saved. */
+  rename(name: string): void {
+    if (this.unreadable !== undefined) {
+      throw new DomainError(
+        'invalid_state',
+        'Its saved cards can’t be read, so it can’t be renamed.',
+      );
+    }
+    const label = name.trim() || undefined;
+    if (label && label.length > MAX_NAME) {
+      throw new DomainError('invalid', `Keep the name to ${MAX_NAME} characters.`);
+    }
+    this.#label = label;
+    this.store.updateSession({ name: label ?? this.#defaultName });
+    this.files.scheduleSave(() => this.#saved());
   }
 
   /** Delete the project's files for good; nothing is saved after this. */
@@ -230,6 +261,7 @@ export class Project {
       ...this.store.snapshot(),
       path: this.path,
       attachments: this.store.attachments.refs(),
+      ...(this.#label ? { name: this.#label } : {}),
     };
   }
 
@@ -323,6 +355,7 @@ export class Hub {
         onHubEvent: (listener) => this.onHubEvent(listener),
         clearResolved: (key) => this.clearResolved(key),
         removeProject: (key) => this.removeProject(key),
+        renameProject: (key, name) => this.renameProject(key, name),
       },
       token: generateToken(),
       port: this.#options.port,
@@ -462,6 +495,12 @@ export class Hub {
     return this.#known(key).store.clearResolved().length;
   }
 
+  /** The human's "Rename…" for project `key`; blank resets it. */
+  renameProject(key: string, name: string): void {
+    this.#known(key).rename(name);
+    this.#emitHub({ type: 'projects' });
+  }
+
   /**
    * The human's "Remove project": its cards, open ones included, and its
    * files, for good. Only with no session connected, so no Claude session
@@ -575,8 +614,8 @@ export class Hub {
       this.#sessions.set(id, attached);
     }
     this.#stopIdle();
-    // The page names the project after the session that attached last.
-    store.updateSession({ name: hello.sessionName });
+    // The page names the project after the session that attached last, unless renamed.
+    p.sessionNamed(hello.sessionName);
     p.refreshSession();
     if (!previous) p.liveChanged(); // a replaced session never stopped being live
     this.#emitHub({ type: 'projects' });

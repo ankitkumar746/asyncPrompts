@@ -110,6 +110,38 @@ test('Clear resolved cards empties Resolved for that project only', async ({ pag
   await expect(clear).toHaveCSS('cursor', 'not-allowed');
 });
 
+test('Rename… names the project; Esc cancels and a blank name goes back to the folder', async ({
+  page,
+}) => {
+  await open(page);
+  await menuOf(page, 'shop-api').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  const form = page.getByRole('form', { name: 'Rename shop-api' });
+  const field = form.getByRole('textbox', { name: 'Name' });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('shop-api');
+  await field.fill('Shop API');
+  await field.press('Enter');
+  await expect(form).toBeHidden();
+  await expect(row(page, 'Shop API')).toBeVisible();
+
+  await page.reload(); // saved by the hub, not the tab
+  await expect(row(page, 'Shop API')).toBeVisible();
+
+  await menuOf(page, 'Shop API').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('Never mind');
+  await page.keyboard.press('Escape');
+  await expect(menuOf(page, 'Shop API')).toBeFocused();
+  await expect(row(page, 'Shop API')).toBeVisible();
+
+  await menuOf(page, 'Shop API').click();
+  await page.getByRole('menuitem', { name: 'Rename…' }).click();
+  await page.getByRole('textbox', { name: 'Name' }).fill('');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(row(page, 'shop-api')).toBeVisible();
+});
+
 test('Remove project… waits for its sessions to end; then the tab moves to another project', async ({
   page,
 }) => {
@@ -195,6 +227,8 @@ test('Remove project… can be confirmed from the keyboard', async ({ page }) =>
   await expect(row(page, 'homelab')).toContainText('Session ended');
   await menuOf(page, 'homelab').focus();
   await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeFocused();
+  await page.keyboard.press('ArrowDown'); // past Clear (nothing to clear)
   await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Remove project…' })).toBeFocused();
   await page.keyboard.press('Enter');

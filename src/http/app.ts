@@ -74,6 +74,8 @@ export interface HubView {
   clearResolved(key: string): number;
   /** Throws DomainError not_found, or invalid_state while a session is connected. */
   removeProject(key: string): void;
+  /** Throws DomainError not_found, or invalid for a name over 80 characters; blank resets. */
+  renameProject(key: string, name: string): void;
 }
 
 export interface AppOptions {
@@ -255,6 +257,13 @@ export function createApp(options: AppOptions): AppHandle {
   app.post('/api/projects/:key/clear', (c) =>
     c.json({ removed: hubView(c).clearResolved(projectKeyOf(c)) }),
   );
+
+  app.patch('/api/projects/:key', async (c) => {
+    const key = projectKeyOf(c);
+    const { name } = z.object({ name: z.string().max(200) }).parse(await readJson(c));
+    hubView(c).renameProject(key, name);
+    return c.json({ ok: true });
+  });
 
   app.delete('/api/projects/:key', (c) => {
     const key = projectKeyOf(c);

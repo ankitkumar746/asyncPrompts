@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Inbox } from '../core/inbox.js';
@@ -712,6 +712,39 @@ describe('Hub: every project, for the sidebar', () => {
         ?.store.list()
         .map((i) => i.id),
     ).toEqual(['open']);
+  });
+
+  it('renameProject sets a name that is saved, survives new sessions, and resets when blank', async () => {
+    const first = await startHub();
+    const s = await first.attach(hello(), new FakeTransport());
+    await call(first, s.sessionId, 'ask', card('db'));
+    const events: import('./hub.js').HubEvent[] = [];
+    first.onHubEvent((e) => events.push(e));
+    first.renameProject(s.projectKey, '  Shop API  ');
+    expect(first.projects()[0]?.name).toBe('Shop API');
+    expect(events).toContainEqual({ type: 'projects' });
+    expect(() => first.renameProject('0000000000000000', 'x')).toThrow(
+      expect.objectContaining({ code: 'not_found' }),
+    );
+    expect(() => first.renameProject(s.projectKey, 'x'.repeat(81))).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    // A session attaching again keeps the human's name.
+    const again = await first.attach(hello({ sessionName: 'demo' }), new FakeTransport());
+    expect(first.projects()[0]?.name).toBe('Shop API');
+    first.detach(again.sessionId);
+    first.detach(s.sessionId);
+    await first.close();
+
+    const second = await startHub();
+    expect(second.projects()[0]?.name).toBe('Shop API');
+    // Blank resets to the name it had without one: the folder's, with no session attached.
+    second.renameProject(s.projectKey, '   ');
+    expect(second.projects()[0]?.name).toBe(basename(folder));
+    await second.close();
+
+    const third = await startHub();
+    expect(third.projects()[0]?.name).toBe(basename(folder));
   });
 
   it('removeProject refuses while a session is attached, then deletes everything', async () => {

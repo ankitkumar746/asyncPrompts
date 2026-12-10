@@ -141,6 +141,12 @@ export function createHubClient(token: string) {
         method: 'POST',
         body: '{}',
       }),
+    /** Name the project for the page; blank goes back to the folder's name. */
+    rename: (key: string, name: string) =>
+      call<{ ok: true }>(token, `/api/projects/${encodeURIComponent(key)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ name }),
+      }),
     /** Remove the project, open cards included, for good (no session may be connected). */
     remove: (key: string) =>
       call<{ ok: true }>(token, `/api/projects/${encodeURIComponent(key)}`, { method: 'DELETE' }),

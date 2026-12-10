@@ -202,7 +202,7 @@ const Why = ({ children }: { children: string }) => (
   <span className="prio-menu__why">{children}</span>
 );
 
-/** A project's "⋯" menu: clear its resolved cards, or remove it. */
+/** A project's "⋯" menu: rename it, clear its resolved cards, or remove it. */
 function ProjectMenu({
   project,
   projects,
@@ -216,6 +216,8 @@ function ProjectMenu({
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -225,6 +227,7 @@ function ProjectMenu({
   const close = (refocus: boolean) => {
     setOpen(false);
     setConfirming(false);
+    setRenaming(false);
     setError(null);
     if (refocus) button.current?.focus();
   };
@@ -241,6 +244,7 @@ function ProjectMenu({
         markPressDismissed();
         setOpen(false);
         setConfirming(false);
+        setRenaming(false);
         setError(null);
       }
     };
@@ -252,6 +256,13 @@ function ProjectMenu({
     if (confirming) menu.current?.querySelector<HTMLElement>('.pmenu__cancel')?.focus();
   }, [confirming]);
 
+  useEffect(() => {
+    if (!renaming) return;
+    const field = menu.current?.querySelector<HTMLInputElement>('.pmenu__rename input');
+    field?.focus();
+    field?.select();
+  }, [renaming]);
+
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -259,10 +270,12 @@ function ProjectMenu({
       close(true);
       return;
     }
-    if (e.key === 'Tab' && confirming) {
-      // Keep focus between Cancel and Remove until one is chosen.
+    if (e.key === 'Tab' && (confirming || renaming)) {
+      // Keep focus inside the form until it is saved or cancelled.
       const choices = [
-        ...(menu.current?.querySelectorAll<HTMLElement>('.pmenu__actions button') ?? []),
+        ...(menu.current?.querySelectorAll<HTMLElement>(
+          '.pmenu__rename input, .pmenu__actions button',
+        ) ?? []),
       ];
       const at = choices.indexOf(document.activeElement as HTMLElement);
       e.preventDefault();
@@ -270,7 +283,7 @@ function ProjectMenu({
       return;
     }
     if (e.key === 'Tab') return close(false);
-    if (confirming || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+    if (confirming || renaming || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
     e.preventDefault();
     const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
     const at = items.indexOf(document.activeElement as HTMLElement);
@@ -317,7 +330,42 @@ function ProjectMenu({
       {open && (
         // biome-ignore lint/a11y/noStaticElementInteractions: keys of the menu inside
         <div ref={menu} className="prio-menu pmenu" onKeyDown={onKey}>
-          {confirming ? (
+          {renaming ? (
+            <form
+              className="pmenu__rename"
+              aria-label={`Rename ${project.name}`}
+              onSubmit={(e) => {
+                e.preventDefault();
+                void run(
+                  () => client.rename(project.key, name),
+                  () => button.current?.focus(),
+                );
+              }}
+            >
+              <label>
+                Name
+                <input
+                  type="text"
+                  value={name}
+                  maxLength={80}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </label>
+              <p className="pmenu__hint">Leave it blank to use the folder’s name.</p>
+              <div className="pmenu__actions">
+                <button
+                  type="button"
+                  className="btn btn--quiet pmenu__cancel"
+                  onClick={() => close(true)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className="btn" aria-disabled={busy || undefined}>
+                  Save
+                </button>
+              </div>
+            </form>
+          ) : confirming ? (
             <div
               className="pmenu__confirm"
               role="alertdialog"
@@ -354,6 +402,20 @@ function ProjectMenu({
             </div>
           ) : (
             <div id={menuId} role="menu" aria-label={`${project.name}`}>
+              <button
+                type="button"
+                role="menuitem"
+                className="prio-menu__item"
+                aria-disabled={project.unreadable || undefined}
+                onClick={() => {
+                  if (project.unreadable) return;
+                  setName(project.name);
+                  setRenaming(true);
+                }}
+              >
+                Rename…
+                {project.unreadable && <Why>Its saved cards can’t be read</Why>}
+              </button>
               <button
                 type="button"
                 role="menuitem"
