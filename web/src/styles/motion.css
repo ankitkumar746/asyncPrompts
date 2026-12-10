@@ -1,0 +1,119 @@
+/* Keyframes and the non-JS half of the motion system. Cards travelling between
+   sections are animated by `motion` layout animations (see components/Card.tsx). */
+@keyframes ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(2.8);
+    opacity: 0;
+  }
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes dot {
+  0%,
+  70%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+@keyframes shimmer {
+  to {
+    background-position: -60% 0;
+  }
+}
+@keyframes nudge {
+  20% {
+    transform: translateX(-5px);
+  }
+  50% {
+    transform: translateX(4px);
+  }
+  80% {
+    transform: translateX(-2px);
+  }
+}
+@keyframes landed {
+  0% {
+    box-shadow:
+      0 0 0 0 var(--c-accent),
+      var(--shadow-sheet);
+  }
+  30% {
+    box-shadow:
+      0 0 0 3px var(--c-accent-tint-2),
+      var(--shadow-sheet);
+  }
+  100% {
+    box-shadow:
+      0 0 0 3px transparent,
+      var(--shadow-sheet);
+  }
+}
+@keyframes bump {
+  35% {
+    transform: scale(1.35);
+    background: var(--c-accent);
+    color: var(--c-accent-ink);
+  }
+}
+.card.is-landed {
+  animation: landed 1100ms var(--ease-out) 300ms;
+}
+
+/* biome-ignore-start lint/complexity/noImportantStyles: these two blocks must beat every component rule */
+/* Theme switch: one calm cross-fade of every colour (class set by lib/theme.ts). */
+.theme-transition,
+.theme-transition *,
+.theme-transition *::before,
+.theme-transition *::after {
+  transition:
+    background-color var(--dur-theme) ease,
+    color var(--dur-theme) ease,
+    border-color var(--dur-theme) ease,
+    box-shadow var(--dur-theme) ease,
+    fill var(--dur-theme) ease,
+    stroke var(--dur-theme) ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+  .shimmer {
+    -webkit-text-fill-color: currentColor;
+    background: none;
+  }
+  .working__dots i {
+    opacity: 0.7;
+  }
+}
+/* biome-ignore-end lint/complexity/noImportantStyles: see above */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}

@@ -1,0 +1,107 @@
+/**
+ * Feedback #2: an approved card must not jump back to "Needs you" while
+ * Claude works on it; and a card can be folded to one line.
+ */
+import { expect, type Page, test } from '@playwright/test';
+import { startDemo } from '../scripts/demo-agent.js';
+
+type Demo = Awaited<ReturnType<typeof startDemo>>;
+let demo: Demo;
+
+test.beforeEach(async () => {
+  demo = await startDemo({ port: 0, open: false, scripted: false });
+});
+test.afterEach(async () => {
+  await demo.close();
+});
+
+const card = (page: Page, title: RegExp) => page.getByRole('article', { name: title });
+const open = async (page: Page) => {
+  await page.goto(demo.newLaunchUrl());
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('need you');
+};
+const ID = 'keyset-pagination';
+const TITLE = /keyset pagination/;
+
+test('an approved card stays under "Claude is working" while Claude reports progress', async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, TITLE)
+    .getByRole('button', { name: /^Approve/ })
+    .click();
+  await expect(card(page, TITLE).getByText(/Claude is working|hasn’t seen it/)).toBeVisible();
+  demo.store.agentReply(ID, {
+    text: 'Approved, building now; I will post the result here.',
+    work: { state: 'working', note: 'Migrating /orders: merge + tests (~20 min)' },
+  });
+  const c = card(page, TITLE);
+  await expect(
+    c.getByText('Claude is working: Migrating /orders: merge + tests (~20 min)'),
+  ).toBeVisible();
+  await expect(c.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+  // When Claude asks something, it comes back with the last answer shown.
+  demo.store.agentReply(ID, { text: 'Should the old offset links keep working?' });
+  await expect(card(page, TITLE).getByText(/Your last answer: Approved/)).toBeVisible();
+});
+
+test('a card folds to one line, and stays folded when Claude posts in it', async ({ page }) => {
+  await open(page);
+  const c = card(page, TITLE);
+  await c.getByRole('button', { name: 'Fold card to one line' }).click();
+  await expect(c.getByRole('button', { expanded: false })).toContainText('Needs you');
+  await expect(c.getByRole('textbox')).toHaveCount(0);
+  await page.reload();
+  await expect(card(page, TITLE).getByRole('button', { expanded: false })).toBeVisible();
+  demo.store.agentReply(ID, { text: 'One more detail: the cursor is opaque.' });
+  const row = card(page, TITLE).getByRole('button', { expanded: false });
+  await expect(row).toContainText('New from Claude · Needs you');
+  await expect(card(page, TITLE).getByRole('textbox')).toHaveCount(0);
+  // Only you open it.
+  await row.click();
+  await expect(card(page, TITLE).getByText('the cursor is opaque')).toBeVisible();
+});
+
+test('set_status after the human answered shows its note (review #1)', async ({ page }) => {
+  await open(page);
+  await card(page, TITLE)
+    .getByRole('button', { name: /^Approve/ })
+    .click();
+  await expect(card(page, TITLE).getByText(/Claude is working|hasn’t seen it/)).toBeVisible();
+  for (const m of demo.store.get(ID)?.thread ?? []) {
+    if (m.author === 'human') demo.store.setDelivery(new Set([m.id]), 'delivered');
+  }
+  demo.store.setWork(ID, { state: 'on_hold', note: 'waiting for the load test' });
+  await expect(card(page, TITLE).getByText('On hold: waiting for the load test')).toBeVisible();
+});
+
+test('a folded card never claims more than the open one, and keeps keyboard focus (review #2, #3)', async ({
+  page,
+}) => {
+  await open(page);
+  await card(page, TITLE)
+    .getByRole('button', { name: /^Approve/ })
+    .click();
+  const c = card(page, TITLE);
+  await expect(c.getByText('Sent. Claude hasn’t seen it yet')).toBeVisible();
+  await c.getByRole('button', { name: 'Fold card to one line' }).focus();
+  await page.keyboard.press('Enter');
+  const row = c.getByRole('button', { expanded: false });
+  await expect(row).toContainText('Sent. Claude hasn’t seen it yet');
+  await expect(row).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(c.getByRole('button', { name: 'Fold card to one line' })).toBeFocused();
+});
+
+test('a folded card stays folded when it comes back to Needs you', async ({ page }) => {
+  await open(page);
+  const c = card(page, TITLE);
+  await c.getByRole('button', { name: 'Fold card to one line' }).click();
+  await expect(c.getByRole('button', { expanded: false })).toBeVisible();
+  await page.mouse.move(0, 0);
+  demo.store.setWork(ID, { state: 'working' });
+  await expect(c).toHaveAttribute('data-status', 'awaiting_agent');
+  demo.store.setWork(ID, null);
+  await expect(c.getByRole('button', { expanded: false })).toContainText('Needs you');
+  await expect(c.getByRole('button', { name: 'Fold card to one line' })).toHaveCount(0);
+});

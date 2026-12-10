@@ -1,0 +1,14 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+*.log
+.env
+.env.*
+test-results/
+playwright-report/
+.async-prompts/
+
+# Local scratch output (demo videos, probes)
+out/
+.media/

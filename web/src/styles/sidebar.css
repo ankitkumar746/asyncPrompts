@@ -1,0 +1,269 @@
+/* ---------- the project list: a rail on wide windows, tabs on narrow ---------- */
+.shell {
+  display: grid;
+  grid-template-columns: 300px minmax(0, 1fr);
+  min-height: 100vh;
+}
+.shell__main {
+  min-width: 0;
+}
+
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  padding: 22px 16px 20px;
+  background: var(--c-sheet-quiet);
+  border-right: 1px solid var(--c-rule);
+}
+.sidebar__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sidebar__toggle {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-control);
+  color: var(--c-ink-3);
+}
+.sidebar__toggle:hover {
+  color: var(--c-ink);
+  background: var(--c-sheet);
+}
+/* Folded to a strip: just the way back, and how many cards need you. */
+.shell[data-rail="collapsed"] {
+  grid-template-columns: 48px minmax(0, 1fr);
+}
+.sidebar--collapsed {
+  align-items: center;
+  gap: 10px;
+  padding: 18px 0;
+}
+.sidebar__head {
+  padding: 0 8px;
+  font: 600 var(--fs-meta) / 1.2 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-ink-3);
+}
+.sidebar__total {
+  margin: 10px 8px 18px;
+  font-size: var(--fs-small);
+  color: var(--c-ink-2);
+}
+.sidebar__list {
+  display: grid;
+  gap: 4px;
+}
+.sidebar__foot {
+  margin: auto 8px 0;
+  padding-top: 24px;
+  font-size: var(--fs-meta);
+  line-height: 1.5;
+  color: var(--c-ink-3);
+}
+
+/* one project */
+.prow {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sheet);
+  transition: background var(--dur-fast);
+}
+.prow:hover {
+  background: var(--c-sunken);
+}
+.prow.is-selected {
+  background: var(--c-sheet);
+  border-color: var(--c-rule);
+  box-shadow: var(--shadow-sheet);
+}
+.prow__link {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+  padding: 12px 0 12px 14px;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--r-sheet);
+}
+.prow__name {
+  font: 600 16px / 1.25 var(--font-ui);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prow__path {
+  font: 400 12.5px / 1.3 var(--font-mono);
+  color: var(--c-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prow__state {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 2px;
+  font-size: var(--fs-small);
+  color: var(--c-ink-2);
+}
+.prow__side {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 6px 0 0;
+}
+.prow.is-ended .prow__name,
+.prow.is-ended .prow__state {
+  color: var(--c-ink-3);
+}
+
+/* state dot: the header pill's colours */
+.pdot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-ink-3);
+}
+.pdot[data-tone="live"],
+.pdot[data-tone="listening"] {
+  background: var(--c-live);
+}
+.pdot[data-tone="busy"] {
+  background: var(--c-poll);
+}
+.pdot[data-tone="away"],
+.pdot[data-tone="danger"] {
+  background: var(--c-danger);
+}
+.pdot[data-tone="ended"] {
+  background: var(--c-rule-strong);
+}
+
+.sidebar__badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: var(--r-pill);
+  background: var(--c-accent);
+  color: var(--c-accent-ink);
+  font: 600 12px / 1 var(--font-ui);
+}
+.sidebar__done {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--c-ink-3);
+}
+
+/* the "⋯" menu */
+.pmenu-wrap {
+  position: relative;
+}
+.pmenu__btn {
+  width: 28px;
+  height: 28px;
+}
+/* (doubled class: card.css's .prio-menu comes later and anchors left) */
+.prio-menu.pmenu {
+  left: auto;
+  right: 0;
+  min-width: 240px;
+}
+.pmenu__confirm {
+  padding: 8px;
+  display: grid;
+  gap: 12px;
+  max-width: 300px;
+}
+.pmenu__confirm p {
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+.pmenu__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.prio-menu__item[aria-disabled="true"] {
+  color: var(--c-ink-3);
+  cursor: not-allowed;
+}
+
+/* beside the rail the bar is narrower: keep some of the folder readable */
+.topbar .session {
+  min-width: 12ch;
+}
+
+/* the cards' column in what is left of the window */
+.project-gone {
+  padding-top: 72px;
+}
+
+/* tabs: hidden on wide windows, where the rail shows */
+.ptabs {
+  display: none;
+}
+
+@media (max-width: 899.98px) {
+  .shell {
+    display: block;
+  }
+  .sidebar {
+    display: none;
+  }
+  .ptabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 6px var(--gutter) 8px;
+    border-top: 1px solid var(--c-rule);
+  }
+  .ptabs ul {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .ptab a {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 12px;
+    border: 1px solid transparent;
+    border-radius: var(--r-control);
+    color: var(--c-ink-2);
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .ptab a:hover {
+    background: var(--c-sunken);
+  }
+  .ptab a[aria-current="page"] {
+    color: var(--c-ink);
+    background: var(--c-sheet);
+    border-color: var(--c-rule);
+  }
+  .ptab.is-ended a {
+    color: var(--c-ink-3);
+  }
+}

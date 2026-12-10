@@ -1,0 +1,83 @@
+/* Reading style "terminal": Claude's words set the way Claude Code shows them
+   in a terminal. One monospace face at one size, exactly one blank line
+   between blocks, tight lists with plain markers, bold (not bigger) headings,
+   inline code as coloured text. Set by lib/reading.ts on <html>. */
+[data-reading="terminal"] .prose,
+[data-reading="terminal"] .card__background,
+[data-reading="terminal"] .card__lines dd,
+[data-reading="terminal"] .facts li,
+[data-reading="terminal"] .msg__note {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+  font-style: normal;
+  letter-spacing: 0;
+}
+[data-reading="terminal"] .prose > * + * {
+  margin-top: 1lh;
+}
+[data-reading="terminal"] .prose h1,
+[data-reading="terminal"] .prose h2,
+[data-reading="terminal"] .prose h3,
+[data-reading="terminal"] .prose h4 {
+  font: inherit;
+  font-weight: 700;
+}
+[data-reading="terminal"] .prose ul,
+[data-reading="terminal"] .prose ol {
+  gap: 0;
+  padding-left: 0;
+}
+[data-reading="terminal"] .prose li {
+  padding-left: 2ch;
+}
+[data-reading="terminal"] .prose ol > li {
+  padding-left: 3ch;
+}
+[data-reading="terminal"] .prose ul > li::before {
+  content: "-";
+  top: 0;
+  left: 0;
+  width: auto;
+  height: auto;
+  border-radius: 0;
+  background: none;
+  color: var(--c-ink-3);
+}
+[data-reading="terminal"] .prose ol > li::before {
+  font: inherit;
+  color: var(--c-ink-3);
+}
+[data-reading="terminal"] .prose li > ul,
+[data-reading="terminal"] .prose li > ol {
+  margin-top: 0;
+}
+[data-reading="terminal"] .prose code,
+[data-reading="terminal"] .card__background code,
+[data-reading="terminal"] .card__lines code,
+[data-reading="terminal"] .facts code,
+[data-reading="terminal"] .msg__note code {
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  color: var(--c-code-title);
+}
+[data-reading="terminal"] .prose pre,
+[data-reading="terminal"] .prose table {
+  font-size: 13px;
+}
+[data-reading="terminal"] .prose pre code {
+  color: inherit;
+}
+[data-reading="terminal"] .prose table {
+  font-family: var(--font-mono);
+}
+[data-reading="terminal"] .prose blockquote {
+  margin-top: 1lh;
+  font-style: normal;
+}
+[data-reading="terminal"] .prose .code,
+[data-reading="terminal"] .prose .diagram,
+[data-reading="terminal"] .table-wrap {
+  margin-top: 1lh;
+}

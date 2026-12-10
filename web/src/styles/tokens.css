@@ -1,0 +1,136 @@
+/* ==========================================================================
+   DESIGN TOKENS
+   Everything visual is driven from this file. Light is the default;
+   [data-theme="dark"] overrides colour and shadow only.
+   ========================================================================== */
+:root {
+  /* --- colour: surfaces --- */
+  --c-page: #efece5; /* the desk the sheets lie on */
+  --c-sheet: #fbfaf7; /* a card that needs you */
+  --c-sheet-quiet: #f4f2ec; /* a card Claude is holding */
+  --c-field: #f5f3ee; /* inputs at rest */
+  --c-sunken: #e9e5dc; /* code, count pills, hover wells */
+  --c-rule: #ddd8cd; /* hairlines */
+  --c-rule-strong: #908b80; /* control outlines (3:1 on sheet and field) */
+
+  /* --- colour: ink --- */
+  --c-ink: #1e1c19; /* body and titles */
+  --c-ink-2: #55514a; /* secondary text */
+  --c-ink-3: #68635b; /* meta, placeholders (AA on every surface) */
+
+  /* --- colour: the one accent (fountain-pen blue) --- */
+  --c-accent: #2b44c7;
+  --c-accent-hover: #2136a8;
+  --c-accent-ink: #ffffff; /* text on accent */
+  /* syntax highlighting (AA on --c-sunken) */
+  --c-code-keyword: #8a2b8f;
+  --c-code-string: #2f6b1f;
+  --c-code-number: #9a4a00;
+  --c-code-comment: #6b665d;
+  --c-code-title: #1f4fb0;
+  --c-code-type: #0d6a72;
+  --c-code-del: #a3262b;
+  --c-accent-tint: #e4e8f8; /* your messages, selected options */
+  --c-accent-tint-2: #cfd6f4; /* borders on tinted surfaces */
+
+  /* --- colour: status (used only for meaning) --- */
+  --c-live: #1c7449;
+  --c-live-tint: #dcede2;
+  --c-poll: #8a5300;
+  --c-poll-tint: #f4e6c9;
+  --c-danger: #a8281f;
+  --c-danger-tint: #f6e0dc;
+
+  /* --- shadow --- */
+  --shadow-sheet: 0 1px 0 rgba(72, 60, 36, 0.05), 0 14px 30px -20px rgba(72, 60, 36, 0.28);
+  --shadow-bar: 0 1px 0 var(--c-rule);
+  --shadow-pop: 0 10px 30px -12px rgba(40, 32, 16, 0.35);
+  --ring: 0 0 0 3px var(--c-accent-tint);
+
+  /* --- type: families (bundled with Fontsource; no CDN) --- */
+  --font-serif:
+    "Newsreader Variable", "Iowan Old Style", "Charter", Georgia, serif; /* Claude's voice, titles */
+  --font-ui:
+    "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; /* your voice, controls */
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace; /* code only */
+
+  /* --- type: scale (ratio ~1.2 from 15px) --- */
+  --fs-meta: 12.5px;
+  --fs-small: 13.5px;
+  --fs-ui: 15px;
+  --fs-prose: 17px;
+  --fs-title-quiet: 19px;
+  --fs-section: 22px;
+  --fs-title: 24px;
+  --fs-hero: clamp(36px, 5.2vw, 54px);
+  --lh-ui: 1.5;
+  --lh-prose: 1.58;
+  --lh-title: 1.2;
+
+  /* --- space --- */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 28px;
+  --sp-7: 40px;
+  --sp-8: 64px;
+  --card-pad-x: 30px;
+  --card-pad-y: 24px;
+  --column: 760px;
+  --gutter: 24px;
+
+  /* --- shape (radius follows hierarchy, not one value everywhere) --- */
+  --r-sheet: 12px; /* keep in sync with SHEET_RADIUS in components/Card.tsx */
+  --r-panel: 10px;
+  --r-control: 9px;
+  --r-bubble: 15px;
+  --r-pill: 999px;
+
+  /* --- motion (JS mirrors of dur-move / ease-move live in lib/motion.ts) --- */
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-move: cubic-bezier(0.3, 0.1, 0.15, 1);
+  --dur-fast: 140ms;
+  --dur-med: 260ms;
+  --dur-move: 520ms; /* cards travelling between sections */
+  --dur-theme: 350ms;
+}
+
+[data-theme="dark"] {
+  --c-page: #191715;
+  --c-sheet: #23201d;
+  --c-sheet-quiet: #1e1c19;
+  --c-field: #1b1917;
+  --c-sunken: #2c2925;
+  --c-rule: #35312c;
+  --c-rule-strong: #706a60;
+
+  --c-ink: #ede8e0;
+  --c-ink-2: #beb7ab;
+  --c-ink-3: #9e978b;
+
+  --c-accent: #a5b4ff;
+  --c-accent-hover: #bcc7ff;
+  --c-accent-ink: #14173a;
+  --c-code-keyword: #e2a6ef;
+  --c-code-string: #a8d58b;
+  --c-code-number: #f0b47a;
+  --c-code-comment: #9e978b;
+  --c-code-title: #9fbcff;
+  --c-code-type: #7fd3d9;
+  --c-code-del: #f2a0a3;
+  --c-accent-tint: #2a2e4c;
+  --c-accent-tint-2: #3b4170;
+
+  --c-live: #74d19d;
+  --c-live-tint: #1c2f25;
+  --c-poll: #ecb85e;
+  --c-poll-tint: #33291a;
+  --c-danger: #f39d92;
+  --c-danger-tint: #3b221f;
+
+  --shadow-sheet: 0 1px 0 rgba(0, 0, 0, 0.25), 0 18px 36px -22px rgba(0, 0, 0, 0.7);
+  --shadow-pop: 0 12px 32px -12px rgba(0, 0, 0, 0.8);
+  --ring: 0 0 0 3px var(--c-accent-tint-2);
+}

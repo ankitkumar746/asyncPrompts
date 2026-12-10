@@ -1,0 +1,202 @@
+/* ---------- reading room: hide the options, open a card full screen ---------- */
+
+/* The toggle above a choice card's options; hidden, it is the whole list's line. */
+.opts__toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 8px;
+  padding: 3px 6px;
+  margin-left: -6px;
+  border-radius: 6px;
+  font: 500 var(--fs-meta) / 1.4 var(--font-ui);
+  color: var(--c-ink-3);
+  text-align: left;
+}
+.opts__toggle:hover {
+  color: var(--c-ink);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.opts__toggle svg {
+  flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.opts__toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+.opts__toggle[aria-expanded="false"] {
+  width: 100%;
+  margin: 0;
+  padding: 11px 14px;
+  border: 1px solid var(--c-rule);
+  border-radius: var(--r-panel);
+  font-size: var(--fs-ui);
+  font-weight: 400;
+  color: var(--c-ink);
+}
+.opts__count {
+  flex-shrink: 0;
+  font-weight: 500;
+}
+.opts__picked {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--c-ink-2);
+}
+
+/* The button that opens (and closes) a card full screen. */
+.expand {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--c-ink-3);
+}
+.expand:hover {
+  color: var(--c-ink);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* The page behind a full-screen card stays where it was. */
+html.has-full {
+  overflow: hidden;
+}
+
+/* The full-screen sheet: the whole window, the card centred in it. */
+.fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--sp-4);
+  border: 0;
+  background: var(--c-page);
+  color: inherit;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.fullscreen[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+/* The page's connection banners, shown in the sheet while it is open. */
+.fullscreen__status:empty {
+  display: none;
+}
+.fullscreen__status .banner {
+  position: static;
+  border-radius: 8px;
+}
+.fullscreen::backdrop {
+  background: var(--c-page);
+}
+.fullscreen:focus {
+  outline: 0;
+}
+.card--full {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+}
+.card--full:focus {
+  outline: 0;
+}
+/* One column: the conversation takes whatever the answer leaves. */
+.card--full > div {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.card--full .conversation {
+  max-height: none;
+  min-height: 0;
+}
+.card--full .card__side {
+  min-height: 0;
+  max-height: min(55vh, calc(100vh - 320px));
+  overflow-y: auto;
+  /* Room for the answer's focus rings and nudge. */
+  margin: 0 -6px;
+  padding: 0 6px 4px;
+}
+/* The answer scrolls on its own; its Send row stays in view at the bottom. */
+.card--full .card__side .answer__foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  margin-top: 8px;
+  padding: 8px 0 4px;
+  background: var(--c-sheet);
+}
+.card--full.card--working .card__side .answer__foot {
+  background: var(--c-sheet-quiet);
+}
+/* The layout switch matters only where side by side fits. */
+.layout-btn {
+  display: none;
+}
+.layout-btn[aria-pressed="true"] {
+  color: var(--c-accent);
+}
+/* Wide, when chosen: the answer beside the conversation, each scrolling on its own. */
+/* The header's default too: below 1100px it would change nothing. */
+@media (max-width: 1099.98px) {
+  .layout-setting {
+    display: none;
+  }
+}
+@media (min-width: 1100px) {
+  .card--full .layout-btn {
+    display: inline-grid;
+  }
+  .card--side > div {
+    grid-template-columns: minmax(0, 1fr) minmax(340px, 32%);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    column-gap: var(--sp-6);
+  }
+  .card--side .card__top {
+    grid-column: 1 / -1;
+  }
+  .card--side .card__titlebar,
+  .card--side .title-edit {
+    grid-column: 1;
+  }
+  .card--side .conversation {
+    grid-column: 1;
+    grid-row: 3;
+    /* The column's gap, not the card's edge, is on the right. */
+    margin-right: 0;
+    padding-right: var(--sp-3);
+  }
+  .card--side .card__side {
+    grid-column: 2;
+    grid-row: 2 / span 2;
+    max-height: none;
+    padding: 0 6px 4px var(--sp-5);
+    margin-left: 0;
+    border-left: 1px solid var(--c-rule);
+  }
+  .card--side .card__side > :first-child {
+    margin-top: 0;
+  }
+}
+
+/* The list's own copy while the card is out: an empty sheet of the same height. */
+.card--away {
+  visibility: hidden;
+}

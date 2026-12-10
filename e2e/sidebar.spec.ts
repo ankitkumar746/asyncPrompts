@@ -1,0 +1,268 @@
+/**
+ * The project sidebar: every project on one page, switched without a reload,
+ * ended ones still answerable, and the per-project Clear and Remove.
+ */
+import { expect, type Page, test } from '@playwright/test';
+import { startDemo } from '../scripts/demo-agent.js';
+
+type Demo = Awaited<ReturnType<typeof startDemo>>;
+let demo: Demo;
+
+test.beforeEach(async () => {
+  demo = await startDemo({ port: 0, open: false, scripted: false });
+});
+test.afterEach(async () => {
+  await demo.close();
+});
+
+const card = (page: Page, title: RegExp) => page.getByRole('article', { name: title });
+const projects = (page: Page) => page.getByRole('navigation', { name: 'Projects' });
+const row = (page: Page, name: string) =>
+  projects(page).getByRole('link', { name: new RegExp(`^${name}\\b`) });
+const menuOf = (page: Page, name: string) =>
+  projects(page).getByRole('button', { name: `More for ${name}` });
+const open = async (page: Page, url = demo.newLaunchUrl()) => {
+  await page.goto(url);
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+};
+const homelab = () =>
+  demo.addFolder('homelab', [{ id: 'dns', kind: 'question', title: 'Which DNS resolver?' }]);
+
+test('the sidebar lists both projects with their needs counts and the total', async ({ page }) => {
+  await homelab();
+  await open(page);
+  await expect(projects(page)).toContainText('7 cards need you across 2 projects');
+  await expect(row(page, 'shop-api')).toHaveAttribute('aria-current', 'page');
+  await expect(row(page, 'homelab')).toBeVisible();
+  await expect(projects(page).getByText('6 need you')).toBeAttached();
+  await expect(page).toHaveTitle('(7) asyncPrompts');
+});
+
+test('clicking a project switches cards without a reload; Back returns, and the draft is kept', async ({
+  page,
+}) => {
+  const other = await homelab();
+  await open(page);
+  await page.evaluate(() => {
+    (window as unknown as { loaded: number }).loaded = 1;
+  });
+  const guest = card(page, /guest cart/);
+  await guest.getByRole('textbox').first().fill('half-written thought');
+  await page.waitForTimeout(600); // past the draft debounce
+
+  await row(page, 'homelab').click();
+  await expect(card(page, /DNS resolver/)).toBeVisible();
+  await expect(card(page, /guest cart/)).toHaveCount(0);
+  expect(new URL(page.url()).hash).toBe(`#/p/${other.projectKey}`);
+
+  await page.goBack();
+  await expect(
+    card(page, /guest cart/)
+      .getByRole('textbox')
+      .first(),
+  ).toHaveValue('half-written thought');
+  expect(new URL(page.url()).hash).toBe(`#/p/${demo.projectKey}`);
+  await page.goForward();
+  await expect(card(page, /DNS resolver/)).toBeVisible();
+  // One page load the whole time.
+  expect(await page.evaluate(() => (window as unknown as { loaded?: number }).loaded)).toBe(1);
+});
+
+test('an ended project after a hub restart is listed, dimmed, and answerable', async ({ page }) => {
+  await demo.addFolder('billing', [
+    { id: 'invoice-format', kind: 'question', title: 'PDF or HTML invoices?' },
+  ]);
+  await demo.restartHub();
+  await open(page);
+  await expect(row(page, 'billing')).toContainText('Session ended');
+  await row(page, 'billing').click();
+  const invoices = card(page, /invoices/);
+  await invoices.getByRole('textbox').first().fill('PDF, please.');
+  await invoices.getByRole('button', { name: 'Send answer' }).click();
+  await expect(invoices.getByText('PDF, please.')).toBeVisible();
+  await expect(
+    invoices.getByText('Waiting: the session that asked is gone', { exact: true }),
+  ).toBeVisible();
+});
+
+test('Clear resolved cards empties Resolved for that project only', async ({ page }) => {
+  const other = await homelab();
+  const resolve = (store: typeof demo.store | undefined, id: string) => {
+    store?.postItems([{ id, kind: 'question', title: `Done ${id}?` }]);
+    store?.resolve(id, 'agent', 'propose', {});
+    store?.resolve(id, 'human', 'accept', {});
+  };
+  resolve(demo.store, 'done-here');
+  resolve(other.store(), 'done-there');
+  await open(page);
+  await expect(page.getByRole('button', { name: /Resolved/ })).toContainText('1');
+
+  await menuOf(page, 'shop-api').click();
+  await page.getByRole('menuitem', { name: 'Clear resolved cards' }).click();
+  await expect(page.getByRole('button', { name: /Resolved/ })).toContainText('0');
+  expect(demo.store.get('done-here')).toBeUndefined();
+  expect(other.store()?.get('done-there')).toBeDefined();
+  // Nothing left to clear: the item says so.
+  await menuOf(page, 'shop-api').click();
+  await expect(page.getByRole('menuitem', { name: 'Clear resolved cards' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+});
+
+test('Remove project… waits for its sessions to end; then the tab moves to another project', async ({
+  page,
+}) => {
+  const other = await homelab();
+  await open(page, other.newLaunchUrl());
+  await expect(card(page, /DNS resolver/)).toBeVisible();
+
+  await menuOf(page, 'homelab').click();
+  const remove = page.getByRole('menuitem', { name: 'Remove project…' });
+  await expect(remove).toHaveAttribute('aria-disabled', 'true');
+  await expect(remove).toHaveAttribute('title', 'Close its Claude sessions first.');
+  await page.keyboard.press('Escape');
+
+  other.detach();
+  await expect(row(page, 'homelab')).toContainText('Session ended');
+  await menuOf(page, 'homelab').click();
+  await page.getByRole('menuitem', { name: 'Remove project…' }).click();
+  const confirm = page.getByRole('alertdialog', { name: 'Remove homelab' });
+  await expect(confirm).toContainText('Remove homelab? This deletes its 1 open card for good.');
+  await confirm.getByRole('button', { name: 'Cancel' }).click();
+  await expect(menuOf(page, 'homelab')).toBeFocused();
+  await expect(row(page, 'homelab')).toBeVisible();
+
+  await menuOf(page, 'homelab').click();
+  await page.getByRole('menuitem', { name: 'Remove project…' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+  await expect(row(page, 'homelab')).toHaveCount(0);
+  await expect(card(page, /guest cart/)).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(`#/p/${demo.projectKey}`);
+});
+
+test('a second tab on a removed project says so and keeps the sidebar', async ({
+  page,
+  context,
+}) => {
+  const other = await homelab();
+  await open(page);
+  const second = await context.newPage();
+  await open(second, other.newLaunchUrl());
+  await expect(card(second, /DNS resolver/)).toBeVisible();
+
+  other.detach();
+  await expect(row(page, 'homelab')).toContainText('Session ended');
+  await menuOf(page, 'homelab').click();
+  await page.getByRole('menuitem', { name: 'Remove project…' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
+
+  await expect(
+    second.getByRole('status').filter({ hasText: 'isn’t in asyncPrompts any more' }),
+  ).toBeVisible({ timeout: 15_000 });
+  await expect(row(second, 'homelab')).toHaveCount(0);
+  await row(second, 'shop-api').click();
+  await expect(card(second, /guest cart/)).toBeVisible();
+});
+
+test('at 700px wide the tabs layout shows instead of the rail', async ({ page }) => {
+  await homelab();
+  await page.setViewportSize({ width: 700, height: 900 });
+  await open(page);
+  await expect(page.locator('.sidebar')).toBeHidden();
+  const tabs = page.getByRole('banner').getByRole('navigation', { name: 'Projects' });
+  await expect(tabs).toBeVisible();
+  await tabs.getByRole('link', { name: /homelab/ }).click();
+  await expect(card(page, /DNS resolver/)).toBeVisible();
+});
+
+test('four tabs open: each still loads, and an answer still sends', async ({ page, context }) => {
+  await homelab();
+  const tabs = [page, await context.newPage(), await context.newPage(), await context.newPage()];
+  for (const tab of tabs) await open(tab);
+  const first = tabs[0] as Page;
+  const guest = card(first, /guest cart/);
+  await guest.getByRole('textbox').first().fill('Merge them.');
+  await guest.getByRole('button', { name: 'Send answer' }).click();
+  await expect(guest.getByText('Sent. Claude hasn’t seen it yet')).toBeVisible();
+});
+
+test('Remove project… can be confirmed from the keyboard', async ({ page }) => {
+  const other = await homelab();
+  await open(page);
+  other.detach();
+  await expect(row(page, 'homelab')).toContainText('Session ended');
+  await menuOf(page, 'homelab').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Remove project…' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Remove' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(row(page, 'homelab')).toHaveCount(0);
+});
+
+test('a card blocked by a card that was cleared shows it settled, not waiting', async ({
+  page,
+}) => {
+  const store = demo.store;
+  store.postItems(
+    [
+      { id: 'base', kind: 'question', title: 'Base question?' },
+      { id: 'next', kind: 'question', title: 'Next question?' },
+    ],
+    demo.sessionId,
+  );
+  const sent = store.humanReply('next', { text: 'go' }).item.thread.at(-1);
+  store.setDelivery(new Set([sent?.id ?? '']), 'delivered'); // Claude has it
+  store.setWork('next', { state: 'blocked', blockedBy: 'base' });
+  store.resolve('base', 'agent', 'propose', {});
+  store.resolve('base', 'human', 'accept', {});
+  await open(page);
+  const next = card(page, /Next question/);
+  await expect(next).toContainText('is settled; waiting for Claude to carry on');
+  await menuOf(page, 'shop-api').click();
+  await page.getByRole('menuitem', { name: 'Clear resolved cards' }).click();
+  await expect(page.getByRole('button', { name: /Resolved/ })).toContainText('0');
+  await expect(next).toContainText('settled; waiting for Claude to carry on');
+  await expect(next).not.toContainText('Waiting on another card');
+});
+
+test('a Remove confirmation never moves to another project', async ({ page }) => {
+  const other = await homelab();
+  await page.setViewportSize({ width: 700, height: 900 });
+  await open(page);
+  const tabs = page.getByRole('banner').getByRole('navigation', { name: 'Projects' });
+  await tabs.getByRole('link', { name: /homelab/ }).click();
+  await expect(card(page, /DNS resolver/)).toBeVisible();
+  other.detach();
+  await expect(tabs.getByRole('link', { name: /homelab/ })).toHaveAttribute(
+    'title',
+    /Session ended/,
+  );
+  await tabs.getByRole('button', { name: 'More for homelab' }).click();
+  await page.getByRole('menuitem', { name: 'Remove project…' }).click();
+  await expect(page.getByRole('alertdialog', { name: 'Remove homelab' })).toBeVisible();
+  await page.goBack(); // shop-api again
+  await expect(card(page, /guest cart/)).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+});
+
+test('the project list collapses to a thin strip and comes back, remembered', async ({ page }) => {
+  await homelab();
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await open(page);
+  const hide = page.getByRole('button', { name: 'Collapse project list' });
+  await hide.click();
+  await expect(projects(page)).toBeHidden();
+  const show = page.getByRole('button', { name: 'Show project list' });
+  await expect(show).toBeFocused();
+  await page.reload();
+  await expect(show).toBeVisible();
+  await expect(projects(page)).toBeHidden();
+  await show.click();
+  await expect(row(page, 'homelab')).toBeVisible();
+  await expect(hide).toBeFocused();
+});
