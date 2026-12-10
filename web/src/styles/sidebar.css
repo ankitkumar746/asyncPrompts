@@ -184,7 +184,9 @@
 .prio-menu.pmenu {
   left: auto;
   right: 0;
-  min-width: 240px;
+  /* fixed, so a "why" line wraps instead of pushing past the rail's edge */
+  width: 240px;
+  min-width: 0;
 }
 .pmenu__confirm {
   padding: 8px;
@@ -201,9 +203,21 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.prio-menu__item[aria-disabled="true"] {
+/* An item that can't be used says why underneath, with a "can't" cursor
+   (card.css gives busy items the progress cursor). */
+.pmenu .prio-menu__item {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.pmenu .prio-menu__item[aria-disabled="true"] {
   color: var(--c-ink-3);
+}
+.pmenu .prio-menu__item:has(.prio-menu__why) {
   cursor: not-allowed;
+}
+.prio-menu__why {
+  flex-basis: 100%;
+  font-size: 0.85em;
 }
 
 /* beside the rail the bar is narrower: keep some of the folder readable */

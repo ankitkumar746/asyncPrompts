@@ -102,12 +102,12 @@ test('Clear resolved cards empties Resolved for that project only', async ({ pag
   await expect(page.getByRole('button', { name: /Resolved/ })).toContainText('0');
   expect(demo.store.get('done-here')).toBeUndefined();
   expect(other.store()?.get('done-there')).toBeDefined();
-  // Nothing left to clear: the item says so.
+  // Nothing left to clear: the item says so, in words and with a "can't" cursor.
   await menuOf(page, 'shop-api').click();
-  await expect(page.getByRole('menuitem', { name: 'Clear resolved cards' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  );
+  const clear = page.getByRole('menuitem', { name: /Clear resolved cards/ });
+  await expect(clear).toHaveAttribute('aria-disabled', 'true');
+  await expect(clear).toContainText('No resolved cards yet');
+  await expect(clear).toHaveCSS('cursor', 'not-allowed');
 });
 
 test('Remove project… waits for its sessions to end; then the tab moves to another project', async ({
@@ -118,9 +118,10 @@ test('Remove project… waits for its sessions to end; then the tab moves to ano
   await expect(card(page, /DNS resolver/)).toBeVisible();
 
   await menuOf(page, 'homelab').click();
-  const remove = page.getByRole('menuitem', { name: 'Remove project…' });
+  const remove = page.getByRole('menuitem', { name: /Remove project…/ });
   await expect(remove).toHaveAttribute('aria-disabled', 'true');
-  await expect(remove).toHaveAttribute('title', 'Close its Claude sessions first.');
+  await expect(remove).toContainText('Close its Claude sessions first');
+  await expect(remove).toHaveCSS('cursor', 'not-allowed');
   await page.keyboard.press('Escape');
 
   other.detach();
