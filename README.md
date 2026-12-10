@@ -14,6 +14,19 @@ A local web inbox for [Claude Code](https://claude.com/claude-code) (and other M
 
 </div>
 
+### Get started
+
+```bash
+git clone https://github.com/ankitkumar746/asyncPrompts.git && cd asyncPrompts
+npm ci && npm run build
+claude mcp add --scope user asyncPrompts -- node "$(pwd)/dist/server/index.js"
+claude --dangerously-load-development-channels server:asyncPrompts
+```
+
+Then ask Claude: _"Plan the checkout feature and ask me whatever you need via asyncPrompts."_
+It replies with a link to your cards. Needs Node.js 20.11+ and Claude Code 2.1.80+;
+details in [Quick start](#quick-start-claude-code).
+
 ---
 
 ## The problem
