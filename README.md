@@ -231,7 +231,9 @@ is made when its first card is saved. Resolved cards are
 dropped after 30 days, or at once with **Clear resolved cards** in the project's
 ⋯ menu. **Remove project…** (offered once no session is connected, after a
 confirmation) deletes the folder's cards, open ones included, and its
-directory. `ASYNC_PROMPTS_HOME` points asyncPrompts at another folder; existing cards
+directory. **Rename…** in the same menu gives the project a name of your own,
+saved in its `state.json` (the folder itself isn't touched; a blank name goes
+back to the folder's). `ASYNC_PROMPTS_HOME` points asyncPrompts at another folder; existing cards
 aren't moved.
 If a folder's `state.json` can't be read, Claude says so ("asyncPrompts can't
 read its saved cards for this folder (see hub.log)") and the file is left

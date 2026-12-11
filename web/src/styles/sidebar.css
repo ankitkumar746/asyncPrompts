@@ -198,6 +198,29 @@
   font-size: var(--fs-small);
   line-height: 1.45;
 }
+.pmenu__rename {
+  padding: 8px;
+  display: grid;
+  gap: 8px;
+}
+.pmenu__rename label {
+  display: grid;
+  gap: 4px;
+  color: var(--c-ink-2);
+}
+.pmenu__rename input {
+  font: inherit;
+  color: var(--c-ink);
+  padding: 6px 8px;
+  border: 1px solid var(--c-rule);
+  border-radius: 7px;
+  background: var(--c-sheet);
+}
+.pmenu__hint {
+  margin: 0;
+  color: var(--c-ink-3);
+  font-size: 0.85em;
+}
 .pmenu__actions {
   display: flex;
   justify-content: flex-end;

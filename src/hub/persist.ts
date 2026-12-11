@@ -24,7 +24,12 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { type AttachmentRef, ITEM_KINDS, type PersistedState } from '../core/types.js';
 
-export type SavedProject = PersistedState & { path: string; attachments: AttachmentRef[] };
+export type SavedProject = PersistedState & {
+  path: string;
+  attachments: AttachmentRef[];
+  /** The human's name for the project, when they renamed it. */
+  name?: string;
+};
 
 /** Stable short id for a project's real path. */
 export function projectKey(realPath: string): string {
@@ -47,6 +52,7 @@ const savedShape = z.looseObject({
   schema: z.literal(1),
   seq: z.number(),
   path: z.string(),
+  name: z.string().optional(),
   items: z.array(
     z.looseObject({
       id: z.string(),

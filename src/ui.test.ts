@@ -59,6 +59,7 @@ describe('LinkUi', () => {
         onHubEvent: () => () => {},
         clearResolved: () => 0,
         removeProject: () => {},
+        renameProject: () => {},
       },
       token: 'tok',
       port: 0,
