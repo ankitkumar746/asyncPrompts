@@ -45,6 +45,18 @@ export const MAX_WRITE_BUFFER_BYTES = 4 * MAX_LINE_BYTES;
 
 export type ReplyErrorCode = 'protocol' | 'internal' | 'unreadable';
 
+const limitWindow = z.object({ usedPct: z.number(), resetsAt: z.number() });
+/** A status line report (src/statusline.ts); fields it doesn't know are dropped. */
+const usageReport = z.object({
+  contextPct: z.number().nullable().optional(),
+  costUsd: z.number().optional(),
+  fiveHour: limitWindow.optional(),
+  sevenDay: limitWindow.optional(),
+  spend: limitWindow
+    .extend({ usedUsd: z.number(), limitUsd: z.number(), period: z.string() })
+    .optional(),
+});
+
 const id = z.number().int().nonnegative();
 const meta = z.record(z.string(), z.string());
 
@@ -80,6 +92,12 @@ const thinMessage = z.discriminatedUnion('t', [
     claudePid: z.number().int().optional(),
     cwd: z.string(),
     state: z.enum(['busy', 'idle']),
+  }),
+  z.object({
+    t: z.literal('usage'),
+    claudePid: z.number().int().optional(),
+    cwd: z.string(),
+    usage: usageReport,
   }),
 ]);
 

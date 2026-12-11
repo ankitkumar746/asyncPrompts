@@ -550,6 +550,25 @@ describe('socket protocol', () => {
     expect(r.lines).toEqual([]); // one-shot, no reply
   });
 
+  it('a usage message puts the status line report on the matching session', async () => {
+    await serve();
+    const c = await client();
+    const { projectKey: key } = await c.hello(hello({ delivery: 'poll' }));
+    const link = [...(hub.project(key)?.sessions ?? [])][0];
+    const r = await raw();
+    r.send(
+      JSON.stringify({
+        t: 'usage',
+        claudePid: 2000,
+        cwd: folder,
+        usage: { contextPct: 40, costUsd: 2, fiveHour: { usedPct: 10, resetsAt: 9e12 } },
+      }),
+    );
+    await until(() => link?.usage?.contextPct === 40);
+    expect(hub.account()?.fiveHour).toEqual({ usedPct: 10, resetsAt: 9e12 });
+    expect(r.lines).toEqual([]); // one-shot, no reply
+  });
+
   it('a stale socket is replaced; a live hub keeps its socket', async () => {
     // A process that dies with kill -9 leaves its socket file behind.
     const child = spawn(process.execPath, [

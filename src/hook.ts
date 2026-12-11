@@ -35,7 +35,7 @@ export function activityLine(argv: string[], stdin: string): string | undefined 
   return `${JSON.stringify({ t: 'activity', ...(claudePid ? { claudePid } : {}), cwd: cwdFrom(stdin), state })}\n`;
 }
 
-function readStdin(input: NodeJS.ReadableStream & { isTTY?: boolean }): Promise<string> {
+export function readStdin(input: NodeJS.ReadableStream & { isTTY?: boolean }): Promise<string> {
   if (input.isTTY) return Promise.resolve('');
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
@@ -58,7 +58,7 @@ function readStdin(input: NodeJS.ReadableStream & { isTTY?: boolean }): Promise<
 }
 
 /** Send the line to the hub socket; resolves (never rejects) once written, refused, or failed. */
-function send(sock: string, line: string): Promise<void> {
+export function send(sock: string, line: string): Promise<void> {
   return new Promise((resolve) => {
     const socket = createConnection(sock);
     socket.on('error', () => resolve()); // no hub listening: nothing to do

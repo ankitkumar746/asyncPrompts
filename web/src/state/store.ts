@@ -8,7 +8,14 @@
  * stream has already brought, so it never overrides the stored flag.
  */
 import { useSyncExternalStore } from 'react';
-import type { ItemView, Notice, ProjectSummary, SessionInfo, Snapshot } from '../api/types';
+import type {
+  AccountUsage,
+  ItemView,
+  Notice,
+  ProjectSummary,
+  SessionInfo,
+  Snapshot,
+} from '../api/types';
 
 /**
  * crowded: the server refused this tab's stream (too many open).
@@ -110,7 +117,11 @@ export function connect(
   eventsUrl: string,
   probe: () => Promise<number>,
   /** The page's stream also carries the project list and other projects' notices. */
-  hub?: { onProjects: (projects: ProjectSummary[]) => void; onNotice: (notice: Notice) => void },
+  hub?: {
+    onProjects: (projects: ProjectSummary[]) => void;
+    onNotice: (notice: Notice) => void;
+    onUsage?: (usage: AccountUsage | null) => void;
+  },
 ): () => void {
   const es = new EventSource(eventsUrl);
   let failures = 0;
@@ -124,6 +135,7 @@ export function connect(
   es.addEventListener('session', (e) => store.setSession(JSON.parse(e.data) as SessionInfo));
   es.addEventListener('projects', (e) => hub?.onProjects(JSON.parse(e.data) as ProjectSummary[]));
   es.addEventListener('notice', (e) => hub?.onNotice(JSON.parse(e.data) as Notice));
+  es.addEventListener('usage', (e) => hub?.onUsage?.(JSON.parse(e.data) as AccountUsage | null));
   // No such project (removed, or never known): the list keeps coming.
   es.addEventListener('missing', () => store.setConnection('missing'));
   es.addEventListener('error', () => {

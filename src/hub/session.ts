@@ -52,6 +52,10 @@ export class SessionLink {
   readonly inbox: Inbox;
   readonly activity: AgentActivity;
   readonly transport: SessionTransport;
+  /** The latest status line report for this session (context, cost), if any. */
+  usage:
+    | { contextPct: number | null | undefined; costUsd: number | undefined; at: number }
+    | undefined;
   readonly #store: SessionStore;
   readonly #connected: () => boolean;
   /** Pushes in flight: delivery flips to 'pushed' only once the write is done. */

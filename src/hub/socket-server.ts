@@ -179,6 +179,15 @@ class Connection {
           message.state,
         );
         break;
+      case 'usage':
+        this.#hub.usage(
+          {
+            cwd: message.cwd,
+            ...(message.claudePid !== undefined && { claudePid: message.claudePid }),
+          },
+          message.usage,
+        );
+        break;
     }
   }
 

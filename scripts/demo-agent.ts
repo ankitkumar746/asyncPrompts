@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../src/config.js';
 import type { NewItemInput } from '../src/core/schema.js';
-import type { Item, Message } from '../src/core/types.js';
+import type { Item, Message, UsageReport } from '../src/core/types.js';
 import { type Hello, Hub } from '../src/hub/hub.js';
 import { PROTOCOL_VERSION } from '../src/hub/protocol.js';
 import type { SessionTransport } from '../src/hub/session.js';
@@ -317,6 +317,8 @@ export async function startDemo(options: DemoOptions = {}) {
     get origin() {
       return origin;
     },
+    /** What Claude Code's status line would report for the session in `cwd` (default: the demo's). */
+    usage: (report: UsageReport, cwd = folder) => hub.usage({ cwd }, report),
     /** Mint another single-use launch URL (each browser tab needs its own). */
     newLaunchUrl: () => hub.launchUrl(projectKey),
     /**

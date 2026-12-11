@@ -176,6 +176,25 @@ stuck, click **Deliver now** on the card. Do this after pressing Esc: Claude Cod
 runs no hook when you interrupt, so otherwise answers wait up to 15 minutes.
 To undo, run `npm run hooks:install -- --remove` (it clears both forms).
 
+### Optional: context and plan usage in the project list
+
+Claude Code passes each session's context use, its cost estimate and, on Pro,
+Max and Ultra plans, your 5-hour and 7-day limits to its status line command.
+With asyncPrompts' status line installed, each project row shows how full its
+sessions' context is, and the foot of the project list shows your plan usage
+(or, with an API key, a list-price cost estimate).
+
+```bash
+npm run build                 # once: it runs dist/server/statusline.js
+npm run statusline:install    # sets statusLine in ~/.claude/settings.json (original kept)
+```
+
+Your own status line keeps working: its command is saved in
+`~/.asyncPrompts/statusline.json` and run with the same input, and its output is
+printed unchanged. `npm run statusline:install -- --remove` puts it back. The
+numbers update with each Claude message, so the page shows how old they are.
+Plan limits appear after Claude's first reply in a session.
+
 ### If Claude goes quiet
 
 Without live delivery, an idle Claude can't be woken: it sees your answers only
