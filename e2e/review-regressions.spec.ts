@@ -3,8 +3,9 @@
  * section, stale picks, focus, keyboard paths, sanitising, end of session.
  * The agent side is driven by hand (no scripted replies) for exact timing.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

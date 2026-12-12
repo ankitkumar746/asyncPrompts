@@ -660,6 +660,8 @@ describe('review fixes', () => {
     const poll = await setup('poll');
     expect(poll.client.getServerCapabilities()?.experimental).toBeUndefined();
     expect(poll.client.getInstructions()).toContain('do NOT arrive on their own');
+    // A partial answer to a choice card: narrow what's left, don't re-offer it all.
+    expect(poll.client.getInstructions()).toContain('narrow its options to what is still open');
     const res = await poll.call('ask', { items: ITEMS });
     expect(res.text).toContain('get_updates(wait_seconds=300)');
     await poll.client.close();

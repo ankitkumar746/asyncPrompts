@@ -2,8 +2,8 @@
 /** Shown summary + folded evidence/facts, code (copy + highlighting), mermaid diagrams, attached images. */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, type Page, test } from '@playwright/test';
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

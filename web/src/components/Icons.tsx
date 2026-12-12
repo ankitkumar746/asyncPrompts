@@ -114,6 +114,15 @@ export const ColumnsIcon = ({ size = 15 }: IconProps) => (
   </Svg>
 );
 
+/** Cards as one-line rows: three stacked bars. */
+export const RowsIcon = ({ size = 15 }: IconProps) => (
+  <Svg size={size}>
+    <rect x="1.75" y="2.25" width="12.5" height="3" rx="1" />
+    <rect x="1.75" y="6.5" width="12.5" height="3" rx="1" />
+    <rect x="1.75" y="10.75" width="12.5" height="3" rx="1" />
+  </Svg>
+);
+
 export const SystemIcon = ({ size = 15 }: IconProps) => (
   <Svg size={size}>
     <rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5" />

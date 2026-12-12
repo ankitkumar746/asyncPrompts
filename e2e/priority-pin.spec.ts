@@ -3,8 +3,9 @@
  * on its own: a priority is a label, the filter only hides, and only a pin
  * (the human's own move) brings a card to the top of its section.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

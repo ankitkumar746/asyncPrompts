@@ -2,9 +2,10 @@
  * The page on the hub: cards live on disk, the address names the project, and
  * a tab whose hub went away asks for a new link instead of hanging.
  */
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
 import { displayPath } from '../src/hub/hub.js';
+import { type BrowserContext, expect, type Page, test } from './test.js';
 
 // As the page says it (web/src/lib/reach.ts).
 const OWNER_GONE = 'Waiting: the session that asked is gone. Tell Claude: check asyncPrompts';

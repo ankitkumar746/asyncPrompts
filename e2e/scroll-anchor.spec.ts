@@ -2,8 +2,9 @@
  * Cards changing section, arriving or growing must not move what the human is
  * reading or typing in.
  */
-import { expect, type Locator, type Page, test } from '@playwright/test';
+
 import { DEMO_ITEMS, startDemo } from '../scripts/demo-agent.js';
+import { expect, type Locator, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

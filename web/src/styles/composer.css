@@ -129,6 +129,16 @@
   font-weight: 500;
   overflow-wrap: anywhere;
 }
+/* Picked in an earlier answer: dimmed, so what's left to decide stands out. */
+.opt--answered .opt__text {
+  opacity: 0.6;
+}
+.opt__answered {
+  font-weight: 400;
+  font-size: var(--fs-meta);
+  color: var(--c-ink-3);
+  white-space: nowrap;
+}
 .opt__hint {
   display: block;
   font-size: var(--fs-small);

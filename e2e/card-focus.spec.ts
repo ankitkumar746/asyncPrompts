@@ -3,8 +3,9 @@
  * conversation gets the space, and a card can open full screen (the answer
  * below the conversation; beside it on a wide window, if chosen).
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

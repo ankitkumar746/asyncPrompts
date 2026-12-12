@@ -126,6 +126,33 @@
   font-size: var(--fs-meta);
   color: var(--c-ink-3);
 }
+/* With a line of background: the title takes what it needs, up to half. */
+.folded:has(.folded__bg) .folded__title {
+  flex: 0 1 auto;
+  max-width: 55%;
+}
+.folded__bg {
+  flex: 1;
+  min-width: 12ch;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-meta);
+  color: var(--c-ink-3);
+}
+/* A new card you haven't opened yet. */
+.folded__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-accent);
+}
+@media (max-width: 720px) {
+  .folded__bg {
+    display: none;
+  }
+}
 /* Claude wrote since you folded it: the row stays folded but says so. */
 .folded__state[data-fresh] {
   color: var(--c-accent);
