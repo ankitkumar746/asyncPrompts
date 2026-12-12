@@ -76,6 +76,10 @@ export interface HubView {
   removeProject(key: string): void;
   /** Throws DomainError not_found, or invalid for a name over 80 characters; blank resets. */
   renameProject(key: string, name: string): void;
+  /** Throws DomainError not_found. Pinned: to the end of the pinned group; unpinned: top of the others. */
+  pinProject(key: string, pinned: boolean): void;
+  /** One group's new order. Throws not_found, or invalid when pinned and others are mixed. */
+  orderProjects(keys: readonly string[]): void;
   /** The plan's limits, account-wide, from Claude Code's status line; undefined when unknown. */
   account?(): AccountUsage | undefined;
 }
@@ -262,8 +266,24 @@ export function createApp(options: AppOptions): AppHandle {
 
   app.patch('/api/projects/:key', async (c) => {
     const key = projectKeyOf(c);
-    const { name } = z.object({ name: z.string().max(200) }).parse(await readJson(c));
-    hubView(c).renameProject(key, name);
+    const body = z
+      .object({ name: z.string().max(200).optional(), pinned: z.boolean().optional() })
+      .refine((b) => b.name !== undefined || b.pinned !== undefined, {
+        message: 'Nothing to change.',
+      })
+      .parse(await readJson(c));
+    const hub = hubView(c);
+    if (body.name !== undefined) hub.renameProject(key, body.name);
+    if (body.pinned !== undefined) hub.pinProject(key, body.pinned);
+    return c.json({ ok: true });
+  });
+
+  /** The human's new order for one group of the project list (pinned, or the others). */
+  app.put('/api/projects/order', async (c) => {
+    const { keys } = z
+      .object({ keys: z.array(z.string().regex(PROJECT_KEY)).min(1).max(500) })
+      .parse(await readJson(c));
+    hubView(c).orderProjects(keys);
     return c.json({ ok: true });
   });
 

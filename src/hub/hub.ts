@@ -122,6 +122,8 @@ export class Project {
   #label: string | undefined;
   /** The name without a rename: the last session's, else the folder's. */
   #defaultName: string;
+  #pinned: boolean;
+  #order: number | undefined;
 
   constructor(options: { home: string; path: string; name?: string; now?: () => number }) {
     this.path = options.path;
@@ -132,6 +134,8 @@ export class Project {
     const loaded = this.files.load();
     this.#defaultName = options.name ?? basename(options.path);
     this.#label = loaded.state?.name;
+    this.#pinned = loaded.state?.pinned ?? false;
+    this.#order = loaded.state?.order;
     const session = {
       id: this.key,
       name: this.#label ?? this.#defaultName,
@@ -193,6 +197,24 @@ export class Project {
     this.files.scheduleSave(() => this.#saved());
   }
 
+  /** Pinned to the top of the project list. */
+  get pinned(): boolean {
+    return this.#pinned;
+  }
+
+  /** Its place in its group, once the human ordered the list; undefined before. */
+  get order(): number | undefined {
+    return this.#order;
+  }
+
+  /** Pin or unpin, and place, in the list. Saved (in memory only if unreadable). */
+  place(pinned: boolean, order: number | undefined): void {
+    if (this.#pinned === pinned && this.#order === order) return;
+    this.#pinned = pinned;
+    this.#order = order;
+    if (this.unreadable === undefined) this.files.scheduleSave(() => this.#saved());
+  }
+
   /** Delete the project's files for good; nothing is saved after this. */
   remove(): void {
     this.#removed = true;
@@ -213,6 +235,7 @@ export class Project {
       working: counts.awaiting_agent,
       resolved: counts.resolved,
       unreadable: this.unreadable !== undefined,
+      pinned: this.#pinned,
       usage: this.#usage(),
     };
   }
@@ -285,6 +308,8 @@ export class Project {
       path: this.path,
       attachments: this.store.attachments.refs(),
       ...(this.#label ? { name: this.#label } : {}),
+      ...(this.#pinned ? { pinned: true } : {}),
+      ...(this.#order !== undefined ? { order: this.#order } : {}),
     };
   }
 
@@ -381,6 +406,8 @@ export class Hub {
         clearResolved: (key) => this.clearResolved(key),
         removeProject: (key) => this.removeProject(key),
         renameProject: (key, name) => this.renameProject(key, name),
+        pinProject: (key, pinned) => this.pinProject(key, pinned),
+        orderProjects: (keys) => this.orderProjects(keys),
         account: () => this.account(),
       },
       token: generateToken(),
@@ -430,21 +457,61 @@ export class Hub {
 
   /**
    * Every project the page lists: those with a card or a connected session.
-   * Connected first, then ended; each by name. Stable, so rows don't jump.
+   * Pinned ones first, then the others. In each group, projects the human
+   * never ordered come first (connected, then ended; each by name), then the
+   * ones they ordered, in their order. Stable, so rows don't jump.
    */
   projects(): ProjectSummary[] {
+    return this.#listed().map((p) => p.summary());
+  }
+
+  #listed(): Project[] {
     const listed = [...this.#projects.values()].filter(
       (p) => p.sessions.size > 0 || p.store.list().length > 0,
     );
     const rank = (p: Project) => (p.sessions.size > 0 ? 0 : 1);
-    return listed
-      .sort(
-        (a, b) =>
-          rank(a) - rank(b) ||
-          a.store.session.name.localeCompare(b.store.session.name) ||
-          a.key.localeCompare(b.key),
-      )
-      .map((p) => p.summary());
+    const placed = (p: Project) => (p.order === undefined ? 0 : 1);
+    return listed.sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        placed(a) - placed(b) ||
+        (a.order ?? 0) - (b.order ?? 0) ||
+        rank(a) - rank(b) ||
+        a.store.session.name.localeCompare(b.store.session.name) ||
+        a.key.localeCompare(b.key),
+    );
+  }
+
+  /**
+   * The human's "Pin" / "Unpin" for project `key`: pinned, it goes to the end
+   * of the pinned group; unpinned, to the top of the others. The group it
+   * joins keeps its order as shown.
+   */
+  pinProject(key: string, pinned: boolean): void {
+    const project = this.#known(key);
+    if (project.pinned === pinned) return;
+    const group = this.#listed().filter((p) => p.pinned === pinned && p !== project);
+    const ordered = pinned ? [...group, project] : [project, ...group];
+    ordered.forEach((p, i) => {
+      p.place(pinned, i);
+    });
+    this.#emitHub({ type: 'projects' });
+  }
+
+  /** The human's new order for one group of the list (all pinned, or none). */
+  orderProjects(keys: readonly string[]): void {
+    const projects = keys.map((k) => this.#known(k));
+    if (new Set(keys).size !== keys.length) {
+      throw new DomainError('invalid', 'A project is listed twice.');
+    }
+    const pinned = projects[0]?.pinned ?? false;
+    if (projects.some((p) => p.pinned !== pinned)) {
+      throw new DomainError('invalid', 'Order the pinned and the other projects separately.');
+    }
+    projects.forEach((p, i) => {
+      p.place(pinned, i);
+    });
+    this.#emitHub({ type: 'projects' });
   }
 
   /** Told when the project list changes, and when Claude writes on an open card. */

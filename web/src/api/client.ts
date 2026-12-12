@@ -147,6 +147,18 @@ export function createHubClient(token: string) {
         method: 'PATCH',
         body: JSON.stringify({ name }),
       }),
+    /** Pin it to the top of the list (to the end of the pinned group), or unpin it. */
+    pin: (key: string, pinned: boolean) =>
+      call<{ ok: true }>(token, `/api/projects/${encodeURIComponent(key)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ pinned }),
+      }),
+    /** One group's new order (all pinned, or all not). */
+    order: (keys: readonly string[]) =>
+      call<{ ok: true }>(token, '/api/projects/order', {
+        method: 'PUT',
+        body: JSON.stringify({ keys }),
+      }),
     /** Remove the project, open cards included, for good (no session may be connected). */
     remove: (key: string) =>
       call<{ ok: true }>(token, `/api/projects/${encodeURIComponent(key)}`, { method: 'DELETE' }),

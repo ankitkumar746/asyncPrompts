@@ -29,6 +29,10 @@ export type SavedProject = PersistedState & {
   attachments: AttachmentRef[];
   /** The human's name for the project, when they renamed it. */
   name?: string;
+  /** Pinned to the top of the project list. */
+  pinned?: boolean;
+  /** Its place in its group (pinned or not), once the human ordered the list. */
+  order?: number;
 };
 
 /** Stable short id for a project's real path. */
@@ -53,6 +57,8 @@ const savedShape = z.looseObject({
   seq: z.number(),
   path: z.string(),
   name: z.string().optional(),
+  pinned: z.boolean().optional(),
+  order: z.number().int().optional(),
   items: z.array(
     z.looseObject({
       id: z.string(),

@@ -260,9 +260,8 @@ test('Remove project… can be confirmed from the keyboard', async ({ page }) =>
   await expect(row(page, 'homelab')).toContainText('Session ended');
   await menuOf(page, 'homelab').focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: 'Rename…' })).toBeFocused();
-  await page.keyboard.press('ArrowDown'); // past Clear (nothing to clear)
-  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Pin to top' })).toBeFocused();
+  await page.keyboard.press('ArrowUp'); // wraps round to the last item
   await expect(page.getByRole('menuitem', { name: 'Remove project…' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' })).toBeFocused();
@@ -333,4 +332,70 @@ test('the project list collapses to a thin strip and comes back, remembered', as
   await show.click();
   await expect(row(page, 'homelab')).toBeVisible();
   await expect(hide).toBeFocused();
+});
+
+/** The rail's project names, top to bottom. */
+const order = (page: Page) =>
+  projects(page).locator('.sidebar .prow__name, .prow__name').allTextContents();
+
+test('Pin to top puts a project in a Pinned group; Unpin returns it to the top of the others', async ({
+  page,
+}) => {
+  await homelab();
+  await open(page);
+  await expect.poll(() => order(page)).toEqual(['homelab', 'shop-api']);
+  await menuOf(page, 'shop-api').click();
+  await page.getByRole('menuitem', { name: 'Pin to top' }).click();
+  await expect(projects(page).getByRole('heading', { name: 'Pinned' })).toBeVisible();
+  await expect(projects(page).getByRole('heading', { name: 'Others' })).toBeVisible();
+  await expect.poll(() => order(page)).toEqual(['shop-api', 'homelab']);
+  await expect(projects(page).getByRole('list', { name: 'Pinned projects' })).toContainText(
+    'shop-api',
+  );
+
+  // Kept by the hub: a reload shows the same.
+  await page.reload();
+  await expect.poll(() => order(page)).toEqual(['shop-api', 'homelab']);
+
+  await menuOf(page, 'shop-api').click();
+  await page.getByRole('menuitem', { name: 'Unpin' }).click();
+  await expect(projects(page).getByRole('heading', { name: 'Pinned' })).toHaveCount(0);
+  await expect.poll(() => order(page)).toEqual(['shop-api', 'homelab']);
+});
+
+test('Move up / Move down and ⌥↑ / ⌥↓ reorder a group; the ends say why they can’t', async ({
+  page,
+}) => {
+  await homelab();
+  await demo.addFolder('notes', [{ id: 'n', kind: 'question', title: 'Keep the notes?' }]);
+  await open(page);
+  await expect.poll(() => order(page)).toEqual(['homelab', 'notes', 'shop-api']);
+
+  await menuOf(page, 'homelab').click();
+  await expect(page.getByRole('menuitem', { name: /Move up/ })).toContainText(
+    'Already first in its group',
+  );
+  await page.getByRole('menuitem', { name: 'Move down' }).click();
+  await expect.poll(() => order(page)).toEqual(['notes', 'homelab', 'shop-api']);
+
+  await row(page, 'shop-api').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => order(page)).toEqual(['notes', 'shop-api', 'homelab']);
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => order(page)).toEqual(['notes', 'homelab', 'shop-api']);
+
+  await page.reload();
+  await expect.poll(() => order(page)).toEqual(['notes', 'homelab', 'shop-api']);
+});
+
+test('a project is dragged by its grip to a new place in its group', async ({ page }) => {
+  await homelab();
+  await demo.addFolder('notes', [{ id: 'n', kind: 'question', title: 'Keep the notes?' }]);
+  await open(page);
+  await expect.poll(() => order(page)).toEqual(['homelab', 'notes', 'shop-api']);
+  const shop = projects(page).locator('li.prow', { hasText: 'shop-api' });
+  const top = projects(page).locator('li.prow', { hasText: 'homelab' });
+  await shop.hover();
+  await shop.locator('.prow__grip').dragTo(top, { targetPosition: { x: 40, y: 4 } });
+  await expect.poll(() => order(page)).toEqual(['shop-api', 'homelab', 'notes']);
 });

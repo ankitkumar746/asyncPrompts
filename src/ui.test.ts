@@ -60,6 +60,8 @@ describe('LinkUi', () => {
         clearResolved: () => 0,
         removeProject: () => {},
         renameProject: () => {},
+        pinProject: () => {},
+        orderProjects: () => {},
       },
       token: 'tok',
       port: 0,

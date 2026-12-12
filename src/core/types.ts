@@ -220,6 +220,8 @@ export interface ProjectSummary {
   working: number;
   resolved: number;
   unreadable: boolean;
+  /** Pinned to the top of the project list. */
+  pinned: boolean;
   /** From Claude Code's status line, per live session that reported one. */
   usage?: ProjectUsage | undefined;
 }
