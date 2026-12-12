@@ -841,6 +841,10 @@ describe('hub routes (the sidebar)', () => {
         stores.delete(key);
       },
       renamed: new Map<string, string>(),
+      accountUsage: undefined as import('../core/types.js').AccountUsage | undefined,
+      account() {
+        return this.accountUsage;
+      },
       renameProject(key: string, name: string) {
         if (!stores.has(key)) throw new DomainError('not_found', 'No such project.');
         if (name.length > 80) throw new DomainError('invalid', 'Too long.');
@@ -1012,6 +1016,23 @@ describe('hub routes (the sidebar)', () => {
       await k2.untilEnd(); // the page reconnects and is told it is missing
       const again = await fetch(`${server.origin}/api/events?project=k2&token=${token}`);
       await events(again).next('missing');
+    } finally {
+      ac.abort();
+      await server.close();
+    }
+  });
+
+  it('the hub stream sends the plan usage with the project list, and again on changes', async () => {
+    const setup = hubSetup();
+    const { server, token } = await serve(setup);
+    const ac = new AbortController();
+    try {
+      const res = await fetch(`${server.origin}/api/events?token=${token}`, { signal: ac.signal });
+      const stream = events(res);
+      expect(await stream.next('usage')).toBeNull();
+      setup.hub.accountUsage = { fiveHour: { usedPct: 82, resetsAt: 9e12 }, at: 1 };
+      setup.emit({ type: 'projects' });
+      expect(await stream.next('usage')).toEqual(setup.hub.accountUsage);
     } finally {
       ac.abort();
       await server.close();

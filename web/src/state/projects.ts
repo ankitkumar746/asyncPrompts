@@ -3,16 +3,18 @@
  * (`/api/events`, see state/store.ts connect).
  */
 import { useSyncExternalStore } from 'react';
-import type { ProjectSummary } from '../api/types';
+import type { AccountUsage, ProjectSummary } from '../api/types';
 
 export interface ProjectsState {
   projects: readonly ProjectSummary[];
   /** Cards needing you, across every project. */
   needs: number;
+  /** The plan's limits, account-wide (null: none reported). */
+  account: AccountUsage | null;
 }
 
 export function createProjectsStore() {
-  let state: ProjectsState = { projects: [], needs: 0 };
+  let state: ProjectsState = { projects: [], needs: 0, account: null };
   const listeners = new Set<() => void>();
   const set = (next: ProjectsState) => {
     state = next;
@@ -26,6 +28,7 @@ export function createProjectsStore() {
     },
     setProjects: (projects: readonly ProjectSummary[]) =>
       set({ ...state, projects, needs: projects.reduce((n, p) => n + p.needs, 0) }),
+    setAccount: (account: AccountUsage | null) => set({ ...state, account }),
   };
 }
 

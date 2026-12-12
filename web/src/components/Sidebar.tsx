@@ -1,12 +1,13 @@
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import type { HubClient } from '../api/client';
-import type { ProjectSummary } from '../api/types';
+import type { AccountUsage, ProjectSummary } from '../api/types';
 import { markPressDismissed } from '../lib/dismiss';
 import { cx } from '../lib/format';
 import { REACH_LABEL, reachOf } from '../lib/reach';
 import { projectHashOf, selectProject } from '../lib/route';
 import { totalLine } from '../state/projects';
 import { CheckIcon, MoreIcon, PanelIcon } from './Icons';
+import { ContextLine, UsageBox } from './Usage';
 
 export interface SidebarProps {
   projects: readonly ProjectSummary[];
@@ -64,8 +65,11 @@ export function Sidebar({
   variant,
   collapsed = false,
   onCollapse,
+  account = null,
 }: SidebarProps & {
   variant: 'rail' | 'tabs';
+  /** The plan's limits from the status line (rail only). */
+  account?: AccountUsage | null;
   /** The rail folded to a thin strip (remembered by Shell). */
   collapsed?: boolean;
   onCollapse?: (collapsed: boolean) => void;
@@ -180,6 +184,7 @@ export function Sidebar({
                   {label}
                   {connected(p) && p.working > 0 && ` · ${p.working} working`}
                 </span>
+                {p.usage && <ContextLine usage={p.usage} />}
               </a>
               <span className="prow__side">
                 <Badge p={p} />
@@ -189,6 +194,7 @@ export function Sidebar({
           );
         })}
       </ul>
+      <UsageBox account={account} projects={projects} selected={selected} />
       <p className="sidebar__foot">
         Each Claude session joins this list when it first posts a card. Ended sessions stay until
         you remove them.

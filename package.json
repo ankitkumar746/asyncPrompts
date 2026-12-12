@@ -34,7 +34,8 @@
     "test:e2e": "playwright test",
     "media": "tsx scripts/media.ts",
     "media:publish": "tsx scripts/publish-media.ts",
-    "hooks:install": "tsx scripts/install-hooks.ts"
+    "hooks:install": "tsx scripts/install-hooks.ts",
+    "statusline:install": "tsx scripts/install-statusline.ts"
   },
   "simple-git-hooks": {
     "pre-commit": "npx biome check --staged --no-errors-on-unmatched",

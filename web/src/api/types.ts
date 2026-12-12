@@ -1,5 +1,6 @@
 // Wire types shared with the server (type-only import: nothing is bundled).
 export type {
+  AccountUsage,
   AttachmentRef,
   Author,
   ChoiceRef,
@@ -7,11 +8,13 @@ export type {
   DeliveryHealth,
   ItemKind,
   ItemStatus,
+  LimitWindow,
   Message,
   Notice,
   Option,
   PriorityLevel,
   ProjectSummary,
+  ProjectUsage,
   Resolution,
   SessionInfo,
   SummaryMode,

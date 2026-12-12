@@ -304,3 +304,70 @@
     color: var(--c-ink-3);
   }
 }
+
+/* usage from the status line (components/Usage.tsx) */
+.ubar {
+  display: block;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--c-sunken);
+  overflow: hidden;
+}
+.ubar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--c-ink-3);
+}
+.ubar i[data-tone="warn"] {
+  background: var(--c-poll);
+}
+.ubar i[data-tone="hot"] {
+  background: var(--c-danger);
+}
+.prow__ctx {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: var(--fs-meta);
+  color: var(--c-ink-3);
+}
+.usage {
+  margin: auto 0 0;
+  padding: 12px 14px;
+  display: grid;
+  gap: 10px;
+  border: 1px solid var(--c-rule);
+  border-radius: 12px;
+  background: var(--c-sheet);
+}
+/* the box takes the free space above it; the note under it follows on */
+.usage + .sidebar__foot {
+  margin-top: 0;
+}
+.usage__head {
+  display: flex;
+  justify-content: space-between;
+  font: 600 11px / 1.2 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--c-ink-3);
+}
+.usage__row {
+  display: grid;
+  gap: 5px;
+}
+.usage__line {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-small);
+  color: var(--c-ink-2);
+}
+.usage__note {
+  margin: 0;
+  font-size: var(--fs-meta);
+  color: var(--c-ink-3);
+}

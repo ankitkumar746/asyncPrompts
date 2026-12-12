@@ -15,7 +15,15 @@ import { AttachmentStore } from '../core/attachments.js';
 import { DomainError } from '../core/errors.js';
 import { Inbox } from '../core/inbox.js';
 import { SessionStore, statusOf } from '../core/store.js';
-import type { DeliveryMode, Notice, ProjectSummary, SessionInfo } from '../core/types.js';
+import type {
+  AccountUsage,
+  DeliveryMode,
+  Notice,
+  ProjectSummary,
+  ProjectUsage,
+  SessionInfo,
+  UsageReport,
+} from '../core/types.js';
 import { generateToken } from '../http/security.js';
 import { startWebServer, type WebServer } from '../http/server.js';
 import { log } from '../log.js';
@@ -89,6 +97,9 @@ const BLOB_NAME = /^[0-9a-f]{32}$/;
 const MAX_NAME = 80;
 
 export type { Notice, ProjectSummary };
+
+/** How a hook or status line run names its session: the Claude Code pid, its cwd. */
+export type SessionMatch = { claudePid?: number; cwd?: string };
 
 export type HubEvent = { type: 'projects' } | { type: 'notice'; notice: Notice };
 
@@ -202,6 +213,18 @@ export class Project {
       working: counts.awaiting_agent,
       resolved: counts.resolved,
       unreadable: this.unreadable !== undefined,
+      usage: this.#usage(),
+    };
+  }
+
+  /** Its live sessions' status line reports, for the row: undefined when none reported. */
+  #usage(): ProjectUsage | undefined {
+    const reports = [...this.sessions].flatMap((l) => (l.usage ? [l.usage] : []));
+    if (reports.length === 0) return undefined;
+    return {
+      context: reports.flatMap((r) => (typeof r.contextPct === 'number' ? [r.contextPct] : [])),
+      costUsd: reports.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
+      at: Math.max(...reports.map((r) => r.at)),
     };
   }
 
@@ -321,6 +344,8 @@ export class Hub {
   readonly #now: () => number;
   readonly #idleExitMs: number;
   readonly #projects = new Map<string, Project>();
+  /** The plan's limits as last reported by any session's status line. */
+  #account: AccountUsage | undefined;
   readonly #sessions = new Map<string, Attached>();
   #web: WebServer | undefined;
   #idleTimer: ReturnType<typeof setInterval> | undefined;
@@ -356,6 +381,7 @@ export class Hub {
         clearResolved: (key) => this.clearResolved(key),
         removeProject: (key) => this.removeProject(key),
         renameProject: (key, name) => this.renameProject(key, name),
+        account: () => this.account(),
       },
       token: generateToken(),
       port: this.#options.port,
@@ -695,22 +721,74 @@ export class Hub {
    * A hook says a Claude session went busy or idle. Matched by the Claude
    * Code pid, else by cwd when exactly one session has it; otherwise ignored.
    */
-  activity(match: { claudePid?: number; cwd?: string }, state: 'busy' | 'idle'): void {
-    const links = [...this.#sessions.values()].map((a) => a.link);
-    let targets = links.filter(
-      (l) => match.claudePid !== undefined && l.parentPid === match.claudePid,
-    );
-    if (targets.length === 0) {
-      const byCwd = links.filter((l) => match.cwd !== undefined && l.cwd === match.cwd);
-      targets = byCwd.length === 1 ? byCwd : [];
-      // Only the unusual cases are logged: a pid match is every hook, every turn.
-      const what = `${state}, pid ${match.claudePid ?? '-'}, cwd ${match.cwd ?? '-'}`;
-      log.info(targets.length ? `activity matched by cwd (${what})` : `activity ignored (${what})`);
-    }
+  activity(match: SessionMatch, state: 'busy' | 'idle'): void {
+    const targets = this.#match(match, `activity ${state}`);
     for (const link of targets) {
       if (state === 'busy') link.activity.busy('hook');
       else link.activity.idle('hook');
     }
+  }
+
+  /**
+   * The status line reported on a Claude session: its context and cost go on
+   * the session (matched like `activity`), plan limits are account-wide, so
+   * they are kept from any report that has them.
+   */
+  usage(match: SessionMatch, report: UsageReport): void {
+    const at = this.#now();
+    const targets = this.#match(match);
+    for (const link of targets) {
+      link.usage = { contextPct: report.contextPct, costUsd: report.costUsd, at };
+    }
+    const { fiveHour, sevenDay, spend } = report;
+    if (fiveHour || sevenDay || spend) {
+      this.#account = {
+        ...(fiveHour && { fiveHour }),
+        ...(sevenDay && { sevenDay }),
+        ...(spend && { spend }),
+        at,
+      };
+    }
+    if (targets.length || fiveHour || sevenDay || spend) this.#emitHub({ type: 'projects' });
+  }
+
+  /** The plan's limits, account-wide, without windows past their reset; undefined when none. */
+  account(): AccountUsage | undefined {
+    const a = this.#account;
+    if (!a) return undefined;
+    const now = this.#now();
+    const live = <T extends { resetsAt: number }>(w: T | undefined) =>
+      w && w.resetsAt > now ? w : undefined;
+    const fiveHour = live(a.fiveHour);
+    const sevenDay = live(a.sevenDay);
+    const spend = live(a.spend);
+    if (!fiveHour && !sevenDay && !spend) return undefined;
+    return {
+      ...(fiveHour && { fiveHour }),
+      ...(sevenDay && { sevenDay }),
+      ...(spend && { spend }),
+      at: a.at,
+    };
+  }
+
+  /**
+   * The sessions a hook or status line run belongs to: by the Claude Code
+   * pid, else by cwd when exactly one session has it; otherwise none.
+   */
+  #match(match: SessionMatch, what?: string): SessionLink[] {
+    const links = [...this.#sessions.values()].map((a) => a.link);
+    const byPid = links.filter(
+      (l) => match.claudePid !== undefined && l.parentPid === match.claudePid,
+    );
+    if (byPid.length) return byPid;
+    const byCwd = links.filter((l) => match.cwd !== undefined && l.cwd === match.cwd);
+    const targets = byCwd.length === 1 ? byCwd : [];
+    // Only the unusual cases are logged: a pid match is every hook, every turn.
+    // Status line runs aren't: every Claude session has one, most without us.
+    if (what === undefined) return targets;
+    const detail = `${what}, pid ${match.claudePid ?? '-'}, cwd ${match.cwd ?? '-'}`;
+    log.info(targets.length ? `matched by cwd (${detail})` : `ignored (${detail})`);
+    return targets;
   }
 
   /** The current single-use link to project `key`'s page. */

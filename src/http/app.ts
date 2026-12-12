@@ -22,7 +22,7 @@ import {
 } from '../core/schema.js';
 import { type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
-import type { Item, ItemStatus, SummaryView } from '../core/types.js';
+import type { AccountUsage, Item, ItemStatus, SummaryView } from '../core/types.js';
 import type { HubEvent, ProjectSummary } from '../hub/hub.js';
 import {
   fetchMetadataGuard,
@@ -76,6 +76,8 @@ export interface HubView {
   removeProject(key: string): void;
   /** Throws DomainError not_found, or invalid for a name over 80 characters; blank resets. */
   renameProject(key: string, name: string): void;
+  /** The plan's limits, account-wide, from Claude Code's status line; undefined when unknown. */
+  account?(): AccountUsage | undefined;
 }
 
 export interface AppOptions {
@@ -293,9 +295,11 @@ export function createApp(options: AppOptions): AppHandle {
         timer ??= setTimeout(() => {
           timer = undefined;
           write('projects', hub.projects());
+          write('usage', hub.account?.() ?? null);
         }, PROJECTS_EVERY_MS);
       });
       write('projects', hub.projects());
+      write('usage', hub.account?.() ?? null);
       const stopFeed = project ? projectFeed(project, write) : () => {};
       if (key !== undefined && !project) write('missing', { project: key });
       return () => {

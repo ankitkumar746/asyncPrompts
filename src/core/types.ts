@@ -220,6 +220,46 @@ export interface ProjectSummary {
   working: number;
   resolved: number;
   unreadable: boolean;
+  /** From Claude Code's status line, per live session that reported one. */
+  usage?: ProjectUsage | undefined;
+}
+
+/** One rate-limit window of the human's plan (whole account). */
+export interface LimitWindow {
+  /** 0–100. */
+  usedPct: number;
+  /** Epoch ms. */
+  resetsAt: number;
+}
+
+/** What one status line update says (see src/statusline.ts). */
+export interface UsageReport {
+  /** Of the auto-compact window, 0–100; null early in a session. */
+  contextPct?: number | null | undefined;
+  /** Client-side, list-price estimate for the session. */
+  costUsd?: number | undefined;
+  fiveHour?: LimitWindow | undefined;
+  sevenDay?: LimitWindow | undefined;
+  /** Only behind a Claude apps gateway. */
+  spend?: (LimitWindow & { usedUsd: number; limitUsd: number; period: string }) | undefined;
+}
+
+/** A project row's usage: each live session's context, and their cost summed. */
+export interface ProjectUsage {
+  /** Context used per session (0–100), in attach order; sessions without one are left out. */
+  context: number[];
+  costUsd: number;
+  /** Epoch ms of the latest report. */
+  at: number;
+}
+
+/** The human's plan usage, account-wide: the latest any session reported. */
+export interface AccountUsage {
+  fiveHour?: LimitWindow;
+  sevenDay?: LimitWindow;
+  spend?: UsageReport['spend'];
+  /** Epoch ms of the report these came from. */
+  at: number;
 }
 
 /** Claude wrote on an open card: the page may notify, naming the project. */

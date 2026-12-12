@@ -42,6 +42,7 @@ export function Shell({ token, initialProject }: { token: string; initialProject
     return connect(store, client.eventsUrl(selected), client.probe, {
       onProjects: projectsStore.setProjects,
       onNotice,
+      onUsage: projectsStore.setAccount,
     });
   }, [store, client, selected, projectsStore]);
 
@@ -63,6 +64,7 @@ export function Shell({ token, initialProject }: { token: string; initialProject
   };
   const projects = useProjects(projectsStore, (s) => s.projects);
   const needs = useProjects(projectsStore, (s) => s.needs);
+  const account = useProjects(projectsStore, (s) => s.account);
   const connection = useAppState(store, (s) => s.connection);
 
   useEffect(() => {
@@ -75,7 +77,13 @@ export function Shell({ token, initialProject }: { token: string; initialProject
   const props = { projects, selected, client };
   return (
     <div className="shell" data-rail={railCollapsed ? 'collapsed' : undefined}>
-      <Sidebar {...props} variant="rail" collapsed={railCollapsed} onCollapse={collapseRail} />
+      <Sidebar
+        {...props}
+        variant="rail"
+        account={account}
+        collapsed={railCollapsed}
+        onCollapse={collapseRail}
+      />
       <div className="shell__main">
         <App
           key={selected}
