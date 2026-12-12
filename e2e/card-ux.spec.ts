@@ -3,8 +3,9 @@
  * double-click), wide content that wraps,
  * a long thread that scrolls inside its card, and the terminal reading style.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { DEMO_ITEMS, startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

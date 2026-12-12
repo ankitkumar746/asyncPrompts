@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from 'react';
 import type { DeliveryHealth, SessionInfo } from '../api/types';
+import { useNewCards } from '../lib/folds';
 import { useFullLayoutDefault } from '../lib/layout';
 import { useNotifications } from '../lib/notify';
 import {
@@ -16,6 +17,7 @@ import {
   ColumnsIcon,
   FolderIcon,
   MoonIcon,
+  RowsIcon,
   SunIcon,
   SystemIcon,
   TerminalIcon,
@@ -93,6 +95,7 @@ export function Header({
   const [theme, setTheme] = useTheme();
   const [reading, setReading] = useReading();
   const [fullLayout, setFullLayout] = useFullLayoutDefault();
+  const [newCards, setNewCards] = useNewCards();
   const notifications = useNotifications();
   const tipId = useId();
   const state = session && REACH[reachOf(session)];
@@ -214,6 +217,21 @@ export function Header({
           onClick={() => setFullLayout(fullLayout === 'side' ? 'stacked' : 'side')}
         >
           <ColumnsIcon />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          aria-pressed={newCards === 'folded'}
+          aria-label="New cards start folded"
+          title={
+            newCards === 'folded'
+              ? 'New cards in “Needs you” start folded to one line. Click to have them start open.'
+              : 'New cards in “Needs you” start open. Click to have them start folded to one line.'
+          }
+          onClick={() => setNewCards(newCards === 'folded' ? 'open' : 'folded')}
+        >
+          <RowsIcon />
         </button>
 
         <SummarySetting />

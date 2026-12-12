@@ -2,8 +2,9 @@
  * Feedback #2: an approved card must not jump back to "Needs you" while
  * Claude works on it; and a card can be folded to one line.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

@@ -184,6 +184,11 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   const picked = (stale ? [] : (draft.value.choices ?? [])).filter((id) =>
     id === OTHER ? Boolean(item.allowOther) : known.has(id),
   );
+  // Options you picked in an earlier answer: still pickable, shown as answered,
+  // so the ones left to decide stand out (Claude may also narrow the list).
+  const answered = new Set(
+    item.thread.flatMap((m) => (m.author === 'human' ? (m.choices ?? []).map((c) => c.id) : [])),
+  );
   const otherOn = picked.includes(OTHER);
   const other = otherOn ? (draft.value.other ?? '').trim() : '';
   const choiceIds = picked.filter((id) => id !== OTHER);
@@ -304,7 +309,10 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
           <fieldset className="opts" id={optionsId}>
             <legend className="sr">{multi ? 'Pick any that apply' : 'Pick one'}</legend>
             {options.map((option, index) => (
-              <label className={optClass} key={option.id}>
+              <label
+                className={cx(optClass, answered.has(option.id) && 'opt--answered')}
+                key={option.id}
+              >
                 <input
                   ref={index === 0 ? firstChoiceRef : undefined}
                   className="opt__input"
@@ -315,7 +323,10 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
                 />
                 <span className="opt__mark" aria-hidden="true" />
                 <span className="opt__text">
-                  <span className="opt__label">{option.label}</span>
+                  <span className="opt__label">
+                    {option.label}
+                    {answered.has(option.id) && <span className="opt__answered"> ✓ answered</span>}
+                  </span>
                   {option.description && <span className="opt__hint">{option.description}</span>}
                 </span>
               </label>

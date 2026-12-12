@@ -80,7 +80,8 @@ check, all at once. In the chat they share one scroll:
 
 - Claude marks each card P1–P3 (with a reason); your own priority wins.
   Filter by priority, or pin a card to the top.
-- Cards fold to one line while Claude works on them, and open when it needs you.
+- Cards fold to one line while Claude works on them. New cards arrive folded
+  (a header button switches that off); each section has Fold all / Unfold all.
 - Open any card full screen; summarize a long thread into one message.
 
 <details>
@@ -240,7 +241,11 @@ Card types: **question** (free text), **single choice**, **multiple choice**
 
 A card you have read can be folded to one line with the chevron in its
 corner. It stays folded until you open it, even when Claude replies: the row
-then says "New from Claude".
+then says "New from Claude". New cards in "Needs you" start folded, with a
+blue dot until you open them, and show a line of their background; the rows
+button in the header makes them start open instead. "Fold all" on a section
+folds (or opens) every card in it. On a choice card, options you picked in an
+earlier answer are marked "✓ answered", so what is left stands out.
 
 ## Where your cards live
 

@@ -3,8 +3,9 @@
  * Without a live channel, only a blocking get_updates call delivers at once;
  * an idle Claude sees nothing until it next calls asyncPrompts.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

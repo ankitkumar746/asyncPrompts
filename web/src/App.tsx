@@ -4,6 +4,7 @@ import { createClient } from './api/client';
 import type { ItemStatus, ItemView } from './api/types';
 import { type Blocker, Card, cardLayoutId, ResolvedRow } from './components/Card';
 import { titleText } from './components/CardTitle';
+import { FoldAll } from './components/FoldAll';
 import { PageStatus, useCardInHash, useStaleCardHash } from './components/FullScreen';
 import { Gate } from './components/Gate';
 import { Header } from './components/Header';
@@ -281,6 +282,7 @@ export function App({
                     <Count value={needs.length} tone="accent" />
                     {filtering && <Shown count={needsShown.length} />}
                     <span className="sec__rule" />
+                    <FoldAll section="needs" label="Needs you" />
                   </SectionHead>,
                   ...needsShown.map((item) => (
                     <Card
@@ -311,6 +313,7 @@ export function App({
                     <Count value={working.length} />
                     {filtering && <Shown count={workingShown.length} />}
                     <span className="sec__rule" />
+                    <FoldAll section="working" label="Claude is working" />
                   </SectionHead>,
                   ...workingShown.map((item) => (
                     <Card

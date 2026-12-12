@@ -2,8 +2,9 @@
  * The project sidebar: every project on one page, switched without a reload,
  * ended ones still answerable, and the per-project Clear and Remove.
  */
-import { expect, type Page, test } from '@playwright/test';
+
 import { startDemo } from '../scripts/demo-agent.js';
+import { expect, type Page, test } from './test.js';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;

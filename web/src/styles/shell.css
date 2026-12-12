@@ -566,3 +566,11 @@
     order: 3;
   }
 }
+
+/* A section's "Fold all" / "Unfold all", at the end of its rule. */
+.sec__fold {
+  flex: none;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: var(--fs-meta);
+}

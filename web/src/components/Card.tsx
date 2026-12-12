@@ -15,6 +15,7 @@ import { type DraftHandle, useDraft } from '../hooks/useDraft';
 import { KeptContext, useKept } from '../hooks/useKept';
 import { conversationText } from '../lib/copy';
 import { pressDismissedSomething } from '../lib/dismiss';
+import { useFoldEntry, useNewCards } from '../lib/folds';
 import { clock, cx } from '../lib/format';
 import { type FullLayout, useCardLayout } from '../lib/layout';
 import { ARRIVE, COLLAPSE, EASE_OUT, TRAVEL } from '../lib/motion';
@@ -138,7 +139,9 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
     if (!el || focusCarry.muted) return false;
     return el.matches(':hover') || el.contains(document.activeElement);
   };
-  const fold = useFold(sessionId, item, keepOpen, inUse);
+  const [newCards] = useNewCards();
+  const fold = useFold(sessionId, item, keepOpen, inUse, newCards === 'folded');
+  useFoldEntry(item.id, working ? 'working' : 'needs', fold.folded, fold.setFolded);
   const [placeholder, setPlaceholder] = useState<number | null>(null);
   // Where the card's top sat on screen when it opened, to put it back there.
   const openedAt = useRef<number | null>(null);
@@ -390,6 +393,7 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
             titleId={titleId}
             label={wait.label}
             fresh={fold.fresh}
+            unopened={fold.unopened}
             onOpen={openFolded}
           />
         ) : working ? (
@@ -546,14 +550,22 @@ const lastHumanSeq = (item: ItemView) =>
 type FoldChoice = { seq: number; open?: undefined } | { open: true; human: number };
 
 /**
- * Folding a card to one line. A card folds by itself when it moves to
+ * Folding a card to one line. A new card in "Needs you" (you haven't written
+ * in it or opened it) starts folded when `newFolded` (the header's setting).
+ * A card folds by itself when it moves to
  * "Claude is working" and Claude has your answer, unless something in it is
  * still yours (`keepOpen`); it opens again when it comes back to "Needs
  * you". One you open while Claude works stays open until your next answer.
  * One you fold yourself stays folded, even when Claude writes in it or it
  * comes back: only you open it. Its row says when Claude wrote since (`fresh`).
  */
-function useFold(sessionId: string, item: ItemView, keepOpen: boolean, inUse: () => boolean) {
+function useFold(
+  sessionId: string,
+  item: ItemView,
+  keepOpen: boolean,
+  inUse: () => boolean,
+  newFolded: boolean,
+) {
   const key = foldKey(sessionId, item.id);
   const [choice, setChoice] = useState<FoldChoice | null>(() => {
     try {
@@ -584,21 +596,27 @@ function useFold(sessionId: string, item: ItemView, keepOpen: boolean, inUse: ()
     byYou !== null && item.thread.some((m) => m.event === 'reopen' && m.seq > byYou.seq);
   const foldedByYou = byYou !== null && !reopened;
   const openedByYou = current?.open === true && current.human === human;
-  const folded = foldedByYou || (working && !openedByYou && !keepOpen);
+  // New, never opened: folded until you open it (a draft in it keeps it open).
+  const unopened = newFolded && current === null && !working && human === 0 && !keepOpen;
+  const folded = foldedByYou || (working && !openedByYou && !keepOpen) || unopened;
   const fresh = foldedByYou && lastAgentSeq(item) > byYou.seq;
-  const toggle = () => {
-    if (!folded) save({ seq: lastAgentSeq(item) });
-    else save(working ? { open: true, human } : null);
-  };
-  // Still folded, but what Claude wrote has been read (e.g. full screen).
   const latest = lastAgentSeq(item);
+  // Opening saves "opened by you" until your next answer: the same as no
+  // choice for a card you have written in, and it keeps a new card open.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: save only writes storage and state
+  const setFolded = useCallback(
+    (fold: boolean) => save(fold ? { seq: latest } : { open: true, human }),
+    [key, latest, human],
+  );
+  const toggle = () => setFolded(!folded);
+  // Still folded, but what Claude wrote has been read (e.g. full screen).
   const markRead = useCallback(() => {
     if (!fresh) return;
     const next = { seq: latest };
     sessionStorage.setItem(key, JSON.stringify(next));
     setChoice(next);
   }, [fresh, latest, key]);
-  return { folded, fresh, toggle, markRead };
+  return { folded, fresh, unopened, toggle, setFolded, markRead };
 }
 
 const clip = (text: string, max: number) =>
@@ -678,6 +696,7 @@ function FoldedRow({
   titleId,
   label,
   fresh,
+  unopened,
   onOpen,
 }: {
   item: ItemView;
@@ -685,6 +704,8 @@ function FoldedRow({
   label: string;
   /** Claude wrote in the card since it was folded. */
   fresh: boolean;
+  /** A new card you haven't opened yet. */
+  unopened: boolean;
   onOpen: () => void;
 }) {
   // A heading (so heading navigation still finds the card) around a button;
@@ -695,21 +716,35 @@ function FoldedRow({
         <span className="fold fold--closed" aria-hidden="true">
           <ChevronIcon />
         </span>
+        {unopened && (
+          <span className="folded__dot" title="New: you haven't opened it yet">
+            <span className="sr">New</span>
+          </span>
+        )}
         <KindBadge kind={item.kind} />
         <PriorityTag item={item} />
         <span id={titleId} className="folded__title">
           {titleText(item)}
         </span>
+        {item.status === 'awaiting_human' && item.background && (
+          <span className="folded__bg">{item.background}</span>
+        )}
         {item.pinned && (
           <span className="folded__pin" title="Pinned to the top">
             <PinIcon size={12} />
             <span className="sr">Pinned</span>
           </span>
         )}
-        <span className="folded__state" data-fresh={fresh || undefined}>
-          {fresh && <span className="folded__new">New from Claude · </span>}
-          {label}
-        </span>
+        {/* Plain "Needs you" repeats the section's heading: on screen the room
+            goes to the background; screen readers still hear it. */}
+        {fresh || label !== 'Needs you' ? (
+          <span className="folded__state" data-fresh={fresh || undefined}>
+            {fresh && <span className="folded__new">New from Claude · </span>}
+            {label}
+          </span>
+        ) : (
+          <span className="sr">{label}</span>
+        )}
       </button>
     </h3>
   );
