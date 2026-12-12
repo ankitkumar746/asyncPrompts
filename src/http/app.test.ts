@@ -815,6 +815,7 @@ describe('hub routes (the sidebar)', () => {
     resolved: 1,
     unreadable: false,
     pinned: false,
+    sessions: [],
   });
 
   function hubSetup(maxStreams?: number) {
@@ -1185,5 +1186,64 @@ describe('hub routes (the sidebar)', () => {
     } finally {
       await server.close();
     }
+  });
+});
+
+describe('prompt bar route', () => {
+  it('POST /prompt sends to the project; idempotent on clientId; 404 without a prompt hook', async () => {
+    const calls: [string, string | undefined, string][] = [];
+    const store = new SessionStore({ session: { id: 's', name: 'demo', delivery: 'poll' } });
+    const { req } = setup({
+      projects: (k) =>
+        k === KEY
+          ? {
+              store,
+              deliverNow: () => {},
+              prompt: (text, session, clientId) => {
+                calls.push([text, session, clientId]);
+                return store.postPrompt(session ?? 'sess-1', { text, clientId });
+              },
+            }
+          : undefined,
+    });
+    const send = (body: object) =>
+      req('/api/p/k1/prompt', {
+        method: 'POST',
+        headers: { origin: `http://${HOST}` },
+        body: JSON.stringify(body),
+      });
+    const first = await send({ text: '  Add CSV export ', clientId: 'c1' });
+    expect(first.status).toBe(201);
+    expect((await json(first)).item).toMatchObject({ kind: 'prompt', status: 'awaiting_agent' });
+    expect(calls[0]).toEqual(['Add CSV export', undefined, 'c1']);
+    expect((await send({ text: 'Add CSV export', clientId: 'c1' })).status).toBe(200);
+    expect((await send({ text: '   ', clientId: 'c2' })).status).toBe(400);
+    expect((await send({ text: 'x', session: 'bad id!', clientId: 'c3' })).status).toBe(400);
+
+    const plain = setup();
+    const res = await plain.req('/api/p/k1/prompt', {
+      method: 'POST',
+      headers: { origin: `http://${HOST}` },
+      body: JSON.stringify({ text: 'x', clientId: 'c1' }),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it('maps "no session" to 409', async () => {
+    const { req } = setup({
+      projects: () => ({
+        store: new SessionStore({ session: { id: 's', name: 'd', delivery: 'poll' } }),
+        deliverNow: () => {},
+        prompt: () => {
+          throw new DomainError('invalid_state', 'No Claude session is open in this folder.');
+        },
+      }),
+    });
+    const res = await req('/api/p/k1/prompt', {
+      method: 'POST',
+      headers: { origin: `http://${HOST}` },
+      body: JSON.stringify({ text: 'x', clientId: 'c1' }),
+    });
+    expect(res.status).toBe(409);
   });
 });

@@ -1,7 +1,7 @@
 import { AnimatePresence, LayoutGroup, MotionConfig, motion } from 'motion/react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { createClient } from './api/client';
-import type { ItemStatus, ItemView } from './api/types';
+import type { ItemStatus, ItemView, LiveSession } from './api/types';
 import { type Blocker, Card, cardLayoutId, ResolvedRow } from './components/Card';
 import { titleText } from './components/CardTitle';
 import { FoldAll } from './components/FoldAll';
@@ -9,6 +9,7 @@ import { PageStatus, useCardInHash, useStaleCardHash } from './components/FullSc
 import { Gate } from './components/Gate';
 import { Header } from './components/Header';
 import { ChevronIcon } from './components/Icons';
+import { PromptBar } from './components/PromptBar';
 import { useScrollAnchor } from './lib/anchor';
 import { pruneDrafts } from './lib/drafts';
 import { cx, heroLine, heroSub } from './lib/format';
@@ -35,12 +36,15 @@ export function App({
   token,
   project,
   store,
+  sessions = [],
   projectTabs,
 }: {
   token: string;
   project: string;
   /** This project's cards, fed by the tab's stream (Shell). */
   store: AppStore;
+  /** The project's connected Claude sessions, latest active first (the prompt bar's targets). */
+  sessions?: readonly LiveSession[];
   /** The project tabs, for the header on narrow windows (Shell). */
   projectTabs?: ReactNode;
 }) {
@@ -51,7 +55,7 @@ export function App({
   const order = useAppState(store, (s) => s.order);
   const connection = useAppState(store, (s) => s.connection);
 
-  const all = useMemo(
+  const everything = useMemo(
     () =>
       order.flatMap((id) => {
         const item = itemsById.get(id);
@@ -59,6 +63,9 @@ export function App({
       }),
     [order, itemsById],
   );
+  // Messages from the prompt bar live in its panel, not among the cards.
+  const all = useMemo(() => everything.filter((i) => i.kind !== 'prompt'), [everything]);
+  const prompts = useMemo(() => everything.filter((i) => i.kind === 'prompt'), [everything]);
   // Creation order, pinned cards first. Counts are always of every card; the
   // priority filter only hides cards, it never reorders them.
   const needs = pinnedFirst(all.filter((i) => i.status === 'awaiting_human'));
@@ -405,6 +412,13 @@ export function App({
               </div>
             </LayoutGroup>
           </main>
+          <PromptBar
+            prompts={prompts}
+            cards={all}
+            sessions={sessions}
+            projectName={projectName}
+            client={client}
+          />
         </SessionContext>
       )}
     </MotionConfig>

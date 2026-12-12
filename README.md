@@ -63,6 +63,7 @@ check, all at once. In the chat they share one scroll:
 
 - Each folder Claude works in is listed with its state and how many cards need you.
   Pin projects to the top, and reorder them by dragging, ⌥↑ / ⌥↓, or the ⋯ menu.
+- The bar at the bottom sends Claude something new (a task, a change of plan) without a card. Its replies show in the panel above the bar. It goes to the most recently active Claude session in the folder, or the one you pick; it needs live delivery.
 - Ended sessions stay listed and answerable; answers wait for the next session.
 - Collapse the list to a strip. Light and dark themes.
 

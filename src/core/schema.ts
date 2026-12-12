@@ -3,7 +3,7 @@
  * both edges enforce the same rules.
  */
 import { z } from 'zod';
-import { CHOICE_KINDS, ITEM_KINDS, SUMMARY_MODES } from './types.js';
+import { AGENT_KINDS, CHOICE_KINDS, SUMMARY_MODES } from './types.js';
 
 export const LIMITS = {
   idLength: 64,
@@ -88,7 +88,7 @@ export const CONTENT_KEYS = [
 export const newItemSchema = z
   .object({
     id: slugSchema,
-    kind: z.enum(ITEM_KINDS),
+    kind: z.enum(AGENT_KINDS),
     title: z.string().trim().min(1).max(LIMITS.title),
     ...contentFields,
     options: z.array(optionSchema).min(LIMITS.minOptions).max(LIMITS.maxOptions).optional(),

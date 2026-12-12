@@ -10,8 +10,19 @@ export const ITEM_KINDS = [
   'multi_choice',
   'suggestion',
   'result',
+  // The human's own messages from the page's prompt bar (one card per session).
+  'prompt',
 ] as const;
 export type ItemKind = (typeof ITEM_KINDS)[number];
+
+/** The kinds Claude can post with `ask` (not "prompt", which only the human starts). */
+export const AGENT_KINDS = [
+  'question',
+  'single_choice',
+  'multi_choice',
+  'suggestion',
+  'result',
+] as const satisfies readonly ItemKind[];
 
 export const CHOICE_KINDS: ReadonlySet<ItemKind> = new Set(['single_choice', 'multi_choice']);
 
@@ -26,6 +37,7 @@ export const VERDICTS_BY_KIND: Readonly<Record<ItemKind, readonly Verdict[]>> = 
   multi_choice: [],
   suggestion: ['approve', 'reject'],
   result: ['acknowledge'],
+  prompt: [],
 };
 
 export type MessageEvent =
@@ -209,6 +221,17 @@ export interface SessionInfo {
   ended?: boolean | undefined;
 }
 
+/** A Claude session connected to a project, for the prompt bar's "send to" choice. */
+export interface LiveSession {
+  id: string;
+  /** When it attached, epoch ms. */
+  startedAt: number;
+  /** Its last tool call or hook report, epoch ms: the bar sends to the latest by default. */
+  lastActiveAt: number;
+  delivery: DeliveryHealth;
+  activity: ActivityState;
+}
+
 /** One row of the page's project list. */
 export interface ProjectSummary {
   key: string;
@@ -222,6 +245,8 @@ export interface ProjectSummary {
   unreadable: boolean;
   /** Pinned to the top of the project list. */
   pinned: boolean;
+  /** Its connected Claude sessions, most recently active first. */
+  sessions: LiveSession[];
   /** From Claude Code's status line, per live session that reported one. */
   usage?: ProjectUsage | undefined;
 }

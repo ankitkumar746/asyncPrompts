@@ -873,3 +873,53 @@ describe('clearing resolved cards (the sidebar menu)', () => {
     expect(restored.list().map((i) => i.id)).toEqual([choice.id]);
   });
 });
+
+describe('messages from the page (the prompt bar)', () => {
+  const SESSION = '7f3a9c21-aaaa-bbbb-cccc-000000000000';
+
+  it('a first message makes a "prompt" card owned by the session, waiting on Claude', () => {
+    const store = makeStore();
+    const events: StoreEvent[] = [];
+    store.subscribe((e) => events.push(e));
+    const { item, message, duplicate } = store.postPrompt(SESSION, {
+      text: 'Add CSV export',
+      clientId: 'c1',
+    });
+    expect(duplicate).toBe(false);
+    expect(item).toMatchObject({ kind: 'prompt', owner: SESSION, title: 'Messages from you' });
+    expect(item.id).toMatch(/^you-7f3a9c21-1$/);
+    expect(message).toMatchObject({ author: 'human', text: 'Add CSV export', delivery: 'pending' });
+    expect(statusOf(item)).toBe('awaiting_agent');
+    expect(events.at(-1)).toMatchObject({ type: 'item', message: { author: 'human' } });
+  });
+
+  it('later messages join the same card; a repeated clientId is not sent twice', () => {
+    const store = makeStore();
+    const first = store.postPrompt(SESSION, { text: 'one', clientId: 'c1' });
+    store.agentReply(first.item.id, { text: 'On it.' });
+    const second = store.postPrompt(SESSION, { text: 'two', clientId: 'c2' });
+    expect(second.item.id).toBe(first.item.id);
+    expect(second.item.thread.map((m) => m.text)).toEqual(['one', 'On it.', 'two']);
+    const again = store.postPrompt(SESSION, { text: 'two', clientId: 'c2' });
+    expect(again.duplicate).toBe(true);
+    expect(store.get(first.item.id)?.thread).toHaveLength(3);
+  });
+
+  it('each session has its own card; a resolved card is followed by a new one', () => {
+    const store = makeStore();
+    const a = store.postPrompt(SESSION, { text: 'a' });
+    const b = store.postPrompt('0b0b0b0b-other', { text: 'b' });
+    expect(b.item.id).not.toBe(a.item.id);
+    store.resolve(a.item.id, 'human', 'propose', {});
+    store.resolve(a.item.id, 'agent', 'accept', {});
+    const next = store.postPrompt(SESSION, { text: 'again' });
+    expect(next.item.id).toBe('you-7f3a9c21-2');
+  });
+
+  it('Claude cannot post a card of kind "prompt"', () => {
+    const store = makeStore();
+    expect(() =>
+      store.postItems([{ ...question, id: 'x', kind: 'prompt' } as unknown as NewItemInput]),
+    ).toThrow();
+  });
+});

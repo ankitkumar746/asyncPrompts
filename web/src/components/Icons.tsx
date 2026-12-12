@@ -215,6 +215,7 @@ const KIND_PATHS: Record<ItemKind, ReactNode> = {
   ),
   suggestion: <path d="M10.9 2.6a1.5 1.5 0 0 1 2.5 2.5l-7.6 7.6-3.2.7.7-3.2 7.6-7.6Z" />,
   result: <path d="M2.5 13.5v-4M6.2 13.5v-8M9.8 13.5v-5.5M13.5 13.5v-11" />,
+  prompt: <path d="M2.5 3.5h11v7.5H7l-3 2.5V11H2.5Z" />,
 };
 
 const KIND_LABEL: Record<ItemKind, string> = {
@@ -223,6 +224,7 @@ const KIND_LABEL: Record<ItemKind, string> = {
   multi_choice: 'Pick any',
   suggestion: 'Suggestion',
   result: 'Result',
+  prompt: 'From you',
 };
 
 export function KindBadge({ kind }: { kind: ItemKind }) {

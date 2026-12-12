@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { App } from './App';
 import { createHubClient } from './api/client';
-import type { Notice } from './api/types';
+import type { LiveSession, Notice } from './api/types';
 import { openCardInAddress } from './components/FullScreen';
 import { Gate } from './components/Gate';
 import { Sidebar } from './components/Sidebar';
@@ -9,6 +9,8 @@ import { noticeTitle, notify } from './lib/notify';
 import { selectProject, useSelectedProject } from './lib/route';
 import { createProjectsStore, useProjects } from './state/projects';
 import { connect, createAppStore, useAppState } from './state/store';
+
+const NO_SESSIONS: readonly LiveSession[] = [];
 
 /** The project list folded to a strip, remembered in this browser. */
 const RAIL_KEY = 'asyncPrompts.rail';
@@ -90,6 +92,7 @@ export function Shell({ token, initialProject }: { token: string; initialProject
           token={token}
           project={selected}
           store={store}
+          sessions={projects.find((p) => p.key === selected)?.sessions ?? NO_SESSIONS}
           projectTabs={<Sidebar {...props} variant="tabs" />}
         />
       </div>

@@ -163,6 +163,9 @@ export class SessionStore {
       throw new DomainError('invalid', 'Item ids must be unique within a batch.');
     }
     for (const input of inputs) {
+      if ((input.kind as string) === 'prompt') {
+        throw new DomainError('invalid', 'Only the human starts a "prompt" card.');
+      }
       const existing = this.#items.get(input.id);
       if (existing && !replaceable(existing)) {
         throw new DomainError(
@@ -366,6 +369,55 @@ export class SessionStore {
     });
     const committed = this.#commit(item, message);
     return { item: committed, message: clone(message), duplicate: false };
+  }
+
+  /**
+   * A message the human typed in the page's prompt bar, to session `owner`:
+   * it joins that session's open "prompt" card (one is made on the first
+   * message, and again once the last is resolved or full). Delivered to
+   * Claude like an answer. Idempotent on `clientId`.
+   */
+  postPrompt(
+    owner: string,
+    input: { text: string; clientId?: string | undefined },
+  ): HumanReplyResult {
+    const mine = [...this.#items.values()].filter((i) => i.kind === 'prompt' && i.owner === owner);
+    if (input.clientId) {
+      for (const item of mine) {
+        const sent = item.thread.find((m) => m.clientId === input.clientId);
+        if (sent) return { item: clone(item), message: clone(sent), duplicate: true };
+      }
+    }
+    const room = LIMITS.threadMessages - RESOLUTION_HEADROOM;
+    let item = mine.findLast((i) => i.resolution.state !== 'resolved' && i.thread.length < room);
+    if (!item) {
+      const stem = `you-${
+        owner
+          .replace(/[^A-Za-z0-9]/g, '')
+          .slice(0, 8)
+          .toLowerCase() || 'x'
+      }`;
+      let n = 1;
+      while (this.#items.has(`${stem}-${n}`)) n += 1;
+      const at = this.#now();
+      item = {
+        id: `${stem}-${n}`,
+        kind: 'prompt',
+        title: 'Messages from you',
+        owner,
+        optionsVersion: 1,
+        thread: [],
+        resolution: { state: 'open' },
+        createdAt: at,
+        updatedAt: at,
+        version: 0,
+      };
+      this.#items.set(item.id, item);
+    }
+    return this.humanReply(item.id, {
+      text: input.text,
+      ...(input.clientId ? { clientId: input.clientId } : {}),
+    });
   }
 
   // ── summarizing a card ─────────────────────────────────────────────────
