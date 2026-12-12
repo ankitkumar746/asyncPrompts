@@ -371,3 +371,74 @@
   font-size: var(--fs-meta);
   color: var(--c-ink-3);
 }
+
+/* Pinned / Others groups */
+.sidebar__group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 8px 6px;
+  font: 600 11px / 1.2 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--c-ink-3);
+}
+.sidebar__group--others {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--c-rule);
+}
+.sidebar__error {
+  margin: 8px;
+  font-size: var(--fs-meta);
+  color: var(--c-danger);
+}
+
+/* Drag to reorder: the grip shows on hover; a line marks where it lands. */
+.prow__grip {
+  position: absolute;
+  left: -2px;
+  top: 14px;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 22px;
+  color: var(--c-ink-3);
+  cursor: grab;
+  opacity: 0;
+  transition: opacity var(--dur-fast);
+}
+.prow:hover .prow__grip,
+.prow.is-dragging .prow__grip {
+  opacity: 1;
+}
+.prow.is-dragging {
+  opacity: 0.5;
+}
+.prow.is-drop-before::before,
+.prow.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c-accent);
+  pointer-events: none;
+}
+.prow.is-drop-before::before {
+  top: -4px;
+}
+.prow.is-drop-after::after {
+  bottom: -4px;
+}
+.pmenu__rule {
+  border: 0;
+  border-top: 1px solid var(--c-rule);
+  margin: 4px 0;
+}
+.pmenu__kbd {
+  margin-left: auto;
+  font: 400 12px / 1 var(--font-ui);
+  color: var(--c-ink-3);
+}

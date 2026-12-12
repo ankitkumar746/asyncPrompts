@@ -814,6 +814,7 @@ describe('hub routes (the sidebar)', () => {
     working: 0,
     resolved: 1,
     unreadable: false,
+    pinned: false,
   });
 
   function hubSetup(maxStreams?: number) {
@@ -849,6 +850,17 @@ describe('hub routes (the sidebar)', () => {
         if (!stores.has(key)) throw new DomainError('not_found', 'No such project.');
         if (name.length > 80) throw new DomainError('invalid', 'Too long.');
         this.renamed.set(key, name);
+      },
+      pinned: new Map<string, boolean>(),
+      pinProject(key: string, pinned: boolean) {
+        if (!stores.has(key)) throw new DomainError('not_found', 'No such project.');
+        this.pinned.set(key, pinned);
+      },
+      ordered: [] as string[][],
+      orderProjects(keys: readonly string[]) {
+        for (const k of keys)
+          if (!stores.has(k)) throw new DomainError('not_found', 'No such project.');
+        this.ordered.push([...keys]);
       },
     };
     const emit = (e: import('../hub/hub.js').HubEvent) => {
@@ -1108,6 +1120,34 @@ describe('hub routes (the sidebar)', () => {
       expect((await rename('k1', { name: 'x'.repeat(81) })).status).toBe(400);
       expect((await rename('zz', { name: 'x' })).status).toBe(404);
       expect((await rename('0000000000000000', { name: 'x' })).status).toBe(404);
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('PATCH pins a project, also with a name; PUT order reorders a group', async () => {
+    const setup = hubSetup();
+    const { server, api } = await serve(setup);
+    try {
+      const patch = (key: string, body: unknown) =>
+        api(`/api/projects/${key}`, { method: 'PATCH', body: JSON.stringify(body) });
+      expect((await patch('k1', { pinned: true })).status).toBe(200);
+      expect(setup.hub.pinned.get('k1')).toBe(true);
+      expect(setup.hub.renamed.has('k1')).toBe(false);
+      expect((await patch('k1', { pinned: false, name: 'Shop' })).status).toBe(200);
+      expect(setup.hub.pinned.get('k1')).toBe(false);
+      expect(setup.hub.renamed.get('k1')).toBe('Shop');
+      expect((await patch('k1', {})).status).toBe(400);
+      expect((await patch('k1', { pinned: 'yes' })).status).toBe(400);
+      expect((await patch('zz', { pinned: true })).status).toBe(404);
+
+      const order = (body: unknown) =>
+        api('/api/projects/order', { method: 'PUT', body: JSON.stringify(body) });
+      expect((await order({ keys: ['k2', 'k1'] })).status).toBe(200);
+      expect(setup.hub.ordered).toEqual([['k2', 'k1']]);
+      expect((await order({ keys: [] })).status).toBe(400);
+      expect((await order({ keys: ['../x'] })).status).toBe(400);
+      expect((await order({ keys: ['k1', 'nope'] })).status).toBe(404);
     } finally {
       await server.close();
     }

@@ -783,6 +783,64 @@ describe('Hub: every project, for the sidebar', () => {
     expect(third.projects()[0]?.name).toBe(basename(folder));
   });
 
+  it('pinProject and orderProjects set the list order, saved across restarts', async () => {
+    const first = await startHub();
+    const [ka, kb, kc] = [
+      await saveProject(first, another('alpha')),
+      await saveProject(first, another('beta')),
+      await saveProject(first, another('gamma')),
+    ];
+    const names = (h: Hub) => h.projects().map((p) => p.name);
+    expect(names(first)).toEqual(['alpha', 'beta', 'gamma']);
+    const events: import('./hub.js').HubEvent[] = [];
+    first.onHubEvent((e) => events.push(e));
+
+    // Pinned projects come first, in the order they were pinned.
+    first.pinProject(kc, true);
+    first.pinProject(ka, true);
+    expect(names(first)).toEqual(['gamma', 'alpha', 'beta']);
+    expect(first.projects().map((p) => p.pinned)).toEqual([true, true, false]);
+    expect(events).toContainEqual({ type: 'projects' });
+
+    // Reordering works within a group.
+    first.orderProjects([ka, kc]);
+    expect(names(first)).toEqual(['alpha', 'gamma', 'beta']);
+    // A list mixing pinned and unpinned is refused, as is an unknown key.
+    expect(() => first.orderProjects([ka, kb])).toThrow(
+      expect.objectContaining({ code: 'invalid' }),
+    );
+    expect(() => first.orderProjects(['0000000000000000'])).toThrow(
+      expect.objectContaining({ code: 'not_found' }),
+    );
+    expect(() => first.pinProject('0000000000000000', true)).toThrow(
+      expect.objectContaining({ code: 'not_found' }),
+    );
+    await first.close();
+
+    const second = await startHub();
+    expect(names(second)).toEqual(['alpha', 'gamma', 'beta']);
+    // Unpinned, it goes to the top of the others.
+    second.pinProject(kc, false);
+    expect(names(second)).toEqual(['alpha', 'gamma', 'beta']);
+    second.orderProjects([kb, kc]);
+    expect(names(second)).toEqual(['alpha', 'beta', 'gamma']);
+    await second.close();
+
+    const third = await startHub();
+    expect(names(third)).toEqual(['alpha', 'beta', 'gamma']);
+    expect(third.projects().map((p) => p.pinned)).toEqual([true, false, false]);
+  });
+
+  it('a project never ordered by hand comes before the hand-ordered ones in its group', async () => {
+    const hub = await startHub();
+    const ka = await saveProject(hub, another('alpha'));
+    const kb = await saveProject(hub, another('beta'));
+    hub.orderProjects([kb, ka]);
+    expect(hub.projects().map((p) => p.name)).toEqual(['beta', 'alpha']);
+    await saveProject(hub, another('zeta'));
+    expect(hub.projects().map((p) => p.name)).toEqual(['zeta', 'beta', 'alpha']);
+  });
+
   it('removeProject refuses while a session is attached, then deletes everything', async () => {
     const hub = await startHub();
     const s = await hub.attach(hello(), new FakeTransport());

@@ -62,6 +62,7 @@ check, all at once. In the chat they share one scroll:
 <img src="https://raw.githubusercontent.com/ankitkumar746/asyncPrompts-media/681dd6555937b5bca697b75f90e2e19fdc417988/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
 
 - Each folder Claude works in is listed with its state and how many cards need you.
+  Pin projects to the top, and reorder them by dragging, ⌥↑ / ⌥↓, or the ⋯ menu.
 - Ended sessions stay listed and answerable; answers wait for the next session.
 - Collapse the list to a strip. Light and dark themes.
 

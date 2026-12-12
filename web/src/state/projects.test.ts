@@ -11,6 +11,7 @@ const row = (key: string, needs: number): ProjectSummary => ({
   working: 0,
   resolved: 0,
   unreadable: false,
+  pinned: false,
 });
 
 describe('projects store', () => {

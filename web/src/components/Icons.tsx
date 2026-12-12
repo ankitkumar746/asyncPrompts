@@ -56,6 +56,13 @@ export const PinIcon = ({ size = 14 }: IconProps) => (
   </Svg>
 );
 
+/** A drag handle: two columns of dots. */
+export const GripIcon = ({ size = 14 }: IconProps) => (
+  <Svg size={size}>
+    <path d="M6 3.5h.01M10 3.5h.01M6 8h.01M10 8h.01M6 12.5h.01M10 12.5h.01" strokeWidth={2.2} />
+  </Svg>
+);
+
 export const PencilIcon = ({ size = 14 }: IconProps) => (
   <Svg size={size}>
     <path d="M10.9 2.6a1.5 1.5 0 0 1 2.5 2.5l-7.6 7.6-3.2.7.7-3.2 7.6-7.6Z" />

@@ -1,12 +1,13 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { type DragEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import type { HubClient } from '../api/client';
 import type { AccountUsage, ProjectSummary } from '../api/types';
 import { markPressDismissed } from '../lib/dismiss';
 import { cx } from '../lib/format';
+import { movedBy, movedTo } from '../lib/order';
 import { REACH_LABEL, reachOf } from '../lib/reach';
 import { projectHashOf, selectProject } from '../lib/route';
 import { totalLine } from '../state/projects';
-import { CheckIcon, MoreIcon, PanelIcon } from './Icons';
+import { CheckIcon, GripIcon, MoreIcon, PanelIcon, PinIcon } from './Icons';
 import { ContextLine, UsageBox } from './Usage';
 
 export interface SidebarProps {
@@ -26,6 +27,25 @@ function stateOf(p: ProjectSummary): { label: string; tone: string } {
 }
 
 const openCount = (p: ProjectSummary) => p.needs + p.working;
+
+/** The projects of `p`'s group (pinned, or the others), in list order. */
+const groupOf = (projects: readonly ProjectSummary[], p: ProjectSummary) =>
+  projects.filter((q) => q.pinned === p.pinned);
+
+const DRAG_TYPE = 'application/x-asyncprompts-project';
+
+/** Move `p` `by` places within its group; nothing is sent when it can't move. */
+function moveProject(
+  client: HubClient,
+  projects: readonly ProjectSummary[],
+  p: ProjectSummary,
+  by: number,
+): Promise<unknown> {
+  const group = groupOf(projects, p).map((q) => q.key);
+  const keys = movedBy(group, p.key, by);
+  if (keys.every((k, i) => group[i] === k)) return Promise.resolve();
+  return client.order(keys);
+}
 
 /** The needs-you badge, or a tick when nothing is open. */
 function Badge({ p }: { p: ProjectSummary }) {
@@ -159,47 +179,152 @@ export function Sidebar({
         )}
       </div>
       <p className="sidebar__total">{totalLine(projects)}</p>
-      <ul className="sidebar__list">
-        {projects.map((p) => {
-          const { label, tone } = stateOf(p);
-          return (
-            <li
-              key={p.key}
-              className={cx(
-                'prow',
-                p.key === selected && 'is-selected',
-                !connected(p) && 'is-ended',
-              )}
-            >
-              <a
-                className="prow__link"
-                href={projectHashOf(p.key)}
-                aria-current={p.key === selected ? 'page' : undefined}
-                onClick={go(p.key, selected)}
-              >
-                <span className="prow__name">{p.name}</span>
-                <span className="prow__path">{p.path}</span>
-                <span className="prow__state">
-                  <i className="pdot" data-tone={tone} aria-hidden="true" />
-                  {label}
-                  {connected(p) && p.working > 0 && ` · ${p.working} working`}
-                </span>
-                {p.usage && <ContextLine usage={p.usage} />}
-              </a>
-              <span className="prow__side">
-                <Badge p={p} />
-                <ProjectMenu project={p} projects={projects} selected={selected} client={client} />
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+      <ProjectList projects={projects} selected={selected} client={client} />
       <UsageBox account={account} projects={projects} selected={selected} />
       <p className="sidebar__foot">
         Each Claude session joins this list when it first posts a card. Ended sessions stay until
         you remove them.
       </p>
     </nav>
+  );
+}
+
+/**
+ * The rail's rows: a "Pinned" group above the others when anything is
+ * pinned. Rows move within their group by drag (the grip), ⌥↑ / ⌥↓ on the
+ * row, or the ⋯ menu; the hub keeps the order.
+ */
+function ProjectList({
+  projects,
+  selected,
+  client,
+}: {
+  projects: readonly ProjectSummary[];
+  selected: string;
+  client: HubClient;
+}) {
+  // The row being dragged, and where it would land: before or after `key`.
+  const [dragging, setDragging] = useState<ProjectSummary | null>(null);
+  const [drop, setDrop] = useState<{ key: string; after: boolean } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const pinned = projects.filter((p) => p.pinned);
+  const others = projects.filter((p) => !p.pinned);
+
+  const send = (call: () => Promise<unknown>) => {
+    setError(null);
+    call().catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : 'That didn’t work. Try again.');
+    });
+  };
+  const move = (p: ProjectSummary, by: number) => send(() => moveProject(client, projects, p, by));
+
+  const onKey = (p: ProjectSummary) => (e: KeyboardEvent) => {
+    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    move(p, e.key === 'ArrowUp' ? -1 : 1);
+  };
+  const over = (p: ProjectSummary) => (e: DragEvent) => {
+    if (!dragging || dragging.pinned !== p.pinned) return; // never across the Pinned line
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const box = e.currentTarget.getBoundingClientRect();
+    const after = e.clientY > box.top + box.height / 2;
+    if (drop?.key !== p.key || drop.after !== after) setDrop({ key: p.key, after });
+  };
+  const dropOn = (p: ProjectSummary) => (e: DragEvent) => {
+    e.preventDefault();
+    if (!dragging || dragging.pinned !== p.pinned || !drop) return end();
+    const group = groupOf(projects, p).map((q) => q.key);
+    const rest = group.filter((k) => k !== dragging.key);
+    const keys = movedTo(group, dragging.key, rest.indexOf(drop.key) + (drop.after ? 1 : 0));
+    if (!keys.every((k, i) => group[i] === k)) send(() => client.order(keys));
+    end();
+  };
+  const end = () => {
+    setDragging(null);
+    setDrop(null);
+  };
+
+  const row = (p: ProjectSummary) => {
+    const { label, tone } = stateOf(p);
+    return (
+      <li
+        key={p.key}
+        data-key={p.key}
+        className={cx(
+          'prow',
+          p.key === selected && 'is-selected',
+          !connected(p) && 'is-ended',
+          dragging?.key === p.key && 'is-dragging',
+          drop?.key === p.key && (drop.after ? 'is-drop-after' : 'is-drop-before'),
+        )}
+        onDragOver={over(p)}
+        onDrop={dropOn(p)}
+      >
+        <span
+          className="prow__grip"
+          draggable
+          title="Drag to move (or ⌥↑ / ⌥↓ on the row)"
+          aria-hidden="true"
+          onDragStart={(e) => {
+            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData(DRAG_TYPE, p.key);
+            const li = e.currentTarget.closest('li');
+            if (li) e.dataTransfer.setDragImage(li, 20, 20);
+            setDragging(p);
+          }}
+          onDragEnd={end}
+        >
+          <GripIcon size={12} />
+        </span>
+        <a
+          className="prow__link"
+          href={projectHashOf(p.key)}
+          aria-current={p.key === selected ? 'page' : undefined}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          onClick={go(p.key, selected)}
+          onKeyDown={onKey(p)}
+        >
+          <span className="prow__name">{p.name}</span>
+          <span className="prow__path">{p.path}</span>
+          <span className="prow__state">
+            <i className="pdot" data-tone={tone} aria-hidden="true" />
+            {label}
+            {connected(p) && p.working > 0 && ` · ${p.working} working`}
+          </span>
+          {p.usage && <ContextLine usage={p.usage} />}
+        </a>
+        <span className="prow__side">
+          <Badge p={p} />
+          <ProjectMenu project={p} projects={projects} selected={selected} client={client} />
+        </span>
+      </li>
+    );
+  };
+
+  return (
+    <>
+      {pinned.length > 0 && (
+        <h3 className="sidebar__group">
+          <PinIcon size={12} />
+          Pinned
+        </h3>
+      )}
+      {pinned.length > 0 && (
+        <ul className="sidebar__list" aria-label="Pinned projects">
+          {pinned.map(row)}
+        </ul>
+      )}
+      {pinned.length > 0 && others.length > 0 && (
+        <h3 className="sidebar__group sidebar__group--others">Others</h3>
+      )}
+      {others.length > 0 && <ul className="sidebar__list">{others.map(row)}</ul>}
+      {error && (
+        <p className="sidebar__error" role="alert">
+          {error}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -314,6 +439,9 @@ function ProjectMenu({
 
   const live = connected(project);
   const n = openCount(project);
+  const group = groupOf(projects, project);
+  const first = group[0]?.key === project.key;
+  const last = group.at(-1)?.key === project.key;
   const removeText =
     n > 0
       ? `Remove ${project.name}? This deletes its ${n} open ${n === 1 ? 'card' : 'cards'} for good.`
@@ -408,6 +536,48 @@ function ProjectMenu({
             </div>
           ) : (
             <div id={menuId} role="menu" aria-label={`${project.name}`}>
+              <button
+                type="button"
+                role="menuitem"
+                className="prio-menu__item"
+                aria-disabled={busy || undefined}
+                onClick={() => void run(() => client.pin(project.key, !project.pinned))}
+              >
+                {project.pinned ? 'Unpin' : 'Pin to top'}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="prio-menu__item"
+                aria-disabled={first || busy || undefined}
+                aria-keyshortcuts="Alt+ArrowUp"
+                onClick={() => {
+                  if (!first) void run(() => moveProject(client, projects, project, -1));
+                }}
+              >
+                Move up
+                <span className="pmenu__kbd" aria-hidden="true">
+                  ⌥↑
+                </span>
+                {first && <Why>Already first in its group</Why>}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="prio-menu__item"
+                aria-disabled={last || busy || undefined}
+                aria-keyshortcuts="Alt+ArrowDown"
+                onClick={() => {
+                  if (!last) void run(() => moveProject(client, projects, project, 1));
+                }}
+              >
+                Move down
+                <span className="pmenu__kbd" aria-hidden="true">
+                  ⌥↓
+                </span>
+                {last && <Why>Already last in its group</Why>}
+              </button>
+              <hr className="pmenu__rule" />
               <button
                 type="button"
                 role="menuitem"
