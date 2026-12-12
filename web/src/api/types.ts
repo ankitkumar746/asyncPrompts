@@ -9,6 +9,7 @@ export type {
   ItemKind,
   ItemStatus,
   LimitWindow,
+  LiveSession,
   Message,
   Notice,
   Option,

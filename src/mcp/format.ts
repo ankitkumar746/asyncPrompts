@@ -104,6 +104,7 @@ export function formatHumanEvent(
   ack?: string,
   waitingOn: WaitingOn = () => [],
 ): string {
+  if (item.kind === 'prompt') return formatPrompt(item, message, ack);
   return [
     header(item),
     ...describeHumanMessage(message),
@@ -112,6 +113,21 @@ export function formatHumanEvent(
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/**
+ * A message the human typed in the page's prompt bar: a new request, not an
+ * answer to any card. Claude answers it on the same card.
+ */
+function formatPrompt(item: Item, message: Message, ack?: string): string {
+  const ackArg = ack === undefined ? '' : `, channel_ack="${ack}"`;
+  const id = `item_id="${item.id}"`;
+  return [
+    `[${item.id}] Message from the human  (prompt)`,
+    'The human typed this in the asyncPrompts page, not about any card. Treat it as a new request, as if typed in your terminal.',
+    ...describeHumanMessage(message),
+    `→ Do what it asks. Answer on this card with reply(${id}${ackArg}, …) (status="working" while you work, none when you need them); ask questions as new cards with ask.`,
+  ].join('\n');
 }
 
 /** Open cards the agent marked as blocked by an item (store.blockedBy). */

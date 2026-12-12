@@ -14,7 +14,7 @@ import { AgentActivity } from '../core/activity.js';
 import { AttachmentStore } from '../core/attachments.js';
 import { DomainError } from '../core/errors.js';
 import { Inbox } from '../core/inbox.js';
-import { SessionStore, statusOf } from '../core/store.js';
+import { type HumanReplyResult, SessionStore, statusOf } from '../core/store.js';
 import type {
   AccountUsage,
   DeliveryMode,
@@ -224,7 +224,8 @@ export class Project {
   /** The page's row for this project. */
   summary(): ProjectSummary {
     const counts = { awaiting_human: 0, awaiting_agent: 0, resolved: 0 };
-    for (const item of this.store.list()) counts[statusOf(item)]++;
+    // Messages from the prompt bar are not cards to answer.
+    for (const item of this.store.list()) if (item.kind !== 'prompt') counts[statusOf(item)]++;
     const { delivery, listening, activity, ended } = this.store.session;
     return {
       key: this.key,
@@ -236,6 +237,15 @@ export class Project {
       resolved: counts.resolved,
       unreadable: this.unreadable !== undefined,
       pinned: this.#pinned,
+      sessions: [...this.sessions]
+        .map((l) => ({
+          id: l.id,
+          startedAt: l.startedAt,
+          lastActiveAt: l.lastActiveAt,
+          delivery: l.inbox.health,
+          activity: l.activity.state,
+        }))
+        .sort((a, b) => b.lastActiveAt - a.lastActiveAt),
       usage: this.#usage(),
     };
   }
@@ -249,6 +259,26 @@ export class Project {
       costUsd: reports.reduce((sum, r) => sum + (r.costUsd ?? 0), 0),
       at: Math.max(...reports.map((r) => r.at)),
     };
+  }
+
+  /**
+   * A message from the page's prompt bar, to session `sessionId` (default:
+   * the most recently active). Throws invalid_state when no session is
+   * connected, not_found for a session that isn't.
+   */
+  prompt(text: string, sessionId: string | undefined, clientId: string): HumanReplyResult {
+    const live = [...this.sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    if (live.length === 0) {
+      throw new DomainError(
+        'invalid_state',
+        'No Claude session is open in this folder. Start one, then send again.',
+      );
+    }
+    const target = sessionId === undefined ? live[0] : live.find((l) => l.id === sessionId);
+    if (!target) {
+      throw new DomainError('not_found', 'That Claude session has ended. Pick another.');
+    }
+    return this.store.postPrompt(target.id, { text, clientId });
   }
 
   /** Whether `owner` is a session attached to this project right now. */
@@ -395,6 +425,8 @@ export class Hub {
           project && {
             store: project.store,
             deliverNow: () => project.deliverNow(),
+            prompt: (text: string, session: string | undefined, clientId: string) =>
+              project.prompt(text, session, clientId),
             isLive: (owner?: string) => project.isLive(owner),
             onLiveChange: (listener: () => void) => project.onLiveChange(listener),
           }
@@ -673,6 +705,7 @@ export class Hub {
       inbox,
       activity,
       transport,
+      now: this.#now,
     });
     let roots = hello.roots;
     const handlers = createToolHandlers({
@@ -775,6 +808,7 @@ export class Hub {
       return failure(UNREADABLE_MESSAGE);
     }
     attached.setRoots(roots);
+    attached.link.lastActiveAt = this.#now();
     const parsed = z.object(TOOL_DEFS[name].inputSchema).safeParse(args ?? {});
     if (!parsed.success) return failure(z.prettifyError(parsed.error));
     const handler = attached.handlers[name] as (
@@ -791,6 +825,7 @@ export class Hub {
   activity(match: SessionMatch, state: 'busy' | 'idle'): void {
     const targets = this.#match(match, `activity ${state}`);
     for (const link of targets) {
+      link.lastActiveAt = this.#now();
       if (state === 'busy') link.activity.busy('hook');
       else link.activity.idle('hook');
     }

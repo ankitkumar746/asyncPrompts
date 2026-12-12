@@ -206,6 +206,12 @@ export function createClient(token: string, key: string) {
         method: 'POST',
         body: JSON.stringify({ ...reply, clientId }),
       }),
+    /** A message from the prompt bar to a Claude session (default: the most recently active). */
+    prompt: (text: string, session: string | undefined, clientId: string) =>
+      request<{ item: ItemView }>('/prompt', {
+        method: 'POST',
+        body: JSON.stringify({ text, session, clientId }),
+      }),
     /** The human's own name for a card; null goes back to Claude's. */
     rename: (itemId: string, title: string | null) =>
       request<{ item: ItemView }>(`/items/${encodeURIComponent(itemId)}/title`, {

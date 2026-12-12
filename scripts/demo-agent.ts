@@ -159,6 +159,10 @@ function agentResponse(
     default:
       break;
   }
+  // A message from the prompt bar: a new request, answered on its card.
+  if (item.kind === 'prompt') {
+    return { text: `On it: "${(m.text ?? '').slice(0, 80)}". I will report back here.` };
+  }
   if (m.text && CLARIFY.test(m.text) && !m.choices && !m.verdict) {
     return {
       text: `Sure, here's more detail on **${item.title.replace(/`/g, '')}**.\n\nRight now both strategies exist and neither is wired in. Whatever you pick becomes the single code path, and I'll delete the other with its tests. Nothing ships until you confirm.`,

@@ -1,0 +1,270 @@
+/* ---------- prompt bar: new messages to Claude, fixed under the cards ---------- */
+.pbar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  max-width: calc(var(--column) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: 0 var(--gutter) var(--sp-4);
+  pointer-events: none;
+}
+.pbar > * {
+  pointer-events: auto;
+}
+.pbar__bar {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 10px 10px 10px 14px;
+  background: var(--c-sheet);
+  border: 1px solid var(--c-rule);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop);
+}
+.pbar__input {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-height: 30vh;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  font: 400 var(--fs-ui) / var(--lh-ui) var(--font-ui);
+  color: var(--c-ink);
+  resize: none;
+}
+.pbar__input:focus {
+  outline: none;
+}
+.pbar__bar:focus-within {
+  border-color: var(--c-rule-strong);
+}
+.pbar__expand {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+.pbar__expand svg {
+  transform: rotate(180deg);
+}
+.pbar__expand:hover {
+  background: var(--c-sunken);
+}
+.pbar__dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-accent);
+}
+.pbar__target {
+  position: relative;
+}
+.pbar__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--c-sunken);
+  font: 400 var(--fs-small) / 1.2 var(--font-ui);
+  color: var(--c-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pbar__picker {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: min(380px, 80vw);
+  padding: 10px 8px 8px;
+  background: var(--c-sheet);
+  border: 1px solid var(--c-rule);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+}
+.pbar__pickhead {
+  margin: 0 8px 6px;
+  font: 600 11.5px / 1.3 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-ink-3);
+}
+.pbar__picker ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pbar__picker button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  text-align: left;
+  font: 400 var(--fs-small) / 1.35 var(--font-ui);
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+.pbar__picker button strong {
+  font-weight: 600;
+  color: var(--c-ink);
+}
+.pbar__picker button:hover,
+.pbar__picker button[aria-pressed="true"] {
+  background: var(--c-accent-tint);
+}
+.pbar__kbd {
+  padding: 4px 7px;
+  border: 1px solid var(--c-rule);
+  border-radius: 7px;
+  font: 400 12px / 1 var(--font-ui);
+  color: var(--c-ink-3);
+}
+.pbar__note {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0 4px;
+  font: 400 var(--fs-meta) / 1.4 var(--font-ui);
+  color: var(--c-ink-3);
+}
+.pbar__note[role="alert"] {
+  color: var(--c-danger);
+}
+
+/* the reply panel: above the bar, same width, height dragged by its top edge */
+.pbar__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  margin: 0 12px -12px;
+  padding: 14px 18px 24px;
+  background: var(--c-sheet);
+  border: 1px solid var(--c-rule);
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  box-shadow: var(--shadow-pop);
+}
+.pbar__grip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.pbar__grip::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 20px);
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-rule);
+}
+.pbar__grip:hover::after,
+.pbar__grip:focus-visible::after {
+  background: var(--c-rule-strong);
+}
+.pbar__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.pbar__head h2 {
+  flex: 1;
+  margin: 0;
+  font: 600 12px / 1.3 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--c-ink-2);
+}
+.pbar__collapse {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: transparent;
+  font: 600 12px / 1 var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--c-ink-2);
+  cursor: pointer;
+}
+.pbar__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.pbar__earlier {
+  margin-bottom: var(--sp-2);
+}
+.pbar__list {
+  display: grid;
+  gap: var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pmsg__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: 4px;
+  font: 500 var(--fs-meta) / 1.3 var(--font-ui);
+  color: var(--c-ink-3);
+}
+.pmsg__bubble {
+  display: inline-block;
+  max-width: 90%;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--c-accent-tint);
+  font: 400 var(--fs-prose) / var(--lh-prose) var(--font-serif);
+  white-space: pre-wrap;
+}
+.pmsg__text {
+  font-size: var(--fs-prose);
+}
+.pmsg__cards {
+  margin-top: 4px;
+}
+.pbar__empty {
+  margin: 0;
+  color: var(--c-ink-3);
+  font: 400 var(--fs-small) / 1.5 var(--font-ui);
+}
+
+/* full screen: the conversation fills the sheet, the bar sits under it */
+.pbar__full {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: calc(var(--column) + 2 * var(--gutter));
+  margin: 0 auto;
+  padding: var(--sp-6, 24px) var(--gutter);
+}
+.pbar__full .pbar__bar {
+  box-shadow: none;
+}

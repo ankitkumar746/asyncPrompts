@@ -24,6 +24,7 @@ ${DELIVERY[mode]}
 4. When an item is settled, call \`resolve\` with action="propose" and a one-line summary. The card closes only when the human agrees. If the human proposes first, use action="accept" (or "decline" and reply).
 5. After context compaction, call \`list_items\` to recover the state of every card. If the human closed the page or the link expired, call \`ui_link\`. Cards from earlier sessions in this folder (marked in \`list_items\`) are not yours: their answers are not pushed to you until you reply on the card (which takes it over) or call \`get_updates\`.
 6. If the human presses Summarize on a card, you get a summarize request: answer it with \`summarize\`, not \`reply\`.
+7. The human can also message you from the page's prompt bar: these arrive on a card of kind "prompt". Treat each as a new request, as if typed in your terminal, and answer on that card with \`reply\`.
 
 Item kinds: question (free text), single_choice / multi_choice (need options; allow_other adds free text), suggestion (human approves/rejects), result (informational; human acknowledges or comments).`;
 }

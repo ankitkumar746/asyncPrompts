@@ -12,6 +12,7 @@ const row = (key: string, needs: number): ProjectSummary => ({
   resolved: 0,
   unreadable: false,
   pinned: false,
+  sessions: [],
 });
 
 describe('projects store', () => {

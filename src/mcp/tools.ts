@@ -22,7 +22,7 @@ import {
 import { type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
 import type { AttachmentRef } from '../core/types.js';
-import { ITEM_KINDS } from '../core/types.js';
+import { AGENT_KINDS } from '../core/types.js';
 import { ASK_EXAMPLES } from './examples.js';
 import type { FileReader, ReadFile } from './files.js';
 import {
@@ -200,7 +200,7 @@ const askItemSchema = z.strictObject({
   id: slugSchema.describe(
     'Stable, descriptive id, unique in this session, e.g. "db-choice". Posting the same id again replaces the card until the human has replied.',
   ),
-  kind: z.enum(ITEM_KINDS).describe(FIELD.kind),
+  kind: z.enum(AGENT_KINDS).describe(FIELD.kind),
   title: z.string().max(LIMITS.title).describe(FIELD.title),
   ...contentParams,
   background: z

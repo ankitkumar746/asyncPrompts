@@ -112,6 +112,43 @@ describe('Hub', () => {
     expect(listed.text).toContain('(asked by an earlier session)');
   });
 
+  it('a message from the prompt bar goes to the most recently active session, or the one picked', async () => {
+    let now = 1_000;
+    const hub = await startHub({ now: () => now });
+    const ta = new FakeTransport();
+    const tb = new FakeTransport();
+    const a = await hub.attach(hello({ parentPid: 1 }), ta);
+    now = 2_000;
+    const b = await hub.attach(hello({ parentPid: 2 }), tb);
+    now = 3_000;
+    await call(hub, a.sessionId, 'ask', card('db')); // a is the latest now
+    const project = hub.project(a.projectKey);
+    expect(hub.projects()[0]?.sessions.map((s) => s.id)).toEqual([a.sessionId, b.sessionId]);
+    expect(hub.projects()[0]?.sessions[0]).toMatchObject({ startedAt: 1_000, lastActiveAt: 3_000 });
+
+    const sent = project?.prompt('Add CSV export', undefined, 'c1');
+    await tick();
+    expect(sent?.item).toMatchObject({ kind: 'prompt', owner: a.sessionId });
+    expect(ta.pushes).toHaveLength(1);
+    expect(ta.pushes[0]?.content).toContain('Message from the human');
+    expect(ta.pushes[0]?.meta).toMatchObject({ item_id: sent?.item.id, kind: 'prompt' });
+    expect(tb.pushes).toHaveLength(0);
+    // Not a card to answer: the needs / working counts leave it out.
+    expect(hub.projects()[0]).toMatchObject({ needs: 1, working: 0 });
+
+    project?.prompt('Run the tests', b.sessionId, 'c2');
+    await tick();
+    expect(tb.pushes).toHaveLength(1);
+    expect(() => project?.prompt('x', 'not-a-session', 'c3')).toThrow(
+      expect.objectContaining({ code: 'not_found' }),
+    );
+    hub.detach(a.sessionId);
+    hub.detach(b.sessionId);
+    expect(() => project?.prompt('x', undefined, 'c4')).toThrow(
+      expect.objectContaining({ code: 'invalid_state' }),
+    );
+  });
+
   it('two sessions in one folder share the project; an answer is pushed only to the poster', async () => {
     const hub = await startHub();
     const ta = new FakeTransport();

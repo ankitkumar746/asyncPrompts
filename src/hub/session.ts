@@ -42,6 +42,7 @@ export interface SessionLinkOptions {
   transport: SessionTransport;
   /** Whether the transport can take a push now (default: until dispose). */
   connected?: () => boolean;
+  now?: () => number;
 }
 
 export class SessionLink {
@@ -52,6 +53,9 @@ export class SessionLink {
   readonly inbox: Inbox;
   readonly activity: AgentActivity;
   readonly transport: SessionTransport;
+  readonly startedAt: number;
+  /** Its last tool call or hook report (the prompt bar's default target is the latest). */
+  lastActiveAt: number;
   /** The latest status line report for this session (context, cost), if any. */
   usage:
     | { contextPct: number | null | undefined; costUsd: number | undefined; at: number }
@@ -74,6 +78,8 @@ export class SessionLink {
     this.transport = options.transport;
     this.#store = options.store;
     this.#connected = options.connected ?? (() => true);
+    this.startedAt = (options.now ?? Date.now)();
+    this.lastActiveAt = this.startedAt;
     // Flush a beat after idle, so the Stop hook has returned (and a Stop hook
     // that blocks has restarted the turn, flipping us back to busy) before the
     // event lands.

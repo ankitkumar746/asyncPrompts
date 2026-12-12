@@ -14,13 +14,14 @@ import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
   humanReplySchema,
+  LIMITS,
   pinSchema,
   prioritySetSchema,
   renameSchema,
   resolutionActionSchema,
   summarizeRequestSchema,
 } from '../core/schema.js';
-import { type SessionStore, statusOf } from '../core/store.js';
+import { type HumanReplyResult, type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
 import type { AccountUsage, Item, ItemStatus, SummaryView } from '../core/types.js';
 import type { HubEvent, ProjectSummary } from '../hub/hub.js';
@@ -62,6 +63,11 @@ export interface ProjectView {
   isLive?: ((owner?: string) => boolean) | undefined;
   /** Told when a session attaches or leaves (cards' `ownerGone` may change); returns unsubscribe. */
   onLiveChange?(listener: () => void): () => void;
+  /**
+   * A message from the page's prompt bar to a connected session (default: the
+   * most recently active). Absent: the bar is not available (404).
+   */
+  prompt?(text: string, session: string | undefined, clientId: string): HumanReplyResult;
 }
 
 const viewOf = (project: ProjectView, item: Item): ItemView => toView(item, project.isLive);
@@ -408,6 +414,24 @@ export function createApp(options: AppOptions): AppHandle {
       .parse(await readJson(c));
     const project = c.get('project');
     const result = project.store.humanReply(c.req.param('id'), input);
+    return c.json(
+      { item: viewOf(project, result.item), duplicate: result.duplicate },
+      result.duplicate ? 200 : 201,
+    );
+  });
+
+  // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
+  app.post('/api/p/:key/prompt', async (c) => {
+    const { text, session, clientId } = z
+      .object({
+        text: z.string().trim().min(1).max(LIMITS.text),
+        session: z.string().regex(PROJECT_KEY).optional(),
+        clientId: z.string().min(1).max(100),
+      })
+      .parse(await readJson(c));
+    const project = c.get('project');
+    if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
+    const result = project.prompt(text, session, clientId);
     return c.json(
       { item: viewOf(project, result.item), duplicate: result.duplicate },
       result.duplicate ? 200 : 201,
