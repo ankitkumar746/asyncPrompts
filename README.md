@@ -10,7 +10,7 @@ you left off.
 
 A local web inbox for [Claude Code](https://claude.com/claude-code) (and other MCP clients).
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/asyncPrompts-media/681dd6555937b5bca697b75f90e2e19fdc417988/topics.gif" alt="Opening one topic and asking Claude to explain, switching to another topic and picking an option, then coming back to find Claude's answer inside the first card and resolving it" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/topics.gif" alt="Opening one topic and asking Claude to explain, switching to another topic and picking an option, then coming back to find Claude's answer inside the first card and resolving it" width="860" />
 
 </div>
 
@@ -59,7 +59,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Every project on one page
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/asyncPrompts-media/681dd6555937b5bca697b75f90e2e19fdc417988/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
 
 - Each folder Claude works in is listed with its state and how many cards need you.
   Pin projects to the top, and reorder them by dragging, ⌥↑ / ⌥↓, or the ⋯ menu.
@@ -69,7 +69,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Cards you can answer cold
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/asyncPrompts-media/681dd6555937b5bca697b75f90e2e19fdc417988/rich.gif" alt="Opening More on a suggestion to show highlighted SQL with a copy button and a sequence diagram, then a results table" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/rich.gif" alt="Opening More on a suggestion to show highlighted SQL with a copy button and a sequence diagram, then a results table" width="860" />
 
 - The question, a short background and what each option leads to are always
   shown. Evidence is one click away under **More**.
@@ -78,7 +78,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Stay on top of many cards
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/asyncPrompts-media/681dd6555937b5bca697b75f90e2e19fdc417988/focus.gif" alt="Filtering to P1 cards, opening one, viewing it full screen and returning" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/focus.gif" alt="Filtering to P1 cards, opening one, viewing it full screen and returning" width="860" />
 
 - Claude marks each card P1–P3 (with a reason); your own priority wins.
   Filter by priority, or pin a card to the top.
@@ -356,7 +356,7 @@ npm run demo       # API + scripted agent on :4545
 npm run dev:web    # Vite dev server with hot reload, proxied to :4545
 npm run ci         # lint → typecheck → tests → build → e2e (all local)
 npm run media      # record the README GIFs into .media/ to review
-npm run media:publish  # push them to the asyncPrompts-media repo
+npm run media:publish  # push them to the shared media repo (github.com/ankitkumar746/media)
 ```
 
 The end-to-end tests and media capture use your installed **Google Chrome**
