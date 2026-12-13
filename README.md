@@ -179,13 +179,14 @@ stuck, click **Deliver now** on the card. Do this after pressing Esc: Claude Cod
 runs no hook when you interrupt, so otherwise answers wait up to 15 minutes.
 To undo, run `npm run hooks:install -- --remove` (it clears both forms).
 
-### Optional: context and plan usage in the project list
+### Optional: model, cost and plan usage in the project list
 
-Claude Code passes each session's context use, its cost estimate and, on Pro,
-Max and Ultra plans, your 5-hour and 7-day limits to its status line command.
-With asyncPrompts' status line installed, each project row shows how full its
-sessions' context is, and the foot of the project list shows your plan usage
-(or, with an API key, a list-price cost estimate).
+Claude Code passes each session's model, its cost estimate and, on Pro, Max
+and Ultra plans, your 5-hour and 7-day limits to its status line command. With
+asyncPrompts' status line installed, each project row shows its sessions'
+model and cost so far, and the foot of the project list shows your plan usage
+(or, with an API key, a list-price cost estimate). It stays in view while the
+projects scroll.
 
 ```bash
 npm run build                 # once: it runs dist/server/statusline.js
