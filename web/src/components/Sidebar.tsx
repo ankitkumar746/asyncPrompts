@@ -8,7 +8,7 @@ import { REACH_LABEL, reachOf } from '../lib/reach';
 import { projectHashOf, selectProject } from '../lib/route';
 import { totalLine } from '../state/projects';
 import { CheckIcon, GripIcon, MoreIcon, PanelIcon, PinIcon } from './Icons';
-import { ContextLine, UsageBox } from './Usage';
+import { SessionsLine, UsageBox } from './Usage';
 
 export interface SidebarProps {
   projects: readonly ProjectSummary[];
@@ -179,7 +179,10 @@ export function Sidebar({
         )}
       </div>
       <p className="sidebar__total">{totalLine(projects)}</p>
-      <ProjectList projects={projects} selected={selected} client={client} />
+      {/* Only the projects scroll: the plan usage and the note stay in view. */}
+      <div className="sidebar__scroll">
+        <ProjectList projects={projects} selected={selected} client={client} />
+      </div>
       <UsageBox account={account} projects={projects} selected={selected} />
       <p className="sidebar__foot">
         Each Claude session joins this list when it first posts a card. Ended sessions stay until
@@ -292,7 +295,7 @@ function ProjectList({
             {label}
             {connected(p) && p.working > 0 && ` · ${p.working} working`}
           </span>
-          {p.usage && <ContextLine usage={p.usage} />}
+          {p.usage && <SessionsLine usage={p.usage} />}
         </a>
         <span className="prow__side">
           <Badge p={p} />
