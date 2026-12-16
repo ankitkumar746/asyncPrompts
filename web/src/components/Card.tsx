@@ -13,6 +13,7 @@ import type { ItemView } from '../api/types';
 import { type Action, useAction } from '../hooks/useAction';
 import { type DraftHandle, useDraft } from '../hooks/useDraft';
 import { KeptContext, useKept } from '../hooks/useKept';
+import { barHeight, onBarHeight } from '../lib/barHeight';
 import { conversationText } from '../lib/copy';
 import { pressDismissedSomething } from '../lib/dismiss';
 import { useFoldEntry, useNewCards } from '../lib/folds';
@@ -194,7 +195,8 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
     }
   }, [full, focusCarry, fold.markRead]);
   // Kept here, not in the body, so they survive moving between sections.
-  const [conversation] = useState(newConversationMemory);
+  // A thread opens at its newest message; a lone question at its start.
+  const [conversation] = useState(() => newConversationMemory(item.thread.length > 1));
   // Keyboard focus follows a fold or unfold: the button pressed is replaced.
   const refocus = useRef(false);
   const toggleFold = () => {
@@ -986,8 +988,8 @@ export interface ConversationMemory {
   seen: number;
 }
 
-export const newConversationMemory = (): ConversationMemory => ({
-  pinned: true,
+export const newConversationMemory = (pinned = true): ConversationMemory => ({
+  pinned,
   anchor: null,
   focused: false,
   seen: -1,
@@ -1024,9 +1026,6 @@ function Conversation({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // Only a thread gets the cap: a long question with no replies reads in the page.
-  const capped = useRef(false);
-  capped.current = item.thread.length > 1;
   const place = useRef<() => void>(() => {});
 
   useLayoutEffect(() => {
@@ -1078,17 +1077,17 @@ function Conversation({
         );
       memory.anchor = reading ? { key: anchorKey(reading), offset: reading.offsetTop - top } : null;
     };
-    // Fit the card to the screen: its title, padding and answer stay in view.
+    // Fit the card between the page header and the prompt bar: its title on
+    // top, its answer at the bottom, and the middle (evidence, other facts,
+    // the thread) scrolling. A wheel past the middle's end scrolls the page.
     // Full screen, the sheet's own layout sizes the box (it fills its column).
     const fitToScreen = () => {
       if (card.classList.contains('card--full')) {
         el.style.removeProperty('--conversation-max');
-      } else if (capped.current) {
-        const rest = card.offsetHeight - el.offsetHeight;
-        const room = window.innerHeight - HEADER_PX - 24 - rest;
-        el.style.setProperty('--conversation-max', `${Math.max(MIN_CONVERSATION_PX, room)}px`);
       } else {
-        el.style.removeProperty('--conversation-max');
+        const rest = card.offsetHeight - el.offsetHeight;
+        const room = window.innerHeight - HEADER_PX - 24 - barHeight() - rest;
+        el.style.setProperty('--conversation-max', `${Math.max(MIN_CONVERSATION_PX, room)}px`);
       }
       settle();
     };
@@ -1135,6 +1134,7 @@ function Conversation({
     const content = new MutationObserver(changed);
     content.observe(inner, { childList: true, subtree: true, characterData: true });
     window.addEventListener('resize', fitToScreen);
+    const offBar = onBarHeight(fitToScreen);
     el.addEventListener('scroll', onScroll, { passive: true });
     el.addEventListener('click', onClick);
     el.addEventListener('focusin', onFocus);
@@ -1146,6 +1146,7 @@ function Conversation({
       observer.disconnect();
       swaps.disconnect();
       window.removeEventListener('resize', fitToScreen);
+      offBar();
       el.removeEventListener('scroll', onScroll);
       el.removeEventListener('click', onClick);
       el.removeEventListener('focusin', onFocus);

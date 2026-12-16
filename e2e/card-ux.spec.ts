@@ -419,7 +419,9 @@ test('the conversation follows the newest message while the answer box grows', a
   await expect.poll(gap).toBeLessThan(2);
 });
 
-test('a long question with no replies is not squeezed into a scroll box', async ({ page }) => {
+test('a long question with no replies opens at its start, scrolls inside, and keeps its answer in view', async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 600 });
   demo.store.postItems(
     [
@@ -433,9 +435,12 @@ test('a long question with no replies is not squeezed into a scroll box', async 
     demo.sessionId,
   );
   await open(page);
-  const conversation = byId(page, 'long-q').locator('.conversation');
+  const card = byId(page, 'long-q');
+  const conversation = card.locator('.conversation');
   expect(await conversation.evaluate((el) => el.scrollTop)).toBe(0);
-  expect(await conversation.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThan(2);
+  expect(await conversation.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await expect(card.getByRole('button', { name: 'Send' })).toBeInViewport();
 });
 
 test('reading back survives the card moving section', async ({ page }) => {
@@ -728,4 +733,23 @@ test('copy one message, or the whole conversation, from a card', async ({ page, 
   expect(all).toMatch(/^# When a guest logs in/);
   expect(all).toContain('**You:**\nMerge them.');
   expect(all).toContain('**Claude:**\nMerging, **larger** quantity wins.');
+});
+
+test('an open card fits between the header and the prompt bar, even before any reply', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto(demo.newLaunchUrl());
+  const card = page.getByRole('article', { name: /keyset pagination/ });
+  await card.getByRole('button', { name: /^More/ }).first().click();
+  await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(300);
+  const box = await card.boundingBox();
+  const bar = await page.locator('.pbar__bar').boundingBox();
+  // The middle scrolls; the answer stays above the bar.
+  const conversation = card.locator('.conversation');
+  expect(await conversation.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((bar?.y ?? 0) + 1);
+  await expect(card.getByRole('button', { name: 'Approve' })).toBeInViewport();
 });
