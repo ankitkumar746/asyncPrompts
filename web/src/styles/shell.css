@@ -589,3 +589,35 @@
 .sec__fold[data-fold="fold"] .sec__fold-chev {
   transform: rotate(180deg);
 }
+
+/* ---------- tooltips (TipLayer): what an icon does, on hover or focus ---------- */
+.tooltip {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  width: max-content;
+  max-width: min(300px, calc(100vw - 16px));
+  padding: 7px 10px;
+  border-radius: var(--r-panel);
+  background: var(--c-ink);
+  color: var(--c-page);
+  font: 400 var(--fs-small) / 1.4 var(--font-ui);
+  box-shadow: var(--shadow-pop);
+  pointer-events: none;
+  overflow: visible;
+}
+.tooltip:popover-open {
+  animation: tooltip-in 120ms ease-out;
+}
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tooltip:popover-open {
+    animation: none;
+  }
+}

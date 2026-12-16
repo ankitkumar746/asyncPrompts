@@ -32,7 +32,7 @@ export function CopyButton({
       type="button"
       className={cx('copy', className, done && 'is-done')}
       aria-label={shown}
-      title={shown}
+      data-tip={shown}
       onClick={() => void copy()}
     >
       {done === 'copied' ? <CheckIcon size={12} /> : <CopyIcon size={13} />}

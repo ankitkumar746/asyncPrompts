@@ -222,7 +222,7 @@ export function PromptBar({
           className="pbar__expand"
           aria-expanded="false"
           aria-label={unread ? 'Show your messages (new reply)' : 'Show your messages'}
-          title="Show your messages and Claude’s replies"
+          data-tip="Show your messages and Claude’s replies"
           onClick={() => setOpen(true)}
         >
           <ChevronIcon />
@@ -251,7 +251,7 @@ export function PromptBar({
             type="button"
             className="pbar__chip"
             aria-expanded={picking}
-            title="Which Claude session gets the message"
+            data-tip="Which Claude session gets the message"
             onClick={() => setPicking((v) => !v)}
           >
             → {sessionName(target, sessions)}

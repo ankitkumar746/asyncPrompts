@@ -76,7 +76,7 @@ export function SummarySetting() {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`What happens when a card is summarized: ${SUMMARY_MODE_LABEL[mode]}`}
-        title={`When a card is summarized, its older messages are: ${SUMMARY_MODE_LABEL[mode].toLowerCase()}. Click to change.`}
+        data-tip={`When a card is summarized, its older messages are: ${SUMMARY_MODE_LABEL[mode].toLowerCase()}. Click to change.`}
         onClick={() => setOpen((o) => !o)}
       >
         <SummarizeIcon />
@@ -125,7 +125,7 @@ export function SummarizeButton({ item }: { item: ItemView }) {
         className="summarize"
         aria-label="Summarize"
         aria-disabled={disabled || undefined}
-        title={
+        data-tip={
           action.error?.text ??
           (why ? UNAVAILABLE_TITLE[why] : 'Ask Claude to summarize this conversation')
         }
@@ -166,7 +166,7 @@ export function DeleteEarlier({
       <button
         type="button"
         className="btn btn--quiet"
-        title="Deletes them for good, from this card and from disk"
+        data-tip="Deletes them for good, from this card and from disk"
         aria-disabled={action.busy || undefined}
         onClick={() => {
           if (action.busy) return;

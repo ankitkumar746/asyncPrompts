@@ -5,6 +5,7 @@ import type { LiveSession, Notice } from './api/types';
 import { openCardInAddress } from './components/FullScreen';
 import { Gate } from './components/Gate';
 import { Sidebar } from './components/Sidebar';
+import { TipLayer } from './components/TipLayer';
 import { noticeTitle, notify } from './lib/notify';
 import { selectProject, useSelectedProject } from './lib/route';
 import { createProjectsStore, useProjects } from './state/projects';
@@ -86,6 +87,7 @@ export function Shell({ token, initialProject }: { token: string; initialProject
         collapsed={railCollapsed}
         onCollapse={collapseRail}
       />
+      <TipLayer />
       <div className="shell__main">
         <App
           key={selected}

@@ -109,7 +109,7 @@ export function Header({
         {session && (
           <span
             className="session"
-            title={`The folder Claude is working in: ${session.path ?? session.name}`}
+            data-tip={`The folder Claude is working in: ${session.path ?? session.name}`}
           >
             <FolderIcon />
             <span>{session.path ?? session.name}</span>
@@ -159,7 +159,7 @@ export function Header({
                 className="pfilter__chip"
                 data-key={key}
                 aria-pressed={filter.selected.has(key)}
-                title={`${CHIP[key].tip}. ${filter.selected.has(key) ? 'Shown' : 'Show only these'}`}
+                data-tip={`${CHIP[key].tip}. ${filter.selected.has(key) ? 'Shown' : 'Show only these'}`}
                 // Keep focus where it is: a card you're in stays shown.
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => filter.toggle(key)}
@@ -176,7 +176,7 @@ export function Header({
             className="icon-btn"
             aria-pressed={notifications.enabled}
             aria-label="Notify me when Claude replies"
-            title={
+            data-tip={
               notifications.blocked
                 ? 'Notifications are blocked for this page in your browser settings'
                 : notifications.enabled
@@ -194,7 +194,7 @@ export function Header({
           className="icon-btn"
           aria-pressed={reading === 'terminal'}
           aria-label="Set Claude’s words as in Claude Code"
-          title={
+          data-tip={
             reading === 'terminal'
               ? 'Claude’s words are set as in Claude Code. Click for the book style.'
               : 'Set Claude’s words as in Claude Code (monospace, one blank line between paragraphs)'
@@ -209,7 +209,7 @@ export function Header({
           className="icon-btn layout-setting"
           aria-pressed={fullLayout === 'side'}
           aria-label="Full-screen cards: answer beside the conversation"
-          title={
+          data-tip={
             fullLayout === 'side'
               ? 'Full-screen cards put the answer beside the conversation on wide windows. Click to put it below. Each card can still switch.'
               : 'Full-screen cards put the answer below the conversation. Click to put it beside instead, on wide windows. Each card can still switch.'
@@ -224,7 +224,7 @@ export function Header({
           className="icon-btn"
           aria-pressed={newCards === 'folded'}
           aria-label="New cards start folded"
-          title={
+          data-tip={
             newCards === 'folded'
               ? 'New cards in “Needs you” start folded to one line. Click to have them start open.'
               : 'New cards in “Needs you” start open. Click to have them start folded to one line.'
@@ -238,7 +238,7 @@ export function Header({
 
         <fieldset className="theme" data-mode={theme} aria-label="Theme">
           {THEMES.map(({ mode, label, icon: Icon }) => (
-            <label key={mode} title={label}>
+            <label key={mode} data-tip={label}>
               <input
                 type="radio"
                 name="theme"

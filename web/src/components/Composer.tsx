@@ -60,7 +60,7 @@ export const onSendShortcut = (send: () => void) => (e: KeyboardEvent) => {
 
 export function SendHint() {
   return (
-    <kbd className="hint" title={`Send with ${isMac ? 'Command' : 'Control'} + Enter`}>
+    <kbd className="hint" data-tip={`Send with ${isMac ? 'Command' : 'Control'} + Enter`}>
       {SEND_HINT}
     </kbd>
   );

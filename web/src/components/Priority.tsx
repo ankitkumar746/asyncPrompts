@@ -26,7 +26,7 @@ export function PriorityTag({ item, empty = true }: { item: ItemView; empty?: bo
     <span
       className={cx('prio', level === undefined && 'prio--empty')}
       data-level={level}
-      title={priorityNote(item)}
+      data-tip={priorityNote(item)}
     >
       {level ? `P${level}` : 'P–'}
     </span>
@@ -113,7 +113,7 @@ export function PriorityControl({ item }: { item: ItemView }) {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label={`Priority: ${priorityNote(item)}. Change`}
-        title={level ? `${priorityNote(item)}. Click to change.` : 'Set a priority'}
+        data-tip={level ? `${priorityNote(item)}. Click to change.` : 'Set a priority'}
         onClick={() => setOpen((o) => !o)}
       >
         {level ? `P${level}` : 'P–'}
@@ -188,7 +188,7 @@ export function PinButton({ item }: { item: ItemView }) {
       className="pin"
       aria-pressed={pinned}
       aria-label={pinned ? 'Unpin card' : 'Pin card to the top of its section'}
-      title={
+      data-tip={
         action.error?.text ?? (pinned ? 'Pinned to the top. Click to unpin.' : 'Pin to the top')
       }
       aria-disabled={action.busy || undefined}

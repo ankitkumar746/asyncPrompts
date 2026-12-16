@@ -323,7 +323,7 @@ test('a Remove confirmation never moves to another project', async ({ page }) =>
   await expect(card(page, /DNS resolver/)).toBeVisible();
   other.detach();
   await expect(tabs.getByRole('link', { name: /homelab/ })).toHaveAttribute(
-    'title',
+    'data-tip',
     /Session ended/,
   );
   await tabs.getByRole('button', { name: 'More for homelab' }).click();
