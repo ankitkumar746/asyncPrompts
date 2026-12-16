@@ -3,9 +3,10 @@
   position: sticky;
   bottom: 0;
   z-index: 20;
-  max-width: calc(var(--column) + 2 * var(--gutter));
+  /* wider than the cards: toward the edges of the page, capped for long lines */
+  max-width: 1180px;
   margin: 0 auto;
-  padding: 0 var(--gutter) var(--sp-4);
+  padding: 0 24px var(--sp-4);
   pointer-events: none;
 }
 .pbar > * {
@@ -15,7 +16,7 @@
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   gap: var(--sp-2);
   padding: 10px 10px 10px 14px;
   background: var(--c-sheet);
@@ -26,7 +27,11 @@
 .pbar__input {
   flex: 1 1 200px;
   min-width: 0;
-  max-height: 30vh;
+  /* grows a line at a time up to 5 lines, then scrolls */
+  field-sizing: content;
+  min-height: calc(1lh + 16px);
+  max-height: calc(5lh + 16px);
+  overflow-y: auto;
   padding: 8px 4px;
   border: 0;
   background: transparent;

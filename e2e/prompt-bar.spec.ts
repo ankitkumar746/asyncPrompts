@@ -123,3 +123,27 @@ test('the bar hides while a card is open full screen', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(input(page)).toBeVisible();
 });
+
+test('the bar grows a line at a time up to five lines, then scrolls; it is wider than the cards', async ({
+  page,
+}) => {
+  demo = await startDemo({ port: 0, open: false, scripted: false });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  const box = input(page);
+  const height = async () => (await box.boundingBox())?.height ?? 0;
+  const one = await height();
+  await box.fill('one\ntwo\nthree');
+  const three = await height();
+  expect(three).toBeGreaterThan(one * 2);
+  await box.fill('1\n2\n3\n4\n5');
+  const five = await height();
+  expect(five).toBeGreaterThan(three);
+  await box.fill('1\n2\n3\n4\n5\n6\n7\n8');
+  expect(await height()).toBeCloseTo(five, 0);
+  expect(await box.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+  const bar = (await page.locator('.pbar__bar').boundingBox())?.width ?? 0;
+  const card = (await page.getByRole('article').first().boundingBox())?.width ?? 0;
+  expect(bar).toBeGreaterThan(card + 100);
+});

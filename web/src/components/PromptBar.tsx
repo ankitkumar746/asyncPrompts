@@ -1,7 +1,15 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useId, useRef, useState } from 'react';
+import {
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import type { Client } from '../api/client';
 import type { ItemView, LiveSession, Message } from '../api/types';
 import { useAction } from '../hooks/useAction';
+import { setBarHeight } from '../lib/barHeight';
 import { clock, cx } from '../lib/format';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
@@ -101,6 +109,16 @@ export function PromptBar({
   const ids = useId();
   const fullRef = useRef<HTMLDivElement>(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  // Open cards fit between the header and this bar: report its height (0 while hidden).
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const observer = new ResizeObserver(() => setBarHeight(el.offsetHeight));
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      setBarHeight(0);
+    };
+  }, []);
   // The picker closes on Esc or a press outside it.
   useEffect(() => {
     if (!picking) return;
@@ -286,7 +304,7 @@ export function PromptBar({
   );
 
   return (
-    <div className="pbar" data-open={open ? '' : undefined}>
+    <div className="pbar" ref={measure} data-open={open ? '' : undefined}>
       {open && !full && (
         <section className="pbar__panel" style={{ height }} aria-labelledby={`${ids}-h`}>
           {/* biome-ignore lint/a11y/useSemanticElements: a draggable splitter, not a rule */}
