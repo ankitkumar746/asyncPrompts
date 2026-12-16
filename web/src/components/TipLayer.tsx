@@ -61,7 +61,7 @@ export function TipLayer() {
     };
     const onOut = (e: PointerEvent) => {
       const from = tipOf(e.target);
-      if (from && from.contains(e.relatedTarget as Node | null)) return;
+      if (from?.contains(e.relatedTarget as Node | null)) return;
       if (from === quiet) quiet = null;
       if (from === current && document.activeElement !== from) hide();
     };
