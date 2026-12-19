@@ -1,7 +1,7 @@
 /**
- * What the HTTP layer sees of a project and of the hub, and the card shapes it
- * sends. Shared by the page's server (./app.ts) and any other client of the
- * hub, so every client gets the same views.
+ * What serving a client needs of a project and of the hub, and the card shapes
+ * the client gets. Shared by the page's server (./app.ts) and any other client
+ * of the hub, so every client gets the same views.
  */
 import { type HumanReplyResult, type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
@@ -27,7 +27,7 @@ export const toView = (item: Item, isLive?: (owner?: string) => boolean): ItemVi
   summaryView: summaryView(item),
 });
 
-/** What the HTTP layer needs of one project. */
+/** What serving a client needs of one project. */
 export interface ProjectView {
   store: SessionStore;
   /** The human's override when Claude looks stuck busy: push held answers now. */
@@ -51,7 +51,7 @@ export const replyView = (project: ProjectView, result: HumanReplyResult) => ({
   duplicate: result.duplicate,
 });
 
-/** What the HTTP layer needs of the hub as a whole (the page's project list). */
+/** What serving a client needs of the hub as a whole: the project list and its changes. */
 export interface HubView {
   projects(): ProjectSummary[];
   onHubEvent(listener: (event: HubEvent) => void): () => void;
@@ -69,7 +69,7 @@ export interface HubView {
   account?(): AccountUsage | undefined;
 }
 
-/** A project's session and every card, as the page's first load and its stream's first event. */
+/** A project's session and every card, as a client first gets them. */
 export const snapshot = (project: ProjectView) => ({
   session: project.store.session,
   items: project.store.list().map((item) => viewOf(project, item)),

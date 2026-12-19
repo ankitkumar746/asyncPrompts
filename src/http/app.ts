@@ -15,6 +15,7 @@ import { DomainError } from '../core/errors.js';
 import {
   humanReplyRequestSchema,
   LIMITS,
+  PROJECT_KEY,
   pinSchema,
   prioritySetSchema,
   renameSchema,
@@ -67,9 +68,6 @@ export interface AppHandle {
 
 /** The hub stream's key in `streams` (never a project key: those match PROJECT_KEY). */
 const HUB_STREAM = '*';
-
-/** Shape of a project key; anything else is 404 before any lookup. */
-const PROJECT_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 const DOMAIN_STATUS = { not_found: 404, conflict: 409, invalid: 400, invalid_state: 409 } as const;
 

@@ -37,6 +37,9 @@ export const slugSchema = z
   )
   .max(LIMITS.idLength);
 
+/** The shape of a project's key (src/hub/persist.ts): anything else is refused before a lookup. */
+export const PROJECT_KEY = /^[A-Za-z0-9_-]{1,64}$/;
+
 export const optionSchema = z.object({
   id: slugSchema,
   label: z.string().trim().min(1).max(LIMITS.optionLabel),

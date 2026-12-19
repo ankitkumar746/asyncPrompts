@@ -6,9 +6,10 @@
 import { chmod, lstat, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { TokenBucket } from '../http/security.js';
 import { log } from '../log.js';
 import type { ToolName } from '../mcp/tools.js';
-import { DeskLink, type DeskMessage } from './desk.js';
+import { DeskLink, type DeskMessage, newDeskLimit } from './desk.js';
 import { AttachAbandoned, type Hub, UNREADABLE_MESSAGE } from './hub.js';
 import {
   BUILD,
@@ -54,6 +55,7 @@ export async function serveHub(
 ): Promise<() => Promise<void>> {
   await removeStaleSocket(sockPath);
   const connections = new Set<Connection>();
+  const deskLimit = newDeskLimit();
   const server = createServer((socket) => {
     const connection = new Connection(
       hub,
@@ -61,6 +63,7 @@ export async function serveHub(
       options.pushTimeoutMs ?? PUSH_TIMEOUT_MS,
       options.protocol ?? PROTOCOL_VERSION,
       'build' in options ? options.build : BUILD,
+      deskLimit,
     );
     connections.add(connection);
     socket.once('close', () => connections.delete(connection));
@@ -122,6 +125,8 @@ class Connection {
   readonly #pushTimeoutMs: number;
   readonly #protocol: number;
   readonly #build: number | undefined;
+  /** Shared by every desk of this hub. */
+  readonly #deskLimit: TokenBucket;
   /** Set once attached; undefined before hello (and after a refused one). */
   #sessionId: string | undefined;
   /** This connection as the hub knows it: a session is detached only by the connection that holds it. */
@@ -142,12 +147,14 @@ class Connection {
     pushTimeoutMs: number,
     protocol: number,
     build: number | undefined,
+    deskLimit: TokenBucket,
   ) {
     this.#hub = hub;
     this.socket = socket;
     this.#pushTimeoutMs = pushTimeoutMs;
     this.#protocol = protocol;
     this.#build = build;
+    this.#deskLimit = deskLimit;
     this.#sessionTransport = this.#transport();
     // 'close' follows any error and cleans up; a peer hanging up isn't worth a log line.
     socket.on('error', (err: NodeJS.ErrnoException) => {
@@ -211,7 +218,14 @@ class Connection {
       this.#drop(`sent "${message.t}" out of turn`);
       return;
     }
-    this.#desk ??= new DeskLink(this.#hub, (m, onFlushed) => this.#send(m, onFlushed));
+    this.#desk ??= new DeskLink(
+      this.#hub,
+      {
+        send: (m, onFlushed) => this.#send(m, onFlushed),
+        unsent: () => this.socket.writableLength,
+      },
+      this.#deskLimit,
+    );
     this.#desk.handle(message).catch((error) => this.#drop('a desk request failed', error));
   }
 
