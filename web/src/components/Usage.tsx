@@ -56,7 +56,7 @@ export function SessionsLine({ usage }: { usage: ProjectUsage }) {
   return (
     <span
       className="prow__usage"
-      title="Model and cost so far (list-price estimate), per live session"
+      data-tip="Model and cost so far (list-price estimate), per live session"
     >
       {parts.map((text, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: one line per session, in attach order

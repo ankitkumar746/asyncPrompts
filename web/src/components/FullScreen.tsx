@@ -226,7 +226,7 @@ export function FullScreenButton({ full, onClick }: { full: boolean; onClick: ()
       type="button"
       className="expand"
       aria-label={full ? 'Exit full screen' : 'Full screen'}
-      title={
+      data-tip={
         full
           ? 'Back to the list (Esc, or double-click the top)'
           : 'Open full screen (or double-click the top of the card)'
@@ -256,7 +256,7 @@ export function LayoutButton({
       className="expand layout-btn"
       aria-pressed={side}
       aria-label="Answer beside the conversation"
-      title={
+      data-tip={
         side
           ? 'The answer is beside the conversation. Click to put it below.'
           : 'Put the answer beside the conversation'

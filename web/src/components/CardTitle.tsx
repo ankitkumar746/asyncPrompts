@@ -72,7 +72,7 @@ export function ShownTitle({
     return <Inline as="h3" id={id} className={className} source={item.title} />;
   }
   return (
-    <h3 id={id} className={className} title={`Claude’s title: ${plain(item.title)}`}>
+    <h3 id={id} className={className} data-tip={`Claude’s title: ${plain(item.title)}`}>
       {item.humanTitle}
     </h3>
   );
@@ -200,7 +200,7 @@ export function CardTitle({
         type="button"
         className="rename"
         aria-label="Rename card"
-        title={renamed ? `Rename (Claude’s title: ${plain(item.title)})` : 'Rename'}
+        data-tip={renamed ? `Rename (Claude’s title: ${plain(item.title)})` : 'Rename'}
         onClick={() => setEdit({ text: titleText(item), select: true, focused: true })}
       >
         <PencilIcon size={13} />

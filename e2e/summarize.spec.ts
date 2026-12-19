@@ -80,9 +80,18 @@ test('Summarize is disabled on a short card with its reason', async ({ page }) =
   await open(page);
   await expect(summarizeButton(page)).toHaveAttribute('aria-disabled', 'true');
   await expect(summarizeButton(page)).toHaveAttribute(
-    'title',
+    'data-tip',
     'Summarize needs a longer conversation',
   );
+  // The reason shows on hover, though the button is disabled. (Hover again
+  // if the card was still moving as the page loaded.)
+  await expect(async () => {
+    await page.mouse.move(0, 0);
+    await summarizeButton(page).hover();
+    await expect(page.getByRole('tooltip')).toHaveText('Summarize needs a longer conversation', {
+      timeout: 1500,
+    });
+  }).toPass();
 });
 
 test('the button is disabled while the request waits, then the summary shows', async ({ page }) => {
@@ -92,7 +101,7 @@ test('the button is disabled while the request waits, then the summary shows', a
   await expect(card(page).getByText('Asked Claude to summarize this card')).toBeVisible();
   await expect(summarizeButton(page)).toHaveAttribute('aria-disabled', 'true');
   await expect(summarizeButton(page)).toHaveAttribute(
-    'title',
+    'data-tip',
     'Waiting for Claude to get your request',
   );
   summarizeAsClaude();

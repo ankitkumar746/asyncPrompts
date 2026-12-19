@@ -51,7 +51,7 @@ function moveProject(
 function Badge({ p }: { p: ProjectSummary }) {
   if (p.needs > 0) {
     return (
-      <span className="sidebar__badge" title={`${p.needs} need you`}>
+      <span className="sidebar__badge" data-tip={`${p.needs} need you`}>
         {p.needs}
         <span className="sr"> need you</span>
       </span>
@@ -59,7 +59,7 @@ function Badge({ p }: { p: ProjectSummary }) {
   }
   if (openCount(p) === 0) {
     return (
-      <span className="sidebar__done" title="Nothing open">
+      <span className="sidebar__done" data-tip="Nothing open">
         <CheckIcon size={14} />
         <span className="sr">Nothing open</span>
       </span>
@@ -120,7 +120,7 @@ export function Sidebar({
                 <a
                   href={projectHashOf(p.key)}
                   aria-current={p.key === selected ? 'page' : undefined}
-                  title={`${p.path} · ${stateOf(p).label}`}
+                  data-tip={`${p.path} · ${stateOf(p).label}`}
                   onClick={go(p.key, selected)}
                 >
                   <i className="pdot" data-tone={tone} aria-hidden="true" />
@@ -147,13 +147,13 @@ export function Sidebar({
           type="button"
           className="sidebar__toggle"
           aria-label="Show project list"
-          title="Show project list"
+          data-tip="Show project list"
           onClick={flip}
         >
           <PanelIcon open={false} />
         </button>
         {needs > 0 && (
-          <span className="sidebar__badge" title={`${needs} need you across every project`}>
+          <span className="sidebar__badge" data-tip={`${needs} need you across every project`}>
             {needs}
           </span>
         )}
@@ -171,7 +171,7 @@ export function Sidebar({
             type="button"
             className="sidebar__toggle"
             aria-label="Collapse project list"
-            title="Collapse project list"
+            data-tip="Collapse project list"
             onClick={flip}
           >
             <PanelIcon />
@@ -267,7 +267,7 @@ function ProjectList({
         <span
           className="prow__grip"
           draggable
-          title="Drag to move (or ⌥↑ / ⌥↓ on the row)"
+          data-tip="Drag to move (or ⌥↑ / ⌥↓ on the row)"
           aria-hidden="true"
           onDragStart={(e) => {
             e.dataTransfer.effectAllowed = 'move';

@@ -685,7 +685,7 @@ function FoldButton({ onClick }: { onClick: () => void }) {
       type="button"
       className="fold"
       aria-label="Fold card to one line"
-      title="Fold (or click the top of the card)"
+      data-tip="Fold (or click the top of the card)"
       onClick={onClick}
     >
       <ChevronIcon />
@@ -719,7 +719,7 @@ function FoldedRow({
           <ChevronIcon />
         </span>
         {unopened && (
-          <span className="folded__dot" title="New: you haven't opened it yet">
+          <span className="folded__dot" data-tip="New: you haven't opened it yet">
             <span className="sr">New</span>
           </span>
         )}
@@ -732,7 +732,7 @@ function FoldedRow({
           <span className="folded__bg">{item.background}</span>
         )}
         {item.pinned && (
-          <span className="folded__pin" title="Pinned to the top">
+          <span className="folded__pin" data-tip="Pinned to the top">
             <PinIcon size={12} />
             <span className="sr">Pinned</span>
           </span>
@@ -757,7 +757,7 @@ function MarkResolved({ action, onClick }: { action: Action; onClick: () => void
     <button
       type="button"
       className="btn btn--mark"
-      title="Tell Claude you consider this settled"
+      data-tip="Tell Claude you consider this settled"
       disabled={action.busy}
       onClick={onClick}
     >
