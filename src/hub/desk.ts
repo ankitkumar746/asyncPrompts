@@ -1,0 +1,344 @@
+/**
+ * The hub's side of one desktop app (a "desk"), over the private socket: the
+ * project list, the cards of the project it opened, and what its human does
+ * with them. It uses the page's feed, checks and limits (src/http), so an
+ * answer from the app and one from the page are the same thing.
+ *
+ * A desk is not a session and not an open tab: it never keeps the hub alive.
+ */
+import { z } from 'zod';
+import { DomainError, type DomainErrorCode, notFound } from '../core/errors.js';
+import {
+  attachmentRefSchema,
+  humanReplyRequestSchema,
+  resolutionRequestSchema,
+  slugSchema,
+} from '../core/schema.js';
+import type { SessionStore } from '../core/store.js';
+import type { SessionInfo } from '../core/types.js';
+import { hubFeed, projectFeed, type Write } from '../http/feed.js';
+import { TokenBucket } from '../http/security.js';
+import {
+  type ItemView,
+  type ProjectView,
+  replyView,
+  type snapshot,
+  viewOf,
+} from '../http/views.js';
+import { log } from '../log.js';
+import type { Hub, ProjectSummary } from './hub.js';
+import { clip, type DeskRequest } from './protocol.js';
+
+/** Bumped when the desk's messages change. Claude sessions don't see it (PROTOCOL_VERSION is theirs). */
+export const DESK_VERSION = 1;
+
+/** A card too long for one line keeps its first message and this many of its last. */
+const CUT_TO_LAST = 20;
+
+/** Images one desk may be waiting for; asking for more is refused, not queued. */
+const MAX_IMAGES_WAITING = 100;
+
+const deskActionSchema = z.discriminatedUnion('do', [
+  z.object({ do: z.literal('reply'), item: slugSchema, input: humanReplyRequestSchema }),
+  resolutionRequestSchema.omit({ summary: true }).extend({
+    do: z.literal('resolve'),
+    item: slugSchema,
+    action: resolutionRequestSchema.shape.action.extract(['accept', 'decline']),
+  }),
+  z.object({ do: z.literal('card'), item: slugSchema }),
+  z.object({ do: z.literal('image'), attachment: attachmentRefSchema.shape.id }),
+  z.object({ do: z.literal('link') }),
+]);
+export type DeskAction = z.infer<typeof deskActionSchema>;
+
+/** A whole card; `cut` when its thread had to be shortened to fit a line. */
+export type DeskCard = ItemView & { cut?: true };
+
+/** What a resolved card is sent as; `card` asks for the whole one. */
+export type BriefCard = { brief: true } & Pick<
+  ItemView,
+  | 'id'
+  | 'kind'
+  | 'title'
+  | 'humanTitle'
+  | 'status'
+  | 'agentPriority'
+  | 'humanPriority'
+  | 'resolution'
+  | 'updatedAt'
+  | 'version'
+>;
+
+export type DeskErrorCode = DomainErrorCode | 'rate_limited' | 'version' | 'internal';
+
+export type DeskEvent =
+  | { event: 'projects'; data: ProjectSummary[] }
+  | { event: 'session'; project: string; data: SessionInfo }
+  /** Every card id, in order; then one `card` each, then `ready`. */
+  | { event: 'cards'; project: string; data: string[] }
+  | { event: 'card'; project: string; data: DeskCard | BriefCard }
+  | { event: 'ready' | 'missing'; project: string };
+
+export type DeskMessage =
+  | { t: 'reply'; id: number; ok: true; result: unknown }
+  | {
+      t: 'reply';
+      id: number;
+      ok: false;
+      /** With `version`: `desk` is the version the hub speaks. */
+      error: { code: DeskErrorCode; message: string; desk?: number };
+    }
+  | ({ t: 'event' } & DeskEvent);
+
+/**
+ * Writes one message to the desk. Never throws; false when it is too long for
+ * a line (nothing was written). `onFlushed` runs once it has left, or never will.
+ */
+type Send = (message: DeskMessage, onFlushed?: () => void) => boolean;
+
+export class DeskLink {
+  readonly #hub: Hub;
+  readonly #write: Send;
+  /** As the page's limit: what a desk sends becomes turns of the agent. */
+  readonly #changes = new TokenBucket({ capacity: 60, refillPerSecond: 1 });
+  #agreed = false;
+  #closed = false;
+  #stopList: () => void = () => {};
+  #followed: { key: string; store: SessionStore; stop: () => void } | undefined;
+  #imagesWaiting = 0;
+  /** Settles once the last image asked for has left. */
+  #lastImage: Promise<void> = Promise.resolve();
+
+  constructor(hub: Hub, send: Send) {
+    this.#hub = hub;
+    this.#write = send;
+  }
+
+  async handle(message: DeskRequest): Promise<void> {
+    if (this.#closed) return;
+    const { id } = message;
+    if (message.t === 'desk') this.#agreed = message.desk === DESK_VERSION;
+    if (!this.#agreed) {
+      this.#fail(id, 'version', `The hub speaks desk version ${DESK_VERSION}.`);
+      return;
+    }
+    switch (message.t) {
+      case 'desk':
+        this.#reply(id, { desk: DESK_VERSION });
+        this.#stopList = this.#unlessClosed(hubFeed(this.#hub.view(), this.#fromHub));
+        break;
+      case 'open':
+        this.#reply(id, {});
+        this.#follow(message.project);
+        break;
+      case 'do':
+        try {
+          await this.#do(id, message.project, deskActionSchema.parse(message.action));
+        } catch (error) {
+          this.#refuse(id, error);
+        }
+        break;
+    }
+  }
+
+  /** The connection is gone: stop every feed. */
+  close(): void {
+    this.#closed = true;
+    this.#stopList();
+    this.#unfollow();
+  }
+
+  // ── what the desk is sent ──────────────────────────────────────────────
+
+  /** Both feeds write before they return: if that closed the link, stop the feed at once. */
+  #unlessClosed(stop: () => void): () => void {
+    if (this.#closed) stop();
+    return stop;
+  }
+
+  #follow(key: string): void {
+    this.#unfollow();
+    const project = this.#hub.projectView(key);
+    if (!project) {
+      this.#event({ event: 'missing', project: key });
+      return;
+    }
+    const stop = this.#unlessClosed(projectFeed(project, this.#fromProject(key)));
+    if (!this.#closed) this.#followed = { key, store: project.store, stop };
+  }
+
+  #unfollow(): void {
+    this.#followed?.stop();
+    this.#followed = undefined;
+  }
+
+  readonly #fromHub: Write = (event, data) => {
+    if (event !== 'projects') return;
+    this.#event({ event, data: data as ProjectSummary[] });
+    // Nothing tells a project's feed that the project was removed, but the list
+    // changes. Compared by store: it may have been started again since.
+    const followed = this.#followed;
+    if (followed && this.#hub.projectView(followed.key)?.store !== followed.store) {
+      this.#follow(followed.key);
+    }
+  };
+
+  #fromProject(project: string): Write {
+    return (event, data) => {
+      if (event === 'item') this.#card(project, data as ItemView);
+      else if (event === 'session') this.#event({ event, project, data: data as SessionInfo });
+      else if (event === 'snapshot') {
+        const { session, items } = data as ReturnType<typeof snapshot>;
+        this.#event({ event: 'session', project, data: session });
+        this.#event({ event: 'cards', project, data: items.map((i) => i.id) });
+        for (const item of items) this.#card(project, item);
+        this.#event({ event: 'ready', project });
+      }
+    };
+  }
+
+  #card(project: string, item: ItemView): void {
+    if (item.status === 'resolved') {
+      this.#event({ event: 'card', project, data: brief(item) });
+    } else if (!this.#sendCard(item, (data) => ({ t: 'event', event: 'card', project, data }))) {
+      log.warn('desk: a card is too long to send, even cut');
+    }
+  }
+
+  #event(event: DeskEvent): void {
+    if (!this.#send({ t: 'event', ...event })) {
+      log.warn(`desk: a "${event.event}" event is too long to send`);
+    }
+  }
+
+  // ── what the desk asks for ─────────────────────────────────────────────
+
+  async #do(id: number, key: string, action: DeskAction): Promise<void> {
+    // A link counts as a change: each one is a new login code the hub keeps.
+    const reads = action.do === 'card' || action.do === 'image';
+    if (!reads && this.#changes.take() > 0) {
+      this.#fail(id, 'rate_limited', 'Too many requests; slow down.');
+      return;
+    }
+    const project = this.#hub.projectView(key);
+    if (!project) throw new DomainError('not_found', 'No such project.');
+    const { store } = project;
+    switch (action.do) {
+      case 'reply': {
+        const { item, duplicate } = replyView(project, store.humanReply(action.item, action.input));
+        this.#replyCard(id, item, (cut) => ({ item: cut, duplicate }));
+        break;
+      }
+      case 'resolve': {
+        const { clientId } = action;
+        const item = store.resolve(action.item, 'human', action.action, { clientId });
+        this.#replyCard(id, viewOf(project, item), (cut) => ({ item: cut }));
+        break;
+      }
+      case 'card': {
+        const item = store.get(action.item);
+        if (!item) throw notFound(action.item);
+        this.#replyCard(id, viewOf(project, item), (cut) => cut);
+        break;
+      }
+      case 'image':
+        await this.#image(id, project, action.attachment);
+        break;
+      case 'link':
+        this.#reply(id, { url: this.#hub.launchUrl(key) });
+        break;
+    }
+  }
+
+  /**
+   * One image at a time: each is read once the one before has left, so a desk
+   * that asks for many, or doesn't read them, never has two in memory.
+   */
+  async #image(id: number, project: ProjectView, attachment: string): Promise<void> {
+    const file = project.store.attachments.get(attachment);
+    if (!file) throw new DomainError('not_found', 'No such image.');
+    if (this.#imagesWaiting >= MAX_IMAGES_WAITING) {
+      this.#fail(id, 'rate_limited', 'Too many images at once; wait for some to arrive.');
+      return;
+    }
+    this.#imagesWaiting++;
+    const before = this.#lastImage;
+    let done = () => {};
+    this.#lastImage = new Promise((resolve) => {
+      done = resolve;
+    });
+    try {
+      await before;
+      if (this.#closed) return;
+      const base64 = Buffer.from(await file.read()).toString('base64');
+      await new Promise<void>((flushed) => {
+        this.#reply(id, { mime: file.ref.mime, base64 }, flushed);
+      });
+    } finally {
+      this.#imagesWaiting--;
+      done();
+    }
+  }
+
+  // ── sending ────────────────────────────────────────────────────────────
+
+  #send(message: DeskMessage, onFlushed?: () => void): boolean {
+    if (!this.#closed) return this.#write(message, onFlushed);
+    onFlushed?.();
+    return true;
+  }
+
+  /** Send a message that holds a card, with the card's thread cut if it doesn't fit a line. */
+  #sendCard(card: ItemView, message: (card: DeskCard) => DeskMessage): boolean {
+    return this.#send(message(card)) || this.#send(message(cutThread(card)));
+  }
+
+  #replyCard(id: number, card: ItemView, result: (card: DeskCard) => unknown): void {
+    if (!this.#sendCard(card, (c) => ({ t: 'reply', id, ok: true, result: result(c) }))) {
+      this.#fail(id, 'internal', 'The card is too long to send.');
+    }
+  }
+
+  #reply(id: number, result: unknown, onFlushed?: () => void): void {
+    if (!this.#send({ t: 'reply', id, ok: true, result }, onFlushed)) {
+      this.#fail(id, 'internal', 'The result is too long to send.');
+    }
+  }
+
+  #fail(id: number, code: DeskErrorCode, message: string): void {
+    const error = { code, message, ...(code === 'version' && { desk: DESK_VERSION }) };
+    this.#send({ t: 'reply', id, ok: false, error });
+  }
+
+  /** Say why a request failed. What the desk sent is never repeated at length. */
+  #refuse(id: number, error: unknown): void {
+    if (error instanceof DomainError) {
+      this.#fail(id, error.code, error.message);
+    } else if (error instanceof z.ZodError) {
+      this.#fail(id, 'invalid', clip(z.prettifyError(error), 300));
+    } else {
+      log.error('desk: a request failed:', error);
+      this.#fail(id, 'internal', 'The hub could not do that (see hub.log).');
+    }
+  }
+}
+
+const brief = (item: ItemView): BriefCard => ({
+  brief: true,
+  id: item.id,
+  kind: item.kind,
+  title: item.title,
+  humanTitle: item.humanTitle,
+  status: item.status,
+  agentPriority: item.agentPriority,
+  humanPriority: item.humanPriority,
+  resolution: item.resolution,
+  updatedAt: item.updatedAt,
+  version: item.version,
+});
+
+const cutThread = (card: ItemView): DeskCard => ({
+  ...card,
+  thread: [...card.thread.slice(0, 1), ...card.thread.slice(1).slice(-CUT_TO_LAST)],
+  cut: true,
+});

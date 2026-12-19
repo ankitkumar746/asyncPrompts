@@ -45,6 +45,12 @@ export interface ProjectView {
 
 export const viewOf = (project: ProjectView, item: Item): ItemView => toView(item, project.isLive);
 
+/** What a client gets back for a message it sent: the card, and whether it was sent before. */
+export const replyView = (project: ProjectView, result: HumanReplyResult) => ({
+  item: viewOf(project, result.item),
+  duplicate: result.duplicate,
+});
+
 /** What the HTTP layer needs of the hub as a whole (the page's project list). */
 export interface HubView {
   projects(): ProjectSummary[];

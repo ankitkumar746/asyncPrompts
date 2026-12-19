@@ -1,0 +1,770 @@
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection, type Socket } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NewItemInput } from '../core/schema.js';
+import type { Item, Message } from '../core/types.js';
+import type { ItemView } from '../http/views.js';
+import { log } from '../log.js';
+import { PNG } from '../test/fixtures.js';
+import { HubClient } from './client.js';
+import { DESK_VERSION, DeskLink, type DeskMessage } from './desk.js';
+import { type Hello, Hub } from './hub.js';
+import { projectKey } from './persist.js';
+import { MAX_LINE_BYTES, PROTOCOL_VERSION } from './protocol.js';
+import { serveHub } from './socket-server.js';
+
+/** Poll until `check` holds. Not timed with Date.now: some tests stop that clock. */
+async function until(check: () => boolean, ms = 5000): Promise<void> {
+  const deadline = performance.now() + ms;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error('timed out waiting');
+    await new Promise((r) => setTimeout(r, 5));
+  }
+}
+const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `ap-desk-${name}-`)));
+
+let home: string;
+let sock: string;
+let hub: Hub;
+let stop: (() => Promise<void>) | undefined;
+const sockets: Socket[] = [];
+const clients: HubClient[] = [];
+
+beforeEach(() => {
+  home = temp('home');
+  sock = join(home, 'hub.sock');
+});
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  for (const c of clients.splice(0)) c.close();
+  for (const s of sockets.splice(0)) s.destroy();
+  await stop?.();
+  stop = undefined;
+  await hub.close();
+});
+
+async function serve(options: Partial<ConstructorParameters<typeof Hub>[0]> = {}) {
+  hub = new Hub({ home, port: 0, webRoot: undefined, ...options });
+  await hub.start();
+  stop = await serveHub(hub, sock);
+}
+
+const hello = (folder: string, over: Partial<Hello> = {}): Hello => ({
+  protocol: PROTOCOL_VERSION,
+  sessionId: randomUUID(),
+  pid: 1000,
+  parentPid: 2000,
+  cwd: folder,
+  roots: [folder],
+  delivery: 'auto',
+  sessionName: 'demo',
+  allowOpen: false,
+  ...over,
+});
+
+const question = (id: string): NewItemInput => ({ id, kind: 'question', title: `About ${id}?` });
+
+/** A project with these cards; the session that posted them has left. */
+async function project(...cards: NewItemInput[]) {
+  const { sessionId, projectKey: key } = await hub.attach(hello(temp('proj')), {
+    push: async () => {},
+  });
+  const store = hub.project(key)!.store;
+  if (cards.length) store.postItems(cards, sessionId);
+  hub.detach(sessionId);
+  return { key, store };
+}
+
+/** A card with a long conversation, as a saved project holds it. */
+const longCard = (id: string, messages: number, characters: number): Item => ({
+  id,
+  kind: 'question',
+  title: 'A long talk',
+  optionsVersion: 1,
+  thread: Array.from(
+    { length: messages },
+    (_, i): Message => ({
+      id: `m${i}`,
+      seq: i + 1,
+      author: 'agent',
+      event: i === 0 ? 'post' : 'reply',
+      at: 1,
+      text: 'x'.repeat(characters),
+    }),
+  ),
+  resolution: { state: 'open' },
+  createdAt: 1,
+  updatedAt: 1,
+  version: messages,
+});
+
+/** Write a saved project for the next hub to load; returns its key. */
+function saved(...items: Item[]): string {
+  const path = temp('saved');
+  const dir = join(home, 'projects', projectKey(path));
+  mkdirSync(dir, { recursive: true });
+  const seq = Math.max(...items.map((i) => i.thread.length));
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ schema: 1, seq, path, items }));
+  return projectKey(path);
+}
+
+/** A 5 MB image, the largest a card takes. */
+const bigImage = () => {
+  const bytes = new Uint8Array(5 * 1024 * 1024);
+  bytes.set(PNG);
+  return bytes;
+};
+
+async function connect(): Promise<Socket> {
+  const socket = createConnection(sock);
+  sockets.push(socket);
+  socket.on('error', () => {});
+  await new Promise<void>((resolve) => socket.once('connect', resolve));
+  return socket;
+}
+
+type Reply = Extract<DeskMessage, { t: 'reply' }>;
+type DeskEvent = Extract<DeskMessage, { t: 'event' }>;
+
+/** The app's side of the socket: raw lines out, replies and events in. */
+async function desk(options: { agree?: boolean } = {}) {
+  const socket = await connect();
+  const replies: Reply[] = [];
+  const events: DeskEvent[] = [];
+  let parts: string[] = [];
+  socket.setEncoding('utf8');
+  socket.on('data', (chunk: string) => {
+    const [head = '', ...rest] = chunk.split('\n');
+    parts.push(head);
+    for (const next of rest) {
+      const message = JSON.parse(parts.join('')) as DeskMessage;
+      if (message.t === 'reply') replies.push(message);
+      else events.push(message);
+      parts = [next];
+    }
+  });
+  let nextId = 1;
+  const send = (message: object): number => {
+    const id = nextId++;
+    socket.write(`${JSON.stringify({ ...message, id })}\n`);
+    return id;
+  };
+  const ask = async (message: object): Promise<Reply> => {
+    const id = send(message);
+    await until(() => replies.some((r) => r.id === id));
+    return replies.find((r) => r.id === id)!;
+  };
+  const app = {
+    socket,
+    replies,
+    events,
+    send,
+    ask,
+    names: () => events.map((e) => e.event),
+    act: (key: string, action: object) => ask({ t: 'do', project: key, action }),
+    /** Follow a project, and wait until all its cards are here. */
+    open: async (key: string) => {
+      const ready = () => events.filter((e) => e.event === 'ready' && e.project === key).length;
+      const before = ready();
+      const reply = await ask({ t: 'open', project: key });
+      await until(() => ready() > before);
+      return reply;
+    },
+    cards: (key: string) =>
+      events.flatMap((e) => (e.event === 'card' && e.project === key ? [e.data] : [])),
+  };
+  if (options.agree !== false) {
+    expect(await ask({ t: 'desk', desk: DESK_VERSION })).toMatchObject({ ok: true });
+  }
+  return app;
+}
+
+/** Counts the listeners a desk leaves on the hub and on a project. */
+function countListeners(key?: string) {
+  let count = 0;
+  const counted = <T, A extends unknown[]>(on: T, subscribe: (...args: A) => () => void) => {
+    const original = subscribe.bind(on);
+    return (...args: A) => {
+      const unsubscribe = original(...args);
+      count++;
+      return () => {
+        count--;
+        unsubscribe();
+      };
+    };
+  };
+  const onHubEvent = counted(hub, hub.onHubEvent);
+  vi.spyOn(hub, 'onHubEvent').mockImplementation(onHubEvent);
+  const p = key ? hub.project(key) : undefined;
+  if (p) {
+    const subscribe = counted(p.store, p.store.subscribe);
+    const onLiveChange = counted(p, p.onLiveChange);
+    vi.spyOn(p.store, 'subscribe').mockImplementation(subscribe);
+    vi.spyOn(p, 'onLiveChange').mockImplementation(onLiveChange);
+  }
+  return () => count;
+}
+
+const resultOf = <T>(reply: Reply): T => {
+  if (!reply.ok) throw new Error(`refused: ${reply.error.code} ${reply.error.message}`);
+  return reply.result as T;
+};
+const codeOf = (reply: Reply) => (reply.ok ? 'ok' : reply.error.code);
+
+describe('what a desk is sent', () => {
+  it("a desk gets the projects, then the opened project's cards in order, then ready", async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'), question('c'));
+    const app = await desk();
+    await until(() => app.events.length > 0);
+    expect(app.events[0]).toMatchObject({ event: 'projects', data: [{ key, needs: 3 }] });
+
+    await app.open(key);
+    expect(app.events.slice(1)).toMatchObject([
+      { event: 'session', project: key, data: { id: key, name: 'demo' } },
+      { event: 'cards', project: key, data: ['a', 'b', 'c'] },
+      { event: 'card', project: key, data: { id: 'a', status: 'awaiting_human' } },
+      { event: 'card', project: key, data: { id: 'b' } },
+      { event: 'card', project: key, data: { id: 'c' } },
+      { event: 'ready', project: key },
+    ]);
+
+    // Then each change as it happens, in the card and in the list's count.
+    store.humanReply('b', { text: 'from the page' });
+    await until(() => app.events.at(-1)?.event === 'projects');
+    expect(app.cards(key).at(-1)).toMatchObject({ id: 'b', status: 'awaiting_agent' });
+    expect(app.events.at(-1)).toMatchObject({ data: [{ key, needs: 2, working: 1 }] });
+  });
+
+  it('resolved cards are brief; "card" returns the whole one', async () => {
+    await serve();
+    const { key, store } = await project({ ...question('a'), body: 'The evidence.' });
+    store.resolve('a', 'agent', 'propose', { summary: 'Settled' });
+    store.resolve('a', 'human', 'accept');
+    const app = await desk();
+    await app.open(key);
+    const item = store.get('a')!;
+    expect(app.cards(key)).toEqual([
+      {
+        brief: true,
+        id: 'a',
+        kind: 'question',
+        title: 'About a?',
+        status: 'resolved',
+        resolution: item.resolution,
+        updatedAt: item.updatedAt,
+        version: item.version,
+      },
+    ]);
+    const whole = resultOf<ItemView>(await app.act(key, { do: 'card', item: 'a' }));
+    expect(whole).toMatchObject({ id: 'a', body: 'The evidence.', status: 'resolved' });
+    expect(whole.thread).toHaveLength(3);
+    expect(whole).not.toHaveProperty('brief');
+
+    // Reopened, it is needed whole again.
+    store.resolve('a', 'human', 'reopen');
+    await until(() => app.cards(key).length === 2);
+    expect(app.cards(key)[1]).toMatchObject({ id: 'a', body: 'The evidence.' });
+  });
+
+  it('cards removed for good send the whole list again', async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'));
+    store.resolve('a', 'agent', 'propose');
+    store.resolve('a', 'human', 'accept');
+    const app = await desk();
+    await app.open(key);
+    app.events.length = 0;
+    hub.clearResolved(key);
+    await until(() => app.names().includes('ready'));
+    expect(app.events.slice(0, 4)).toMatchObject([
+      { event: 'session' },
+      { event: 'cards', data: ['b'] },
+      { event: 'card', data: { id: 'b' } },
+      { event: 'ready' },
+    ]);
+  });
+
+  it("opening another project stops the first one's events", async () => {
+    await serve();
+    const first = await project(question('a'));
+    const second = await project(question('b'));
+    const app = await desk();
+    await app.open(first.key);
+    await app.open(second.key);
+    const before = app.cards(first.key).length;
+    first.store.humanReply('a', { text: 'unseen' });
+    second.store.humanReply('b', { text: 'seen' });
+    await until(() => app.cards(second.key).length === 2);
+    expect(app.cards(first.key)).toHaveLength(before);
+  });
+
+  it('a removed project sends missing', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const app = await desk();
+    await app.open(key);
+    hub.removeProject(key);
+    await until(() => app.names().includes('missing'));
+    expect(app.events.slice(-2)).toEqual([
+      { t: 'event', event: 'projects', data: [] },
+      { t: 'event', event: 'missing', project: key },
+    ]);
+    expect(codeOf(await app.act(key, { do: 'card', item: 'a' }))).toBe('not_found');
+
+    // One that never was is missing too, and the list keeps coming.
+    await app.ask({ t: 'open', project: 'nope' });
+    await until(() => app.names().filter((n) => n === 'missing').length === 2);
+    const other = await project(question('b'));
+    await until(() => {
+      const last = app.events.at(-1);
+      return last?.event === 'projects' && last.data.some((p) => p.key === other.key);
+    });
+  });
+
+  it('a project removed and started again at once is followed afresh', async () => {
+    await serve();
+    const folder = temp('again');
+    const join = async (id: string) => {
+      const { sessionId, projectKey: key } = await hub.attach(hello(folder), {
+        push: async () => {},
+      });
+      hub.project(key)?.store.postItems([question(id)], sessionId);
+      return { sessionId, key };
+    };
+    const { sessionId, key } = await join('old');
+    hub.detach(sessionId);
+    const app = await desk();
+    await app.open(key);
+    hub.removeProject(key);
+    await join('new');
+    await until(() => app.cards(key).some((c) => c.id === 'new'));
+    expect(app.names()).not.toContain('missing');
+  });
+
+  it('a card over the line limit arrives cut, and the connection stays open', async () => {
+    const key = saved(longCard('long', 490, 20_000), longCard('short', 2, 10));
+    await serve();
+    const app = await desk();
+    await app.open(key);
+    const ids = ['m0', ...Array.from({ length: 20 }, (_, i) => `m${470 + i}`)];
+    const threadOf = (card: object) => (card as ItemView).thread.map((m) => m.id);
+    const [long, short] = app.cards(key);
+    expect(long).toMatchObject({ id: 'long', cut: true });
+    expect(threadOf(long!)).toEqual(ids);
+    expect(short).not.toHaveProperty('cut');
+
+    // The same in an answer's reply, which holds the card too.
+    const whole = await app.act(key, { do: 'card', item: 'long' });
+    expect(resultOf(whole)).toMatchObject({ id: 'long', cut: true });
+    const replied = await app.act(key, {
+      do: 'reply',
+      item: 'long',
+      input: { text: 'Go on', clientId: 'c1' },
+    });
+    const { item } = resultOf<{ item: ItemView }>(replied);
+    expect(item).toMatchObject({ cut: true });
+    expect(item.thread).toHaveLength(21);
+    expect(item.thread.at(-1)).toMatchObject({ text: 'Go on' });
+    expect(app.socket.destroyed).toBe(false);
+  });
+});
+
+describe('what a desk can do', () => {
+  it('a reply is stored once when sent twice with one clientId', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const app = await desk();
+    const reply = { do: 'reply', item: 'a', input: { text: 'Yes', clientId: 'c1' } };
+    const first = resultOf(await app.act(key, reply));
+    expect(first).toMatchObject({ duplicate: false, item: { id: 'a', status: 'awaiting_agent' } });
+    expect(resultOf(await app.act(key, reply))).toMatchObject({ duplicate: true });
+    expect(store.get('a')?.thread).toHaveLength(2);
+  });
+
+  it('an answer from the desk reaches the session that asked', async () => {
+    await serve();
+    const folder = temp('live');
+    const claude = new HubClient();
+    clients.push(claude);
+    await claude.connect(sock);
+    const pushed: string[] = [];
+    claude.onPush(async (content) => {
+      pushed.push(content);
+    });
+    const { projectKey: key } = await claude.hello(hello(folder));
+    const card = {
+      ...question('db'),
+      background: 'Context for a cold reader.',
+      priority: 'P2',
+      priority_reason: 'Test card.',
+    };
+    await claude.call('ask', { items: [card] }, [folder], new AbortController().signal);
+    const app = await desk();
+    await app.act(key, { do: 'reply', item: 'db', input: { text: 'Postgres', clientId: 'c1' } });
+    await until(() => pushed.length === 1);
+    expect(pushed[0]).toContain('Postgres');
+  });
+
+  it('picks for old options are refused', async () => {
+    await serve();
+    const options = [
+      { id: 'pg', label: 'Postgres' },
+      { id: 'my', label: 'MySQL' },
+    ];
+    const { key, store } = await project({ ...question('db'), kind: 'single_choice', options });
+    store.agentReply('db', {
+      text: 'Changed',
+      update: { options: [{ id: 'pg', label: 'Postgres 18' }, options[1]!] },
+    });
+    const app = await desk();
+    const reply = await app.act(key, {
+      do: 'reply',
+      item: 'db',
+      input: { choices: ['pg'], optionsVersion: 1, clientId: 'c1' },
+    });
+    expect(codeOf(reply)).toBe('conflict');
+    expect(store.get('db')?.thread).toHaveLength(2);
+  });
+
+  it('approve on a question is refused', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const app = await desk();
+    const reply = await app.act(key, {
+      do: 'reply',
+      item: 'a',
+      input: { verdict: 'approve', clientId: 'c1' },
+    });
+    expect(codeOf(reply)).toBe('invalid'); // as the page's route answers
+    expect(store.get('a')?.thread).toHaveLength(1);
+  });
+
+  it("Claude's proposal to close can be agreed to or declined, and nothing else", async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'));
+    const app = await desk();
+    const resolve = (item: string, action: string, clientId: string) =>
+      app.act(key, { do: 'resolve', item, action, clientId });
+
+    expect(codeOf(await resolve('a', 'accept', 'c0'))).toBe('invalid_state'); // nothing proposed
+    store.resolve('a', 'agent', 'propose');
+    store.resolve('b', 'agent', 'propose');
+    expect(codeOf(await resolve('a', 'propose', 'c1'))).toBe('invalid');
+    expect(codeOf(await resolve('a', 'reopen', 'c1'))).toBe('invalid');
+    expect(resultOf(await resolve('a', 'accept', 'c2'))).toMatchObject({
+      item: { id: 'a', status: 'resolved' },
+    });
+    expect(resultOf(await resolve('b', 'decline', 'c3'))).toMatchObject({
+      item: { id: 'b', resolution: { state: 'open' } },
+    });
+    // Sent again, it changes nothing.
+    const length = store.get('a')?.thread.length;
+    expect(codeOf(await resolve('a', 'accept', 'c2'))).toBe('ok');
+    expect(store.get('a')?.thread).toHaveLength(length!);
+  });
+
+  it('an answer without a usable clientId is refused', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    store.resolve('a', 'agent', 'propose');
+    const app = await desk();
+    for (const id of [{}, { clientId: '' }, { clientId: 'x'.repeat(101) }]) {
+      const reply = { do: 'reply', item: 'a', input: { text: 'Yes', ...id } };
+      expect(codeOf(await app.act(key, reply))).toBe('invalid');
+      const accept = { do: 'resolve', item: 'a', action: 'accept', ...id };
+      expect(codeOf(await app.act(key, accept))).toBe('invalid');
+    }
+    expect(store.get('a')?.thread).toHaveLength(2);
+  });
+
+  it('the 61st change in a second is rate_limited; reads are not counted', async () => {
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    await serve();
+    const { key, store } = await project(question('a'));
+    const app = await desk();
+    const reply = (n: number) =>
+      app.act(key, { do: 'reply', item: 'a', input: { text: 'Yes', clientId: `c${n}` } });
+    for (let n = 0; n < 5; n++) await app.act(key, { do: 'card', item: 'a' });
+    for (let n = 0; n < 60; n++) expect(codeOf(await reply(n))).toBe('ok');
+    expect(codeOf(await reply(60))).toBe('rate_limited');
+    expect(store.get('a')?.thread).toHaveLength(61);
+    expect(codeOf(await app.act(key, { do: 'card', item: 'a' }))).toBe('ok');
+  });
+
+  it("an image comes back with its type; another project's image is not_found", async () => {
+    await serve();
+    const mine = await project(question('a'));
+    const other = await project(question('b'));
+    const image = mine.store.attachments.add('shot.png', PNG).id;
+    const app = await desk();
+    expect(resultOf(await app.act(mine.key, { do: 'image', attachment: image }))).toEqual({
+      mime: 'image/png',
+      base64: Buffer.from(PNG).toString('base64'),
+    });
+    const elsewhere = await app.act(other.key, { do: 'image', attachment: image });
+    expect(codeOf(elsewhere)).toBe('not_found');
+    const unknown = randomBytes(16).toString('hex');
+    expect(codeOf(await app.act(mine.key, { do: 'image', attachment: unknown }))).toBe('not_found');
+  });
+
+  it('a file that cannot be read fails that image only', async () => {
+    vi.spyOn(log, 'error').mockImplementation(() => {});
+    await serve();
+    const { key, store } = await project(question('a'));
+    const [bad, good] = [store.attachments.add('1.png', PNG), store.attachments.add('2.png', PNG)];
+    writeFileSync(join(home, 'projects', key, 'blobs', good.id), PNG);
+    rmSync(join(home, 'projects', key, 'blobs', bad.id));
+    const app = await desk();
+    const refused = await app.act(key, { do: 'image', attachment: bad.id });
+    expect(codeOf(refused)).toBe('internal');
+    expect(JSON.stringify(refused)).not.toContain(home); // details go to hub.log only
+    expect(codeOf(await app.act(key, { do: 'image', attachment: good.id }))).toBe('ok');
+  });
+
+  it('a link opens the page once', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const app = await desk();
+    const link = new URL(resultOf<{ url: string }>(await app.act(key, { do: 'link' })).url);
+    const code = new URLSearchParams(link.hash.slice(1)).get('code');
+    const res = await fetch(`${link.origin}/api/session`, {
+      method: 'POST',
+      headers: { 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    expect(await res.json()).toMatchObject({ project: key });
+    expect(codeOf(await app.act('nope', { do: 'link' }))).toBe('not_found');
+  });
+});
+
+describe('a desk the hub does not trust', () => {
+  it("a desk of another version is told the hub's version", async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const app = await desk({ agree: false });
+    const refused = { ok: false, error: { code: 'version', desk: 1 } };
+    expect(await app.ask({ t: 'desk', desk: DESK_VERSION + 1 })).toMatchObject(refused);
+    // It is told again, and neither served nor sent anything.
+    const reply = { do: 'reply', item: 'a', input: { text: 'Yes', clientId: 'c1' } };
+    expect(await app.act(key, reply)).toMatchObject(refused);
+    expect(await app.ask({ t: 'open', project: key })).toMatchObject(refused);
+    expect(app.events).toEqual([]);
+    expect(store.get('a')?.thread).toHaveLength(1);
+
+    const current = await desk(); // the hub keeps serving
+    expect(codeOf(await current.act(key, reply))).toBe('ok');
+  });
+
+  it.each([
+    ['open before desk', [{ t: 'open', id: 1, project: 'p' }]],
+    ['do before desk', [{ t: 'do', id: 1, project: 'p', action: { do: 'link' } }]],
+    [
+      'a second desk',
+      [
+        { t: 'desk', id: 1, desk: 1 },
+        { t: 'desk', id: 2, desk: 1 },
+      ],
+    ],
+    [
+      'desk after hello',
+      [
+        { t: 'hello', id: 1, hello: hello(tmpdir()) },
+        { t: 'desk', id: 2, desk: 1 },
+      ],
+    ],
+    [
+      'hello after desk',
+      [
+        { t: 'desk', id: 1, desk: 1 },
+        { t: 'hello', id: 2, hello: hello(tmpdir()) },
+      ],
+    ],
+    [
+      'a malformed project key',
+      [
+        { t: 'desk', id: 1, desk: 1 },
+        { t: 'open', id: 2, project: '../x' },
+      ],
+    ],
+  ])('%s drops the connection; the hub keeps serving', async (_, messages) => {
+    vi.spyOn(log, 'warn').mockImplementation(() => {});
+    await serve();
+    const listeners = countListeners();
+    const socket = await connect();
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    socket.resume();
+    for (const message of messages) socket.write(`${JSON.stringify(message)}\n`);
+    await closed;
+    await until(() => listeners() === 0);
+    await until(() => [...hub.projects()].every((p) => p.sessions.length === 0));
+    await desk();
+  });
+
+  it('what it sends is never echoed at length', async () => {
+    await serve();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { key } = await project(question('a'));
+    const app = await desk();
+    const long = 'x'.repeat(100_000);
+    const input = { text: 'Yes', clientId: 'c1' };
+    for (const action of [
+      null,
+      long,
+      { do: long },
+      { do: 'card', item: long },
+      { do: 'image', attachment: long },
+      { do: 'resolve', item: 'a', action: long, clientId: 'c1' },
+      { do: 'reply', item: long, input },
+      { do: 'reply', item: 'a', input: { ...input, verdict: long } },
+      { do: 'reply', item: 'a', input: { ...input, choices: Array(5000).fill(long.slice(0, 80)) } },
+    ]) {
+      const reply = await app.act(key, action as object);
+      expect(codeOf(reply)).toBe('invalid');
+      expect(JSON.stringify(reply).length).toBeLessThan(500);
+      expect(JSON.stringify(reply)).not.toContain('xxxx');
+    }
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe('a desk and the life of the hub', () => {
+  it('a connected desk does not hold off idle exit', async () => {
+    const onIdleExit = vi.fn();
+    await serve({ onIdleExit });
+    const { key } = await project(question('a'));
+    const app = await desk();
+    await app.open(key);
+    const claude = await hub.attach(hello(temp('proj')), { push: async () => {} });
+    vi.useFakeTimers();
+    hub.detach(claude.sessionId);
+    vi.advanceTimersByTime(29 * 60_000);
+    expect(onIdleExit).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(onIdleExit).toHaveBeenCalledTimes(1);
+    expect(app.socket.destroyed).toBe(false);
+  });
+
+  it('a retiring hub still serves a desk, and does not wait for it', async () => {
+    const onRetire = vi.fn();
+    await serve({ onRetire });
+    const { key } = await project(question('a'));
+    const claude = await hub.attach(hello(temp('proj')), { push: async () => {} });
+    const app = await desk();
+    hub.retire();
+    const reply = { do: 'reply', item: 'a', input: { text: 'Yes', clientId: 'c1' } };
+    expect(codeOf(await app.act(key, reply))).toBe('ok');
+    expect(onRetire).not.toHaveBeenCalled();
+    hub.detach(claude.sessionId);
+    expect(onRetire).toHaveBeenCalledTimes(1);
+  });
+
+  it('a desk that leaves stops listening', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const listeners = countListeners(key);
+    const app = await desk();
+    await app.open(key);
+    expect(listeners()).toBe(3); // the list, the cards, who is live
+    app.socket.destroy();
+    await until(() => listeners() === 0);
+  });
+
+  it('a link closed during the first send leaves no listener', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const listeners = countListeners(key);
+    /** A link whose connection closes as `event` is sent. */
+    const closesOn = (event: string) => {
+      const link: DeskLink = new DeskLink(hub, (message, onFlushed) => {
+        onFlushed?.();
+        if (message.t === 'event' && message.event === event) link.close();
+        return true;
+      });
+      return link;
+    };
+    const first = closesOn('projects');
+    await first.handle({ t: 'desk', id: 1, desk: 1 });
+    expect(listeners()).toBe(0);
+
+    const second = closesOn('cards');
+    await second.handle({ t: 'desk', id: 1, desk: 1 });
+    await second.handle({ t: 'open', id: 2, project: key });
+    expect(listeners()).toBe(0);
+    await second.handle({ t: 'open', id: 3, project: key }); // closed: does nothing
+    expect(listeners()).toBe(0);
+  });
+
+  it('a desk that does not read is dropped, and nothing stays behind', async () => {
+    const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
+    const key = saved(longCard('a', 300, 20_000)); // 6 MB
+    await serve();
+    const listeners = countListeners(key);
+    const socket = await connect(); // never reads
+    const lines = [{ t: 'desk', desk: 1 }, ...Array(50).fill({ t: 'open', project: key })];
+    socket.write(lines.map((l, id) => `${JSON.stringify({ ...l, id })}\n`).join(''));
+    await until(() => warn.mock.calls.some((c) => String(c[1]).includes('not reading')));
+    await until(() => listeners() === 0);
+    await desk(); // the hub keeps serving
+  });
+
+  it('many large images asked for at once all arrive, one in memory at a time', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const bytes = bigImage();
+    expect((bytes.length * 4) / 3).toBeLessThan(MAX_LINE_BYTES);
+    const ids = Array.from({ length: 7 }, (_, i) => store.attachments.add(`${i}.png`, bytes).id);
+    let reads = 0;
+    const get = store.attachments.get.bind(store.attachments);
+    vi.spyOn(store.attachments, 'get').mockImplementation((id) => {
+      const file = get(id);
+      return (
+        file && {
+          ...file,
+          read: () => {
+            reads++;
+            return file.read();
+          },
+        }
+      );
+    });
+    const app = await desk();
+    app.socket.pause();
+    const asked = ids.map((attachment) =>
+      app.send({ t: 'do', project: key, action: { do: 'image', attachment } }),
+    );
+    await until(() => reads > 0);
+    await tick(200);
+    expect(reads).toBe(1); // the second waits until the first has left
+    app.socket.resume();
+    await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 15_000);
+    const images = app.replies.filter((r) => asked.includes(r.id));
+    expect(images.map((r) => r.id)).toEqual(asked);
+    expect(images.every((r) => r.ok)).toBe(true);
+  }, 20_000);
+
+  it('only so many images can wait; more are refused, not kept', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const image = store.attachments.add('big.png', bigImage()).id;
+    const app = await desk();
+    app.socket.pause();
+    const asked = Array.from({ length: 150 }, () =>
+      app.send({ t: 'do', project: key, action: { do: 'image', attachment: image } }),
+    );
+    await tick(200);
+    store.attachments.remove([image]); // only the first was read: the rest fail fast
+    vi.spyOn(log, 'error').mockImplementation(() => {});
+    app.socket.resume();
+    await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 15_000);
+    const refused = app.replies.filter((r) => codeOf(r) === 'rate_limited');
+    expect(refused).toHaveLength(50);
+  }, 20_000);
+});

@@ -13,12 +13,12 @@ import { getMimeType } from 'hono/utils/mime';
 import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
-  humanReplySchema,
+  humanReplyRequestSchema,
   LIMITS,
   pinSchema,
   prioritySetSchema,
   renameSchema,
-  resolutionActionSchema,
+  resolutionRequestSchema,
   summarizeRequestSchema,
 } from '../core/schema.js';
 import { hubFeed, projectFeed, type Write } from './feed.js';
@@ -31,7 +31,7 @@ import {
   securityHeaders,
   tokenGuard,
 } from './security.js';
-import { type HubView, type ProjectView, snapshot, viewOf } from './views.js';
+import { type HubView, type ProjectView, replyView, snapshot, viewOf } from './views.js';
 
 export { type HubView, type ItemView, type ProjectView, toView } from './views.js';
 
@@ -289,15 +289,10 @@ export function createApp(options: AppOptions): AppHandle {
 
   app.post('/api/p/:key/items/:id/messages', async (c) => {
     // Over HTTP a clientId is mandatory, so browser retries can never double-post.
-    const input = humanReplySchema
-      .and(z.object({ clientId: z.string().min(1) }))
-      .parse(await readJson(c));
+    const input = humanReplyRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     const result = project.store.humanReply(c.req.param('id'), input);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
@@ -312,10 +307,7 @@ export function createApp(options: AppOptions): AppHandle {
     const project = c.get('project');
     if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
     const result = project.prompt(text, session, clientId);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // The human asks Claude to summarize a card; delivered like an answer.
@@ -323,10 +315,7 @@ export function createApp(options: AppOptions): AppHandle {
     const input = summarizeRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     const result = project.store.requestSummary(c.req.param('id'), input);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // The human deletes what a `delete` summary covers, for good.
@@ -366,9 +355,7 @@ export function createApp(options: AppOptions): AppHandle {
   });
 
   app.post('/api/p/:key/items/:id/resolution', async (c) => {
-    const { action, summary, clientId } = resolutionActionSchema
-      .extend({ clientId: z.string().min(1).max(100) })
-      .parse(await readJson(c));
+    const { action, summary, clientId } = resolutionRequestSchema.parse(await readJson(c));
     const item = c
       .get('project')
       .store.resolve(c.req.param('id'), 'human', action, { summary, clientId });
