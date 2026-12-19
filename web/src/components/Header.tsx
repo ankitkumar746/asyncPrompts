@@ -1,7 +1,6 @@
 import { type ReactNode, useId } from 'react';
 import type { DeliveryHealth, SessionInfo } from '../api/types';
 import { useNewCards } from '../lib/folds';
-import { useFullLayoutDefault } from '../lib/layout';
 import { useNotifications } from '../lib/notify';
 import {
   FILTER_KEYS,
@@ -14,7 +13,6 @@ import { useReading } from '../lib/reading';
 import { type ThemeMode, useTheme } from '../lib/theme';
 import {
   BellIcon,
-  ColumnsIcon,
   FolderIcon,
   MoonIcon,
   RowsIcon,
@@ -94,7 +92,6 @@ export function Header({
 }: HeaderProps) {
   const [theme, setTheme] = useTheme();
   const [reading, setReading] = useReading();
-  const [fullLayout, setFullLayout] = useFullLayoutDefault();
   const [newCards, setNewCards] = useNewCards();
   const notifications = useNotifications();
   const tipId = useId();
@@ -202,21 +199,6 @@ export function Header({
           onClick={() => setReading(reading === 'terminal' ? 'book' : 'terminal')}
         >
           <TerminalIcon />
-        </button>
-
-        <button
-          type="button"
-          className="icon-btn layout-setting"
-          aria-pressed={fullLayout === 'side'}
-          aria-label="Full-screen cards: answer beside the conversation"
-          data-tip={
-            fullLayout === 'side'
-              ? 'Full-screen cards put the answer beside the conversation on wide windows. Click to put it below. Each card can still switch.'
-              : 'Full-screen cards put the answer below the conversation. Click to put it beside instead, on wide windows. Each card can still switch.'
-          }
-          onClick={() => setFullLayout(fullLayout === 'side' ? 'stacked' : 'side')}
-        >
-          <ColumnsIcon />
         </button>
 
         <button

@@ -154,12 +154,6 @@ html.has-full {
   color: var(--c-accent);
 }
 /* Wide, when chosen: the answer beside the conversation, each scrolling on its own. */
-/* The header's default too: below 1100px it would change nothing. */
-@media (max-width: 1099.98px) {
-  .layout-setting {
-    display: none;
-  }
-}
 @media (min-width: 1100px) {
   .card--full .layout-btn {
     display: inline-grid;

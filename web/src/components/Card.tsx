@@ -18,7 +18,7 @@ import { conversationText } from '../lib/copy';
 import { pressDismissedSomething } from '../lib/dismiss';
 import { useFoldEntry, useNewCards } from '../lib/folds';
 import { clock, cx } from '../lib/format';
-import { type FullLayout, useCardLayout } from '../lib/layout';
+import { type FullLayout, useFullLayout } from '../lib/layout';
 import { ARRIVE, COLLAPSE, EASE_OUT, TRAVEL } from '../lib/motion';
 import { mayNeedNudge, NUDGE, OWNER_GONE, type Reach } from '../lib/reach';
 import { currentWork, decidingMessage } from '../lib/summary';
@@ -114,7 +114,7 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
   // article keeps its place (and height) in the list behind it.
   const screen = useFullScreen(item.id);
   const full = screen.full;
-  const [layout, setLayout] = useCardLayout(sessionId, item.id);
+  const [layout, setLayout] = useFullLayout();
   const panelRef = useRef<HTMLDivElement>(null);
   const action = useCardAction(focusCarry, () => panelRef.current ?? articleRef.current);
   const titleId = useId();
