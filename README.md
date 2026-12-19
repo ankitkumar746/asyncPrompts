@@ -109,7 +109,18 @@ check, all at once. In the chat they share one scroll:
 
 ## Setup (Claude Code)
 
-**Requirements:** Node.js 20.11+ and Claude Code 2.1.80+ (for live delivery).
+**Requirements:** Node.js 20.11+ and Claude Code. Live delivery needs a recent
+enough version for your account (check with `claude --version`):
+
+| You use Claude Code with         | Version                                              | Also needed                                                                               |
+| -------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A Pro or Max plan                | 2.1.80+                                              | nothing                                                                                   |
+| A Team or Enterprise plan        | 2.1.105+ (earlier ones drop answers after the first) | an Owner [enables channels](https://code.claude.com/docs/en/channels#enterprise-controls) |
+| An Anthropic API key             | 2.1.128+                                             | `channelsEnabled: true`, only if your organization deploys managed settings               |
+| Bedrock, Google Cloud or Foundry | not available                                        |                                                                                           |
+
+Without live delivery everything else works: Claude gets your answers the next
+time it checks in.
 
 The [Quick start](#quick-start) commands do the whole setup:
 
