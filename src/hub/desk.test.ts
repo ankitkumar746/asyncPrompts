@@ -258,6 +258,7 @@ describe('what a desk is sent', () => {
         kind: 'question',
         title: 'About a?',
         status: 'resolved',
+        ownerGone: true,
         resolution: item.resolution,
         updatedAt: item.updatedAt,
         version: item.version,
@@ -431,8 +432,62 @@ describe('what a desk is sent', () => {
       expect(cards.map((c) => c.id)).toEqual(ids);
       expect(cards[0]).toMatchObject({ ownerGone: false });
       expect(isBrief(cards[0]!)).toBe(false);
-      expect(cards.at(-1)).toMatchObject({ brief: true, status: 'awaiting_human' });
+      const last = { id: 'f', brief: true, status: 'awaiting_human' };
+      expect(cards.at(-1)).toMatchObject({ ...last, ownerGone: false });
+
+      // It leaves again: the brief cards say so too.
+      resultOf(await app.act(key, { do: 'card', item: 'a' }));
+      app.events.length = 0;
+      hub.detach(sessionId);
+      await until(() => app.cards(key).length === ids.length);
+      expect(app.cards(key).at(-1)).toMatchObject({ ...last, ownerGone: true });
       expect(app.socket.destroyed).toBe(false);
+    }, 30_000);
+
+    it('all its cards can be asked for whole at once', async () => {
+      const { key } = heavy();
+      await serve();
+      const app = await desk();
+      const asked = ids.map((item) =>
+        app.send({ t: 'do', project: key, action: { do: 'card', item } }),
+      );
+      await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 25_000);
+      const cards = app.replies.filter((r) => asked.includes(r.id)).map((r) => resultOf(r));
+      expect(cards.map((c) => (c as ItemView).id)).toEqual(ids);
+      for (const card of cards) expect((card as ItemView).thread).toHaveLength(350);
+      expect(app.socket.destroyed).toBe(false);
+    }, 30_000);
+
+    it('an answer sent while too much is unread gets its card back brief', async () => {
+      const { key } = heavy();
+      await serve();
+      const store = hub.project(key)!.store;
+      store.resolve('b', 'agent', 'propose');
+      const app = await desk();
+      app.socket.pause();
+      app.send({ t: 'open', project: key });
+      const act = (action: object) => app.send({ t: 'do', project: key, action });
+      const replied = act({ do: 'reply', item: 'a', input: { text: 'Yes', clientId: 'c1' } });
+      const resolved = act({ do: 'resolve', item: 'b', action: 'accept', clientId: 'c2' });
+      await until(() => store.get('b')?.resolution.state === 'resolved');
+      app.socket.resume();
+      await until(() => app.replies.some((r) => r.id === resolved), 25_000);
+      const result = (id: number) =>
+        resultOf<{ item: BriefCard }>(app.replies.find((r) => r.id === id)!);
+      expect(result(replied)).toMatchObject({
+        duplicate: false,
+        item: { id: 'a', brief: true, status: 'awaiting_agent' },
+      });
+      expect(result(replied).item).not.toHaveProperty('thread');
+      expect(result(resolved)).toMatchObject({
+        item: { id: 'b', brief: true, status: 'resolved' },
+      });
+
+      // With nothing unsent, the card comes back whole.
+      const later = { do: 'reply', item: 'c', input: { text: 'Yes', clientId: 'c3' } };
+      const { item } = resultOf<{ item: ItemView }>(await app.act(key, later));
+      expect(item).not.toHaveProperty('brief');
+      expect(item.thread).toHaveLength(351);
     }, 30_000);
   });
 });
@@ -831,12 +886,14 @@ describe('a desk and the life of the hub', () => {
 
   it('a desk that does not read is dropped, and nothing stays behind', async () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
-    const { key } = saved(longCard('a', 300, 20_000)); // 6 MB
+    const resolution = { state: 'resolved', at: Date.now() } as const;
+    const title = 't'.repeat(2000);
+    const cards = Array.from({ length: 500 }, (_, i) => ({ ...longCard(`r${i}`, 1, 1), title }));
+    const { key } = saved(...cards.map((c) => ({ ...c, resolution }))); // 1 MB, even brief
     await serve();
     const listeners = countListeners(key);
     const socket = await connect(); // never reads
-    const whole = { t: 'do', project: key, action: { do: 'card', item: 'a' } };
-    const lines = [{ t: 'desk', desk: 1 }, { t: 'open', project: key }, ...Array(50).fill(whole)];
+    const lines = [{ t: 'desk', desk: 1 }, ...Array(50).fill({ t: 'open', project: key })];
     socket.write(lines.map((l, id) => `${JSON.stringify({ ...l, id })}\n`).join(''));
     await until(() => warn.mock.calls.some((c) => String(c[1]).includes('not reading')));
     await until(() => listeners() === 0);
@@ -878,15 +935,37 @@ describe('a desk and the life of the hub', () => {
     expect(images.every((r) => r.ok)).toBe(true);
   }, 20_000);
 
-  it('only so many images can wait; more are refused, not kept', async () => {
+  it('a card asked for behind others is sent as it is when its turn comes', async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'));
+    const image = store.attachments.add('big.png', bigImage()).id;
+    const app = await desk();
+    app.socket.pause();
+    app.send({ t: 'do', project: key, action: { do: 'image', attachment: image } });
+    const ask = (item: string) => app.send({ t: 'do', project: key, action: { do: 'card', item } });
+    const [changed, removed] = [ask('a'), ask('b')];
+    await tick(200);
+    store.humanReply('a', { text: 'Meanwhile' });
+    store.resolve('b', 'agent', 'propose');
+    store.resolve('b', 'human', 'accept');
+    hub.clearResolved(key);
+    app.socket.resume();
+    await until(() => app.replies.some((r) => r.id === removed));
+    const reply = (id: number) => app.replies.find((r) => r.id === id)!;
+    expect(resultOf<ItemView>(reply(changed)).thread.at(-1)).toMatchObject({ text: 'Meanwhile' });
+    expect(codeOf(reply(removed))).toBe('not_found');
+  });
+
+  it('only so many images and cards can wait; more are refused, not kept', async () => {
     await serve();
     const { key, store } = await project(question('a'));
     const image = store.attachments.add('some.png', bigImage().slice(0, 500_000)).id;
     const app = await desk();
     app.socket.pause();
-    const asked = Array.from({ length: 150 }, () =>
-      app.send({ t: 'do', project: key, action: { do: 'image', attachment: image } }),
-    );
+    const asked = Array.from({ length: 150 }, (_, i) => {
+      const action = i % 2 ? { do: 'card', item: 'a' } : { do: 'image', attachment: image };
+      return app.send({ t: 'do', project: key, action });
+    });
     await tick(200);
     app.socket.resume();
     await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 25_000);
