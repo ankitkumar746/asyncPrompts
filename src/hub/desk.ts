@@ -319,8 +319,9 @@ export class DeskLink {
 
   // ── sending ────────────────────────────────────────────────────────────
 
+  /** The one way out: everything a desk gets is repaired here. */
   #send(message: DeskMessage, onFlushed?: () => void): boolean {
-    if (!this.#closed) return this.#transport.send(message, onFlushed);
+    if (!this.#closed) return this.#transport.send(wellFormed(message), onFlushed);
     onFlushed?.();
     return true;
   }
@@ -375,6 +376,17 @@ export class DeskLink {
       this.#fail(id, 'internal', 'The hub could not do that (see hub.log).');
     }
   }
+}
+
+/**
+ * A copy with every half of a cut emoji (a lone surrogate) replaced by U+FFFD.
+ * JavaScript reads such a half, but Swift refuses the whole line that holds one.
+ */
+function wellFormed<T>(value: T): T {
+  if (typeof value === 'string') return value.toWellFormed() as T;
+  if (Array.isArray(value)) return value.map(wellFormed) as T;
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, wellFormed(v)])) as T;
 }
 
 const brief = (item: ItemView): BriefCard => ({
