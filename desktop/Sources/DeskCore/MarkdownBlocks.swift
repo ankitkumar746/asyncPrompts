@@ -19,61 +19,113 @@ public enum Block: Equatable, Sendable {
 /// links, images are never fetched, raw HTML stays plain words.
 public enum MarkdownBlocks {
   public static func parse(_ source: String) -> [Block] {
-    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
-    guard let all = try? AttributedString(markdown: source, options: options) else {
-      // Unreadable: show the words as they are.
-      return source.allSatisfy(\.isWhitespace) ? [] : [.text(AttributedString(source))]
-    }
+    let blocks = read(source)
+    // Nothing came out of words that are there (a parse failure, an empty fence, a bare
+    // `[x]: y`, an image link with no text): show them as they are, never an empty card.
+    if blocks.isEmpty && !source.allSatisfy(\.isWhitespace) { return [.text(AttributedString(source))] }
+    return blocks
+  }
+
+  private static func read(_ source: String) -> [Block] {
+    var options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
+    // Needed to put back a line break that Foundation drops inside link and image text.
+    options.appliesSourcePositionAttributes = true
+    guard let all = try? AttributedString(markdown: source, options: options) else { return [] }
     var builder = Builder()
     for (intent, range) in all.runs[\.presentationIntent] {
-      builder.add(intent?.components ?? [], safeText(all[range]))
+      builder.add(intent?.components ?? [], safeText(all[range], source: source))
     }
     return builder.finish()
   }
 
-  /// Only web pages can be opened from a card.
+  /// Only web pages can be opened from a card, and only plain ones: no user name or
+  /// password (`https://apple.com@evil.com`), no blank or control characters in the host.
   private static func isWebLink(_ url: URL) -> Bool {
-    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { return false }
-    return url.host(percentEncoded: false)?.isEmpty == false
+    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+      url.user() == nil, url.password() == nil,
+      let host = url.host(percentEncoded: false), !host.isEmpty
+    else { return false }
+    return host.unicodeScalars.allSatisfy { !$0.properties.isWhitespace && $0.properties.generalCategory != .control }
+  }
+
+  /// New words for one run, with the run's own styling.
+  private struct Rewrite {
+    let range: Range<AttributedString.Index>
+    let words: String
+    let attributes: AttributeContainer
   }
 
   /// The words with their styling, minus block structure, images and unsafe links.
-  private static func safeText(_ slice: AttributedSubstring) -> AttributedString {
+  /// Link and image runs that Foundation shows without a recoverable address (a linked
+  /// image with no text, an empty link) have no run at all, so they cannot be shown.
+  private static func safeText(_ slice: AttributedSubstring, source: String) -> AttributedString {
     var part = AttributedString(slice)
-    part.presentationIntent = nil  // block structure is in the Block, not the text
-    part.listItemDelimiter = nil
     // Look first, change after: never change text while walking its runs.
     var unsafeLinks: [Range<AttributedString.Index>] = []
-    var images: [Range<AttributedString.Index>] = []
-    var hasBareImage = false
+    var rewrites: [Rewrite] = []
     for run in part.runs {
-      if let link = run.link, !isWebLink(link) { unsafeLinks.append(run.range) }
-      if run.imageURL != nil {
-        images.append(run.range)
-        hasBareImage = hasBareImage || isPlaceholder(part[run.range])
+      var attributes = run.attributes
+      let words = String(part[run.range].characters)
+      var newWords: String?
+      if let link = run.link, !isWebLink(link) {
+        unsafeLinks.append(run.range)
+        attributes.link = nil
+      }
+      if run.inlinePresentationIntent?.contains(.softBreak) == true {
+        newWords = "\n"  // the web page shows a single newline as a line break
+      } else if let image = run.imageURL, isPlaceholder(words) {
+        newWords = image.absoluteString  // no alternative text: show the address
+      } else if run.link != nil || run.imageURL != nil, let position = run.markdownSourcePosition,
+        let range = Range(position, in: source)
+      {
+        newWords = withLineBreaks(source[range], matching: words)
+      }
+      if let newWords {
+        attributes.presentationIntent = nil
+        attributes.listItemDelimiter = nil
+        attributes.markdownSourcePosition = nil
+        attributes.alternateDescription = nil
+        attributes.imageURL = nil
+        rewrites.append(Rewrite(range: run.range, words: newWords, attributes: attributes))
       }
     }
     for range in unsafeLinks { part[range].link = nil }
-    if hasBareImage { return withImageAddresses(part) }
-    for range in images { part[range].imageURL = nil }
-    return part
+    // Whole text at once: block structure lives in the Block, the rest must not leak.
+    part.presentationIntent = nil
+    part.listItemDelimiter = nil
+    part.markdownSourcePosition = nil
+    part.alternateDescription = nil  // a link or image title: words an agent wrote for a screen reader
+    part.imageURL = nil
+    return rewrites.isEmpty ? part : applying(rewrites, to: part)
   }
 
   /// An image without alternative text is one placeholder character, not words.
-  private static func isPlaceholder(_ text: AttributedSubstring) -> Bool {
-    text.characters.allSatisfy { $0 == "\u{FFFC}" || $0.isWhitespace }
+  private static func isPlaceholder(_ words: String) -> Bool {
+    words.allSatisfy { $0 == "\u{FFFC}" || $0.isWhitespace }
   }
 
-  /// Rare path: rebuild the text, run by run, so a bare image shows its address.
-  private static func withImageAddresses(_ part: AttributedString) -> AttributedString {
+  /// Foundation drops a line break inside link or image text ("the migration\nguide" gives
+  /// "the migrationguide"). The source line break is put back, without the `> ` of a quote
+  /// or the indent of a list item. Only when that matches Foundation's words apart from the
+  /// breaks, so styling marks in the source never show.
+  private static func withLineBreaks(_ source: Substring, matching words: String) -> String? {
+    let lines = source.split(whereSeparator: \.isNewline)
+    guard lines.count > 1 else { return nil }
+    let rest = lines.dropFirst().map { $0.drop { $0.isWhitespace || $0 == ">" } }
+    let joined = ([lines[0]] + rest).joined(separator: "\n")
+    return joined.filter { !$0.isNewline } == words ? joined : nil
+  }
+
+  /// Builds the text again with some runs replaced; the rest is copied in whole stretches.
+  private static func applying(_ rewrites: [Rewrite], to part: AttributedString) -> AttributedString {
     var out = AttributedString()
-    for run in part.runs {
-      var attributes = run.attributes
-      attributes.imageURL = nil
-      var words = String(part[run.range].characters)
-      if let image = run.imageURL, isPlaceholder(part[run.range]) { words = image.absoluteString }
-      out.append(AttributedString(words, attributes: attributes))
+    var cursor = part.startIndex
+    for rewrite in rewrites {
+      out.append(AttributedString(part[cursor..<rewrite.range.lowerBound]))
+      out.append(AttributedString(rewrite.words, attributes: rewrite.attributes))
+      cursor = rewrite.range.upperBound
     }
+    out.append(AttributedString(part[cursor..<part.endIndex]))
     return out
   }
 
@@ -104,7 +156,7 @@ public enum MarkdownBlocks {
         flushTable()
         table = PendingTable(id: cell.tableID, width: cell.width)
       }
-      table?.add(text, column: cell.column, row: cell.rowID)
+      table?.add(text, column: cell.column, row: cell.rowID, inHeader: cell.inHeader)
     }
 
     private mutating func flushTable() {
@@ -169,21 +221,24 @@ public enum MarkdownBlocks {
     let rowID: Int
     let column: Int
     let width: Int
+    let inHeader: Bool
 
     init?(_ components: [PresentationIntent.IntentType]) {
       var column: Int?
       var row: Int?
+      var inHeader = false
       var table: (id: Int, width: Int)?
       for component in components {
         switch component.kind {
         case .tableCell(let c): column = c
-        case .tableHeaderRow, .tableRow: row = component.identity
+        case .tableHeaderRow: row = component.identity; inHeader = true
+        case .tableRow: row = component.identity
         case .table(let columns): table = (component.identity, columns.count)
         default: break
         }
       }
       guard let column, let row, let table else { return nil }
-      (tableID, rowID, self.column, width) = (table.id, row, column, table.width)
+      (tableID, rowID, self.column, width, self.inHeader) = (table.id, row, column, table.width, inHeader)
     }
   }
 
@@ -199,17 +254,18 @@ public enum MarkdownBlocks {
       self.width = width
     }
 
-    mutating func add(_ text: AttributedString, column: Int, row: Int) {
+    mutating func add(_ text: AttributedString, column: Int, row: Int, inHeader: Bool) {
       if currentRow != row {
-        rows.append(Array(repeating: AttributedString(), count: width))
+        // Foundation gives no run for a blank header, so the first row seen can be data.
+        if rows.isEmpty && !inHeader { rows.append(emptyRow) }
+        rows.append(emptyRow)
         currentRow = row
       }
-      guard !rows.isEmpty, column >= 0 else { return }
-      let last = rows.count - 1
-      if column >= rows[last].count {  // a row longer than its header
-        rows[last] += Array(repeating: AttributedString(), count: column + 1 - rows[last].count)
-      }
+      // Foundation already cuts cells past the header's width; this keeps it that way.
+      guard let last = rows.indices.last, rows[last].indices.contains(column) else { return }
       rows[last][column].append(text)
     }
+
+    private var emptyRow: [AttributedString] { Array(repeating: AttributedString(), count: width) }
   }
 }

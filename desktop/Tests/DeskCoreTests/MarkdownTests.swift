@@ -79,6 +79,12 @@ private func links(in blocks: [Block]) -> [URL] {
   #expect(rows.map { $0.map(words) } == [["a", "b", "c"], ["1", "", ""], ["", "3", ""]])
 }
 
+@Test func `a table with a blank header gets an empty header row, so data is not taken for a header`() {
+  let blocks = MarkdownBlocks.parse("| | |\n|---|---|\n| Cost | 5 |")
+  guard case .table(let rows) = blocks.first else { Issue.record("expected a table, got \(blocks)"); return }
+  #expect(rows.map { $0.map(words) } == [["", ""], ["Cost", "5"]])
+}
+
 @Test func `two tables in a row stay two tables`() {
   let blocks = MarkdownBlocks.parse("| a |\n|---|\n| 1 |\n\ntext\n\n| b |\n|---|\n| 2 |")
   #expect(allWords(blocks) == ["a/1", "text", "b/2"])
@@ -148,11 +154,21 @@ func `web links keep their link`(address: String) {
   "tel:+15551234",
   "data:text/html;base64,PGI+",
   "https:///nohost",
+  "http://%00evil",
+  "http://%20/",
+  "https://apple.com@evil.com/",
+  "https://user:secret@evil.com/",
 ])
 func `only http and https links can be opened`(address: String) {
   let blocks = MarkdownBlocks.parse("see [the page](\(address)) now")
   #expect(allWords(blocks) == ["see the page now"])
   #expect(links(in: blocks).isEmpty)
+}
+
+@Test func `a link title is not kept as a description`() {
+  let blocks = MarkdownBlocks.parse("[x](https://x.example \"agent-written words\")")
+  #expect(links(in: blocks).count == 1)
+  #expect(inlineTexts(blocks).allSatisfy { $0.runs.allSatisfy { $0.alternateDescription == nil } })
 }
 
 @Test func `a bare address in angle brackets follows the same rule`() {
@@ -223,11 +239,43 @@ func `only http and https links can be opened`(address: String) {
   #expect(allWords(blocks).contains("done"))
 }
 
-@Test func `a line break inside a paragraph does not join words`() {
+@Test func `a single newline inside a paragraph is a line break, as on the web page`() {
   let blocks = MarkdownBlocks.parse("one\ntwo  \nthree")
-  let text = allWords(blocks).joined()
-  #expect(!text.contains("onetwo"))
-  #expect(!text.contains("twothree"))
+  #expect(allWords(blocks) == ["one\ntwo\nthree"])
+}
+
+@Test func `a line that wraps inside link text keeps its break and its link`() {
+  let wrapped = "Read [the migration\nguide](https://x.com/g) first."
+  let inParagraph = MarkdownBlocks.parse(wrapped)
+  #expect(allWords(inParagraph) == ["Read the migration\nguide first."])
+  #expect(links(in: inParagraph).count == 1)
+
+  let inQuote = MarkdownBlocks.parse("> Read [the migration\n> guide](https://x.com/g) first.")
+  #expect(allWords(inQuote) == ["Read the migration\nguide first."])
+  #expect(links(in: inQuote).count == 1)
+
+  let inItem = MarkdownBlocks.parse("- Read [the migration\n  guide](https://x.com/g) first.")
+  #expect(allWords(inItem) == ["Read the migration\nguide first."])
+  #expect(links(in: inItem).count == 1)
+}
+
+@Test func `a line that wraps inside image text keeps its break`() {
+  #expect(allWords(MarkdownBlocks.parse("![a\nb](https://i.example/x.png)")) == ["a\nb"])
+  #expect(allWords(MarkdownBlocks.parse("> ![a\n> b](https://i.example/x.png)")) == ["a\nb"])
+  #expect(allWords(MarkdownBlocks.parse("- ![a\n  b](https://i.example/x.png)")) == ["a\nb"])
+}
+
+@Test func `the text carries no source positions, titles or other leftovers`() {
+  let source = "[a\nb](https://x.com \"link title\") ![c](https://i.example/x.png \"image title\")\n\n- item\n\n> quote"
+  for text in inlineTexts(MarkdownBlocks.parse(source)) {
+    for run in text.runs {
+      #expect(run.markdownSourcePosition == nil)
+      #expect(run.alternateDescription == nil)
+      #expect(run.imageURL == nil)
+      #expect(run.presentationIntent == nil)
+      #expect(run.listItemDelimiter == nil)
+    }
+  }
 }
 
 // MARK: - Odd input never crashes
@@ -243,10 +291,8 @@ func `empty or blank text gives no blocks`(source: String) {
       == [.text(AttributedString("before")), .code(text: "let x = 1\nstill code", language: "swift")])
 }
 
-@Test func `an empty fence does not crash`() {
-  _ = MarkdownBlocks.parse("```\n```")
-  _ = MarkdownBlocks.parse("```mermaid\n```")
-  _ = MarkdownBlocks.parse("```")
+@Test func `a lone fence does not crash`() {
+  #expect(!MarkdownBlocks.parse("```").isEmpty)
 }
 
 @Test func `a table with only a header does not crash`() {
@@ -254,9 +300,23 @@ func `empty or blank text gives no blocks`(source: String) {
   #expect(allWords(blocks) == ["a|b"])
 }
 
-@Test func `a table with too many cells in a row does not crash`() {
+@Test func `a table with too many cells in a row drops the extra cells`() {
   let blocks = MarkdownBlocks.parse("| a |\n|---|\n| 1 | 2 | 3 |")
-  #expect(allWords(blocks).first?.hasPrefix("a") == true)
+  guard case .table(let rows) = blocks.first else { Issue.record("expected a table, got \(blocks)"); return }
+  #expect(rows.map { $0.map(words) } == [["a"], ["1"]])
+}
+
+// MARK: - Source that is not blank never gives an empty card
+
+@Test(arguments: [
+  "[![](https://i.example/a.png)](https://go.example)",
+  "[INFO]: done",
+  "[](https://x.example)",
+  "```\n```",
+  "```mermaid\n```",
+])
+func `source that gives no blocks is shown as one plain text block`(source: String) {
+  #expect(MarkdownBlocks.parse(source) == [.text(AttributedString(source))])
 }
 
 @Test func `very deep quotes and lists do not crash and keep their words`() {
