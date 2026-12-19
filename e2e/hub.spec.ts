@@ -4,7 +4,6 @@
  */
 
 import { startDemo } from '../scripts/demo-agent.js';
-import { displayPath } from '../src/hub/hub.js';
 import { type BrowserContext, expect, type Page, test } from './test.js';
 
 // As the page says it (web/src/lib/reach.ts).
@@ -33,7 +32,7 @@ test('the address names the project, and the header shows its folder', async ({ 
   await open(page);
   expect(new URL(page.url()).hash).toBe(`#/p/${demo.projectKey}`);
   await expect(
-    page.getByRole('banner').getByText(displayPath(demo.folder), { exact: true }),
+    page.getByRole('banner').getByRole('button', { name: `Folder ${demo.folder}. Copy its path` }),
   ).toBeVisible();
 });
 
@@ -77,7 +76,8 @@ test('theme choice persists across hub restarts (same origin and port)', async (
 }) => {
   const origin = demo.origin;
   await open(page);
-  await page.getByRole('radio', { name: /dark/i }).check({ force: true });
+  await page.getByRole('group', { name: 'Theme' }).hover();
+  await page.locator('.theme label', { hasText: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
   await demo.restartHub();

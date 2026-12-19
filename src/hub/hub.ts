@@ -140,6 +140,7 @@ export class Project {
       id: this.key,
       name: this.#label ?? this.#defaultName,
       path: displayPath(options.path),
+      fullPath: options.path,
       delivery: 'poll' as const,
     };
     this.unreadable = loaded.error;

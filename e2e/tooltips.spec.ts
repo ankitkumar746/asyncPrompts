@@ -21,22 +21,21 @@ const open = async (page: Page) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 };
 const tip = (page: Page) => page.getByRole('tooltip');
-const terminal = (page: Page) =>
-  page.getByRole('button', { name: 'Set Claude’s words as in Claude Code' });
+const gear = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true });
 
 test('resting the pointer on an icon shows what it does after about half a second', async ({
   page,
 }) => {
   await open(page);
-  await terminal(page).hover();
+  await gear(page).hover();
   await page.waitForTimeout(200);
   await expect(tip(page)).toBeHidden();
   await expect(tip(page)).toBeVisible({ timeout: 1000 });
-  await expect(tip(page)).toContainText('monospace');
+  await expect(tip(page)).toContainText('Settings');
   // The browser's own tooltip would show too: there is none.
-  expect(await terminal(page).getAttribute('title')).toBeNull();
+  expect(await gear(page).getAttribute('title')).toBeNull();
   // It sits just under the icon, inside the window.
-  const b = await terminal(page).boundingBox();
+  const b = await gear(page).boundingBox();
   const t = await tip(page).boundingBox();
   expect(t?.y ?? 0).toBeGreaterThan((b?.y ?? 0) + (b?.height ?? 0) - 1);
   expect((t?.x ?? 0) + (t?.width ?? 0)).toBeLessThanOrEqual((page.viewportSize()?.width ?? 0) + 1);
@@ -48,24 +47,24 @@ test('resting the pointer on an icon shows what it does after about half a secon
 
 test('a click or Esc hides the tooltip', async ({ page }) => {
   await open(page);
-  await terminal(page).hover();
+  await gear(page).hover();
   await expect(tip(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(tip(page)).toBeHidden();
   await page.mouse.move(5, 500);
-  await terminal(page).hover();
+  await gear(page).hover();
   await expect(tip(page)).toBeVisible();
-  await terminal(page).click();
+  await gear(page).click();
   await expect(tip(page)).toBeHidden();
 });
 
 test('reaching an icon with Tab shows its tooltip at once', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: 'New cards start folded' }).focus();
+  await page.getByRole('group', { name: 'Theme' }).getByRole('radio', { checked: true }).focus();
   await page.keyboard.press('Shift+Tab');
-  await expect(terminal(page)).toBeFocused();
+  await expect(gear(page)).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 150 });
-  await expect(terminal(page)).toHaveAccessibleDescription(/monospace/);
+  await expect(gear(page)).toHaveAccessibleDescription(/notifications/i);
 });
 
 test('a tooltip shows over a full-screen card too', async ({ page }) => {

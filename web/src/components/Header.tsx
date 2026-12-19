@@ -1,7 +1,5 @@
 import { type ReactNode, useId } from 'react';
 import type { DeliveryHealth, SessionInfo } from '../api/types';
-import { useNewCards } from '../lib/folds';
-import { useNotifications } from '../lib/notify';
 import {
   FILTER_KEYS,
   type FilterKey,
@@ -9,18 +7,9 @@ import {
   type PriorityFilter,
 } from '../lib/priority';
 import { REACH_LABEL, type Reach, reachOf } from '../lib/reach';
-import { useReading } from '../lib/reading';
-import { type ThemeMode, useTheme } from '../lib/theme';
-import {
-  BellIcon,
-  FolderIcon,
-  MoonIcon,
-  RowsIcon,
-  SunIcon,
-  SystemIcon,
-  TerminalIcon,
-} from './Icons';
-import { SummarySetting } from './Summarize';
+import { FolderChip } from './FolderChip';
+import { Settings } from './Settings';
+import { ThemePicker } from './ThemePicker';
 
 const NUDGE_TIP =
   'If it has gone quiet, tell it in your terminal to “check asyncPrompts”. For instant delivery, start Claude Code with live delivery (see the README).';
@@ -53,22 +42,19 @@ const REACH: Record<Reach, { label: string; tip: string; mode: DeliveryHealth }>
   },
 };
 
-const THEMES: { mode: ThemeMode; label: string; icon: typeof SunIcon }[] = [
-  { mode: 'system', label: 'Match system', icon: SystemIcon },
-  { mode: 'light', label: 'Light', icon: SunIcon },
-  { mode: 'dark', label: 'Dark', icon: MoonIcon },
-];
-
 const jumpTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
 
 export interface HeaderProps {
   /** Absent until the first snapshot arrives. */
-  session: Pick<SessionInfo, 'name' | 'path' | 'delivery' | 'listening' | 'activity'> | null;
+  session: Pick<
+    SessionInfo,
+    'name' | 'path' | 'fullPath' | 'delivery' | 'listening' | 'activity'
+  > | null;
   needs: number;
   working: number;
   resolved: number;
   filter: PriorityFilter;
-  /** Only once some card has a priority, or a filter is on. */
+  /** Once there is any card, or a filter is on. */
   showFilter: boolean;
   /** The project tabs shown under the bar on narrow windows. */
   projectTabs?: ReactNode;
@@ -90,10 +76,6 @@ export function Header({
   showFilter,
   projectTabs,
 }: HeaderProps) {
-  const [theme, setTheme] = useTheme();
-  const [reading, setReading] = useReading();
-  const [newCards, setNewCards] = useNewCards();
-  const notifications = useNotifications();
   const tipId = useId();
   const state = session && REACH[reachOf(session)];
 
@@ -103,15 +85,7 @@ export function Header({
         <button type="button" className="brand" onClick={() => window.scrollTo({ top: 0 })}>
           asyncPrompts
         </button>
-        {session && (
-          <span
-            className="session"
-            data-tip={`The folder Claude is working in: ${session.path ?? session.name}`}
-          >
-            <FolderIcon />
-            <span>{session.path ?? session.name}</span>
-          </span>
-        )}
+        {session && <FolderChip session={session} />}
         <span className="topbar__gap" />
 
         {session && state && (
@@ -167,73 +141,8 @@ export function Header({
           </fieldset>
         )}
 
-        {notifications.supported && (
-          <button
-            type="button"
-            className="icon-btn"
-            aria-pressed={notifications.enabled}
-            aria-label="Notify me when Claude replies"
-            data-tip={
-              notifications.blocked
-                ? 'Notifications are blocked for this page in your browser settings'
-                : notifications.enabled
-                  ? 'Desktop notifications are on. Click to turn them off.'
-                  : 'Notify me when Claude replies while this tab is in the background'
-            }
-            onClick={() => void notifications.toggle()}
-          >
-            <BellIcon off={!notifications.enabled} />
-          </button>
-        )}
-
-        <button
-          type="button"
-          className="icon-btn"
-          aria-pressed={reading === 'terminal'}
-          aria-label="Set Claude’s words as in Claude Code"
-          data-tip={
-            reading === 'terminal'
-              ? 'Claude’s words are set as in Claude Code. Click for the book style.'
-              : 'Set Claude’s words as in Claude Code (monospace, one blank line between paragraphs)'
-          }
-          onClick={() => setReading(reading === 'terminal' ? 'book' : 'terminal')}
-        >
-          <TerminalIcon />
-        </button>
-
-        <button
-          type="button"
-          className="icon-btn"
-          aria-pressed={newCards === 'folded'}
-          aria-label="New cards start folded"
-          data-tip={
-            newCards === 'folded'
-              ? 'New cards in “Needs you” start folded to one line. Click to have them start open.'
-              : 'New cards in “Needs you” start open. Click to have them start folded to one line.'
-          }
-          onClick={() => setNewCards(newCards === 'folded' ? 'open' : 'folded')}
-        >
-          <RowsIcon />
-        </button>
-
-        <SummarySetting />
-
-        <fieldset className="theme" data-mode={theme} aria-label="Theme">
-          {THEMES.map(({ mode, label, icon: Icon }) => (
-            <label key={mode} data-tip={label}>
-              <input
-                type="radio"
-                name="theme"
-                value={mode}
-                checked={theme === mode}
-                onChange={() => setTheme(mode)}
-              />
-              <Icon />
-              <span className="sr">{label}</span>
-            </label>
-          ))}
-          <span className="theme__thumb" aria-hidden="true" />
-        </fieldset>
+        <Settings />
+        <ThemePicker />
       </div>
       {projectTabs}
     </header>

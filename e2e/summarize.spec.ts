@@ -52,27 +52,22 @@ const open = async (page: Page) => {
   await page.goto(demo.newLaunchUrl());
   await expect(card(page)).toBeVisible();
 };
+const summaryGroup = async (page: Page) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  return page.getByRole('group', { name: 'After a summary, older messages are' });
+};
 const chooseMode = async (page: Page, label: string) => {
-  await page.getByRole('button', { name: /What happens when a card is summarized/ }).click();
-  await page.getByRole('menuitemradio', { name: label }).click();
+  await (await summaryGroup(page)).getByText(label, { exact: true }).click();
+  await page.keyboard.press('Escape');
 };
 
-test('the setting defaults to Folded away and persists across reload', async ({ page }) => {
+test('the setting defaults to Folded and persists across reload', async ({ page }) => {
   await open(page);
-  const setting = page.getByRole('button', { name: /What happens when a card is summarized/ });
-  await setting.click();
-  await expect(page.getByText('When a card is summarized, its older messages are:')).toBeVisible();
-  await expect(page.getByRole('menuitemradio', { name: 'Folded away' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await page.getByRole('menuitemradio', { name: 'Deleted' }).click();
+  await expect((await summaryGroup(page)).getByRole('radio', { name: 'Folded' })).toBeChecked();
+  await page.keyboard.press('Escape');
+  await chooseMode(page, 'Deleted');
   await page.reload();
-  await setting.click();
-  await expect(page.getByRole('menuitemradio', { name: 'Deleted' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
+  await expect((await summaryGroup(page)).getByRole('radio', { name: 'Deleted' })).toBeChecked();
 });
 
 test('Summarize is disabled on a short card with its reason', async ({ page }) => {
@@ -150,7 +145,7 @@ test('keep_last: the last answer and Claude’s reply stay open; older ones are 
 }) => {
   converse();
   await open(page);
-  await chooseMode(page, 'Kept: only the last exchange stays open');
+  await chooseMode(page, 'Kept');
   await summarizeButton(page).click();
   summarizeAsClaude();
   await expect(card(page).getByText('answer 2')).toBeVisible();
@@ -190,7 +185,7 @@ test('a working card keeps Claude’s work line after its summary', async ({ pag
 test('keep_last shows the summary before the kept exchange', async ({ page }) => {
   converse();
   await open(page);
-  await chooseMode(page, 'Kept: only the last exchange stays open');
+  await chooseMode(page, 'Kept');
   await summarizeButton(page).click();
   summarizeAsClaude();
   await expect(card(page).getByText('Summary (by Claude)')).toBeVisible();
@@ -218,17 +213,4 @@ test('a failed Summarize press says why', async ({ page }) => {
   );
   await summarizeButton(page).click();
   await expect(card(page).getByRole('alert')).toHaveText('This card is too short to summarize.');
-});
-
-test('the setting menu holds only its choices, and Home/End move between them', async ({
-  page,
-}) => {
-  await open(page);
-  await page.getByRole('button', { name: /What happens when a card is summarized/ }).click();
-  const menu = page.getByRole('menu');
-  await expect(menu.locator(':scope > :not([role="menuitemradio"])')).toHaveCount(0);
-  await page.keyboard.press('End');
-  await expect(page.getByRole('menuitemradio', { name: /^Kept/ })).toBeFocused();
-  await page.keyboard.press('Home');
-  await expect(page.getByRole('menuitemradio', { name: 'Folded away' })).toBeFocused();
 });

@@ -324,7 +324,11 @@ test('the terminal reading style sets Claude’s words in monospace and stays on
   const background = byId(page, FIRST).locator('.card__background');
   const family = () => background.evaluate((n) => getComputedStyle(n).fontFamily);
   expect(await family()).toContain('Newsreader');
-  await page.getByRole('button', { name: /as in Claude Code/ }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page
+    .getByRole('group', { name: 'Claude’s text' })
+    .getByText('Terminal', { exact: true })
+    .click();
   expect(await family()).toContain('Plex Mono');
   await page.reload();
   expect(await family()).toContain('Plex Mono');

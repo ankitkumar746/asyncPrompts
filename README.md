@@ -87,7 +87,7 @@ check, all at once. In the chat they share one scroll:
   Filter by priority, or pin a card to the top.
 - Cards fold to one line while Claude works on them, and stay folded until you
   open them ("New from Claude" when it replies). New cards arrive folded with a
-  blue dot (a header button switches that off); each section has Fold all /
+  blue dot (Settings can switch that off); each section has Fold all /
   Unfold all.
 - On a choice card, options you picked before are marked "✓ answered", so what
   is left stands out.

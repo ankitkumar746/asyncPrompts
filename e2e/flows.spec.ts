@@ -101,9 +101,12 @@ test('drafts survive a reload', async ({ page }) => {
 
 test('theme toggle switches and persists', async ({ page }) => {
   await open(page);
-  await page.getByRole('radio', { name: /dark/i }).check({ force: true });
+  await page.getByRole('group', { name: 'Theme' }).hover();
+  await page.locator('.theme label', { hasText: 'Dark' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await page.getByRole('radio', { name: /light/i }).check({ force: true });
+  await page.mouse.move(5, 500);
+  await page.getByRole('group', { name: 'Theme' }).hover();
+  await page.locator('.theme label', { hasText: 'Light' }).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');

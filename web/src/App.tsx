@@ -234,7 +234,7 @@ export function App({
         working={working.length}
         resolved={resolved.length}
         filter={filter}
-        showFilter={filtering || all.some((i) => shownPriority(i) !== undefined)}
+        showFilter={filtering || all.length > 0}
         projectTabs={projectTabs}
       />
       <PageStatus>

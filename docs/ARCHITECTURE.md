@@ -399,9 +399,10 @@ UI tree:
   state and how many cards need the human; one SSE stream per tab
   (`/api/events?project=<key>`) carries the list and the open project. It
   collapses to a strip; narrow windows show tabs instead.
-- **Header:** session name (agent cwd basename), delivery badge, counts,
-  priority filter, and settings including the theme (system / light / dark,
-  persisted).
+- **Header:** the folder's last name (hover or focus shows the full path, to
+  copy), delivery badge, counts, priority filter, a gear with the settings
+  (notifications, Claude's text, new cards, summaries), and the theme
+  (system / light / dark) as one icon that opens on hover. All kept per browser.
 - **Sections:** _Needs you_ → _Claude is working_ → _Resolved_ (collapsed).
   Cards animate between sections, using layout animations.
 - **Card:** kind badge, title, background, suggestion and impact lines, a
