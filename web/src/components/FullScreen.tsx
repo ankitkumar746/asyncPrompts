@@ -240,7 +240,8 @@ export function FullScreenButton({ full, onClick }: { full: boolean; onClick: ()
 
 /**
  * Full screen only: put the answer below the conversation (as in the list) or
- * beside it. Shown on wide windows, where side by side is possible.
+ * beside it. Shown on wide windows, where side by side is possible. The choice
+ * is kept for every card.
  */
 export function LayoutButton({
   layout,
@@ -258,8 +259,8 @@ export function LayoutButton({
       aria-label="Answer beside the conversation"
       data-tip={
         side
-          ? 'The answer is beside the conversation. Click to put it below.'
-          : 'Put the answer beside the conversation'
+          ? 'Put the answer below the conversation (for every full-screen card)'
+          : 'Put the answer beside the conversation (for every full-screen card)'
       }
       onClick={() => onChange(side ? 'stacked' : 'side')}
     >

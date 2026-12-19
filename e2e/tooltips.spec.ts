@@ -61,9 +61,7 @@ test('a click or Esc hides the tooltip', async ({ page }) => {
 
 test('reaching an icon with Tab shows its tooltip at once', async ({ page }) => {
   await open(page);
-  await page
-    .getByRole('button', { name: 'Full-screen cards: answer beside the conversation' })
-    .focus();
+  await page.getByRole('button', { name: 'New cards start folded' }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(terminal(page)).toBeFocused();
   await expect(tip(page)).toBeVisible({ timeout: 150 });

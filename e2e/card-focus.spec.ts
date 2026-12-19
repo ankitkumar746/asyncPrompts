@@ -184,48 +184,44 @@ test('full screen, stacked on a short laptop window: Send stays in view', async 
   await expect(dialog.getByRole('button', { name: 'Send choice' })).toBeInViewport({ ratio: 1 });
 });
 
-test('full screen: a card that matches the default again follows it', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await open(page);
-  const setting = page.getByRole('button', {
-    name: 'Full-screen cards: answer beside the conversation',
-  });
-  await byId(page, CHOICE).getByRole('button', { name: 'Full screen' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Answer beside the conversation' }).click();
-  await expect(dialog.locator('.card--side')).toHaveCount(1);
-  await page.keyboard.press('Escape');
-  await setting.click(); // default: beside (now the same as the card's)
-  await setting.click(); // default: below again
-  await byId(page, CHOICE).getByRole('button', { name: 'Full screen' }).click();
-  await expect(page.getByRole('dialog').locator('.card--side')).toHaveCount(0);
-});
-
-test('full screen: the header sets the default layout; a card can still differ', async ({
+test('the answer-beside switch shows only in a full-screen card on a wide window', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page);
-  const setting = page.getByRole('button', {
-    name: 'Full-screen cards: answer beside the conversation',
-  });
-  await expect(setting).toHaveAttribute('aria-pressed', 'false');
-  await setting.click();
-  await expect(setting).toHaveAttribute('aria-pressed', 'true');
-
+  const anySwitch = page.getByRole('button', { name: /answer beside the conversation/i });
+  await expect(anySwitch).toHaveCount(0);
   await byId(page, CHOICE).getByRole('button', { name: 'Full screen' }).click();
+  await expect(anySwitch).toHaveCount(1);
+  await expect(anySwitch).toBeVisible();
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await expect(anySwitch).toBeHidden();
+});
+
+test('full screen: the layout you pick is kept for every card, and after a reload', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await open(page);
   const dialog = page.getByRole('dialog');
   const layout = dialog.getByRole('button', { name: 'Answer beside the conversation' });
-  await expect(layout).toHaveAttribute('aria-pressed', 'true');
+  await byId(page, CHOICE).getByRole('button', { name: 'Full screen' }).click();
+  await layout.click();
   await expect(dialog.locator('.card--side')).toHaveCount(1);
-  // This card goes back to below; the default stays beside.
+  await page.keyboard.press('Escape');
+
+  await byId(page, QUESTION).getByRole('button', { name: 'Full screen' }).click();
+  await expect(dialog.locator('.card--side')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.reload();
+  await byId(page, QUESTION).getByRole('button', { name: 'Full screen' }).click();
+  await expect(dialog.locator('.card--side')).toHaveCount(1);
+  // And back to below, for every card again.
   await layout.click();
   await expect(dialog.locator('.card--side')).toHaveCount(0);
   await page.keyboard.press('Escape');
-  await page.reload();
-  await expect(setting).toHaveAttribute('aria-pressed', 'true');
   await byId(page, CHOICE).getByRole('button', { name: 'Full screen' }).click();
-  await expect(page.getByRole('dialog').locator('.card--side')).toHaveCount(0);
+  await expect(dialog.locator('.card--side')).toHaveCount(0);
 });
 
 test('full screen: Back closes it, and a reload with the link opens it again', async ({ page }) => {

@@ -744,12 +744,18 @@ test('an open card fits between the header and the prompt bar, even before any r
   await card.getByRole('button', { name: /^More/ }).first().click();
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }));
   await page.mouse.wheel(0, -100);
-  await page.waitForTimeout(300);
-  const box = await card.boundingBox();
-  const bar = await page.locator('.pbar__bar').boundingBox();
   // The middle scrolls; the answer stays above the bar.
   const conversation = card.locator('.conversation');
-  expect(await conversation.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeLessThanOrEqual((bar?.y ?? 0) + 1);
+  await expect
+    .poll(() => conversation.evaluate((el) => el.scrollHeight > el.clientHeight))
+    .toBe(true);
+  // (Polled: the scroll and the evidence's diagram settle first.)
+  await expect
+    .poll(async () => {
+      const box = await card.boundingBox();
+      const bar = await page.locator('.pbar__bar').boundingBox();
+      return (box?.y ?? 0) + (box?.height ?? 0) - (bar?.y ?? 0);
+    })
+    .toBeLessThanOrEqual(1);
   await expect(card.getByRole('button', { name: 'Approve' })).toBeInViewport();
 });
