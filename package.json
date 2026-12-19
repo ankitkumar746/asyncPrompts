@@ -34,11 +34,12 @@
     "test:e2e": "playwright test",
     "media": "tsx scripts/media.ts",
     "media:publish": "tsx scripts/publish-media.ts",
+    "doctor": "tsx scripts/doctor.ts",
     "hooks:install": "tsx scripts/install-hooks.ts",
     "statusline:install": "tsx scripts/install-statusline.ts"
   },
   "simple-git-hooks": {
-    "pre-commit": "npx biome check --staged --no-errors-on-unmatched",
+    "pre-commit": "npx --no-install @biomejs/biome check --staged --no-errors-on-unmatched",
     "pre-push": "npm run ci"
   },
   "dependencies": {

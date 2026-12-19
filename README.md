@@ -109,7 +109,18 @@ check, all at once. In the chat they share one scroll:
 
 ## Setup (Claude Code)
 
-**Requirements:** Node.js 20.11+ and Claude Code 2.1.80+ (for live delivery).
+**Requirements:** Node.js 20.11+ and Claude Code. Live delivery needs a recent
+enough version for your account (check with `claude --version`):
+
+| You use Claude Code with         | Version                                              | Also needed                                                                               |
+| -------------------------------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A Pro or Max plan                | 2.1.80+                                              | nothing                                                                                   |
+| A Team or Enterprise plan        | 2.1.105+ (earlier ones drop answers after the first) | an Owner [enables channels](https://code.claude.com/docs/en/channels#enterprise-controls) |
+| An Anthropic API key             | 2.1.128+                                             | `channelsEnabled: true`, only if your organization deploys managed settings               |
+| Bedrock, Google Cloud or Foundry | not available                                        |                                                                                           |
+
+Without live delivery everything else works: Claude gets your answers the next
+time it checks in.
 
 The [Quick start](#quick-start) commands do the whole setup:
 
@@ -188,6 +199,17 @@ Your own status line keeps working: its command is saved in
 printed unchanged. `npm run statusline:install -- --remove` puts it back. The
 numbers update with each Claude message, so the page shows how old they are.
 Plan limits appear after Claude's first reply in a session.
+
+### Check your setup
+
+```bash
+npm run doctor
+```
+
+It checks Node.js, the build, your Claude Code version, the registration, the
+busy hooks, the status line and the hub, and prints the command that fixes
+each problem. It changes nothing. Run it after a Claude Code update, or when
+answers seem slow to arrive.
 
 ### If Claude goes quiet
 
