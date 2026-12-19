@@ -21,7 +21,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -34,6 +34,7 @@ export const APP = 'asyncPrompts.app';
 const ID = 'io.github.ankitkumar746.asyncprompts';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE = join(ROOT, 'desktop');
+const APPLICATIONS = join(homedir(), 'Applications');
 /** The page's fonts. */
 const FONTS = [
   '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2',
@@ -52,6 +53,8 @@ export interface Place {
   /** Where macOS keeps each sandboxed app's own storage. */
   containers?: string;
 }
+
+type Say = (line: string) => void;
 
 /** Runs a program without a shell, so any character in a path is just that character. */
 const run = async (file: string, args: string[]) =>
@@ -106,10 +109,11 @@ export function checkSetup(f: {
   if (!atLeast(f.macos, '26'))
     problems.push(`The desktop app needs macOS 26 or later; this Mac has ${f.macos}.`);
   const swift = f.swift?.match(/Swift version (\d+(?:\.\d+)*)/)?.[1];
-  if (!swift) problems.push("Apple's command line tools are missing. Run: xcode-select --install");
-  else if (!atLeast(swift, '6.2'))
+  if (f.swift === undefined)
+    problems.push("Apple's command line tools are missing. Run: xcode-select --install");
+  else if (!swift || !atLeast(swift, '6.2'))
     problems.push(
-      `The desktop app needs Swift 6.2 or later; this Mac has ${swift}. Update Apple's command line tools in System Settings > General > Software Update.`,
+      `The desktop app needs Swift 6.2 or later; this Mac has ${swift ?? f.swift}. Update Apple's command line tools in System Settings > General > Software Update.`,
     );
   const bytes = Buffer.byteLength(f.sock);
   if (bytes > MAX_SOCKET_BYTES)
@@ -126,11 +130,11 @@ function realFolder(path: string): string {
     : join(realFolder(dirname(path)), basename(path));
 }
 
-/** `swift` alone would open Apple's installer window when the tools are missing. */
-const swiftVersion = () =>
-  run('xcode-select', ['-p'])
-    .then(() => run('swift', ['--version']))
-    .catch(() => undefined);
+/** Undefined without Apple's tools: `swift` alone would then open Apple's installer window. */
+async function swiftVersion(): Promise<string | undefined> {
+  const tools = await run('xcode-select', ['-p']).catch(() => undefined);
+  return tools === undefined ? undefined : run('swift', ['--version']);
+}
 
 /** Counts commits, so a later copy has a higher number. 0 in a copy without git history. */
 const buildNumber = async () =>
@@ -147,55 +151,102 @@ async function isOurs(app: string, id: string): Promise<boolean> {
     '-o',
     '-',
     info,
-  ]).catch(() => 'no id');
+  ]).catch(() => undefined);
+  if (!found)
+    throw new Error(
+      `${app} has no readable id, so it may not be ours. It was left alone. If you don't need it, move it to the Trash, then run this again.`,
+    );
   if (found !== id) throw new Error(`${app} is another program (${found}). It was left alone.`);
   return true;
 }
 
-/** Where the hub's files are, as macOS spells it. Stops if the app can't be built here. */
-async function ready(path: string): Promise<{ home: string; sock: string }> {
+/** The data folder as macOS spells it. Stops if the app can't be built here. */
+async function ready(path: string): Promise<string> {
   const home = realFolder(resolve(path));
-  const sock = join(home, 'hub.sock');
   const mac = process.platform === 'darwin';
   const problems = checkSetup({
     platform: process.platform,
     macos: mac ? await run('sw_vers', ['-productVersion']) : '',
     swift: mac ? await swiftVersion() : undefined,
-    sock,
+    sock: join(home, 'hub.sock'),
   });
   if (problems.length) throw new Error(problems.join('\n'));
-  return { home, sock };
+  return home;
 }
 
-/** Builds and signs the app for the data folder `home`, as `<out>/asyncPrompts.app`. */
-export async function build(o: { home: string; out: string; id?: string }): Promise<string> {
-  const { id = ID } = o;
-  const { home, sock } = await ready(o.home);
+async function compile(): Promise<string> {
+  const args = ['build', '-c', 'release', '--package-path', PACKAGE, '--product', 'App'];
+  await show('swift', args);
+  return join(await run('swift', [...args, '--show-bin-path']), 'App');
+}
+
+/** Puts `fresh` in the place of `app`, which waits at `old` until that worked. */
+export function swap(fresh: string, app: string, old: string): void {
+  const replaces = existsSync(app);
+  if (replaces) renameSync(app, old);
+  try {
+    renameSync(fresh, app);
+  } catch (error) {
+    if (replaces) renameSync(old, app);
+    throw error;
+  }
+}
+
+/** Gives the app the unnamed signature ("-"): enough for macOS to apply the permissions. */
+async function sign(app: string, permissions: string): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'asyncPrompts-'));
+  try {
+    const file = join(dir, 'app.entitlements');
+    writeFileSync(file, permissions);
+    const args = ['--force', '--sign', '-', '--options', 'runtime', '--entitlements', file, app];
+    await run('codesign', args);
+    await run('codesign', ['--verify', '--strict', app]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Makes a signed app around `binary`, as `<out>/asyncPrompts.app`. `home` is spelled as macOS does. */
+export async function pack(
+  o: { binary: string; home: string; out: string; id: string },
+  beforeSwap = async (_app: string) => {},
+): Promise<string> {
   const app = join(resolve(o.out), APP);
-  await isOurs(app, id);
-  ensureHome(home); // The app can't watch a folder that isn't there.
-
-  const swift = ['build', '-c', 'release', '--package-path', PACKAGE, '--product', 'App'];
-  await show('swift', swift);
-  const binary = join(await run('swift', [...swift, '--show-bin-path']), 'App');
-
-  rmSync(app, { recursive: true, force: true });
-  const contents = join(app, 'Contents');
-  mkdirSync(join(contents, 'MacOS'), { recursive: true });
-  mkdirSync(join(contents, 'Resources'));
-  copyFileSync(binary, join(contents, 'MacOS', 'asyncPrompts'));
-  for (const font of FONTS)
-    copyFileSync(join(ROOT, 'node_modules', font), join(contents, 'Resources', basename(font)));
-  writeFileSync(join(contents, 'Info.plist'), infoPlist({ id, sock, build: await buildNumber() }));
-
-  // "-" is the unnamed signature: enough for macOS to apply the permissions.
-  const rules = join(resolve(o.out), 'app.entitlements');
-  writeFileSync(rules, entitlements(sock, home));
-  const sign = ['--force', '--sign', '-', '--options', 'runtime', '--entitlements', rules, app];
-  await run('codesign', sign);
-  await run('codesign', ['--verify', '--strict', app]);
-  rmSync(rules);
+  const sock = join(o.home, 'hub.sock');
+  mkdirSync(dirname(app), { recursive: true });
+  const stage = mkdtempSync(join(dirname(app), '.asyncPrompts-'));
+  const fresh = join(stage, APP);
+  const old = join(stage, 'old.app');
+  try {
+    const contents = join(fresh, 'Contents');
+    mkdirSync(join(contents, 'MacOS'), { recursive: true });
+    mkdirSync(join(contents, 'Resources'));
+    copyFileSync(o.binary, join(contents, 'MacOS', 'asyncPrompts'));
+    for (const font of FONTS)
+      copyFileSync(join(ROOT, 'node_modules', font), join(contents, 'Resources', basename(font)));
+    const info = infoPlist({ id: o.id, sock, build: await buildNumber() });
+    writeFileSync(join(contents, 'Info.plist'), info);
+    await sign(fresh, entitlements(sock, o.home));
+    await beforeSwap(app);
+    await isOurs(app, o.id); // Asked again: building took a while.
+    swap(fresh, app, old);
+  } finally {
+    // Unless the old app could not be put back: then this is the only copy.
+    if (existsSync(app) || !existsSync(old)) rmSync(stage, { recursive: true, force: true });
+  }
   return app;
+}
+
+/** Builds the app for the data folder `home`, as `<out>/asyncPrompts.app`. */
+export async function build(
+  o: { home: string; out: string; id?: string },
+  beforeSwap?: (app: string) => Promise<void>,
+): Promise<string> {
+  const { id = ID } = o;
+  await isOurs(join(resolve(o.out), APP), id);
+  const home = await ready(o.home);
+  ensureHome(home); // The app can't watch a folder that isn't there.
+  return pack({ binary: await compile(), home, out: o.out, id }, beforeSwap);
 }
 
 /** Asks macOS about running apps. The id and pid arrive as arguments, not inside the script. */
@@ -221,23 +272,29 @@ function alive(pid: number): boolean {
   }
 }
 
-/** Asks the app at this path to quit, and waits. Never forces it, and leaves other copies alone. */
-async function quit(app: string, id: string): Promise<void> {
-  const running: { pid: number; path: string }[] = JSON.parse(
+type Running = { pid: number; path: string };
+
+const runningCopies = async (id: string): Promise<Running[]> =>
+  JSON.parse(
     await jxa(
       'return JSON.stringify(apps.map((a) => ({ pid: a.processIdentifier, path: a.bundleURL.path.js })));',
       id,
     ),
   );
-  const ours = running.filter((a) => realFolder(a.path) === realFolder(app)).map((a) => a.pid);
-  for (const pid of ours)
+
+const isAt = (app: string) => (copy: Running) => realFolder(copy.path) === realFolder(app);
+
+/** Asks the app at this path to quit, and waits. Never forces it, and leaves other copies alone. */
+async function quit(app: string, id: string): Promise<void> {
+  const pids = (await runningCopies(id)).filter(isAt(app)).map((copy) => copy.pid);
+  for (const pid of pids)
     await jxa(
       'apps.filter((a) => a.processIdentifier == pid).forEach((a) => a.terminate);',
       id,
       `${pid}`,
     );
   const deadline = Date.now() + QUIT_WAIT_MS;
-  while (ours.some(alive)) {
+  while (pids.some(alive)) {
     if (Date.now() > deadline)
       throw new Error(
         'asyncPrompts was asked to quit but is still running, so nothing was changed. Quit it (right-click its tab) and run this again.',
@@ -246,32 +303,26 @@ async function quit(app: string, id: string): Promise<void> {
   }
 }
 
-/** Builds the app, then swaps it with the installed copy and opens it behind your work. */
-export async function install(o: Place & { home: string }): Promise<string> {
-  const { id = ID, folder = join(homedir(), 'Applications') } = o;
-  const app = join(resolve(folder), APP);
-  await ready(o.home);
-  await isOurs(app, id);
-  mkdirSync(dirname(app), { recursive: true });
-  // Built next to its place, so a failed build leaves the installed copy as it was.
-  const stage = mkdtempSync(join(dirname(app), '.asyncPrompts-'));
-  try {
-    const fresh = await build({ home: o.home, out: stage, id });
-    await quit(app, id);
-    rmSync(app, { recursive: true, force: true });
-    renameSync(fresh, app);
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
+/** Says that the installed copy, if any, is replaced, then makes it quit. */
+export async function makeWay(app: string, id: string, say: Say): Promise<void> {
+  if (!(await isOurs(app, id))) return;
+  say(`Replacing ${app}. If it is open, it quits and opens again.`);
+  await quit(app, id);
+}
+
+/** Builds the app, swaps it with the installed copy and opens it behind your work. */
+export async function install(o: Place & { home: string }, say: Say): Promise<string> {
+  const { id = ID, folder = APPLICATIONS } = o;
+  const app = await build({ home: o.home, out: folder, id }, (app) => makeWay(app, id, say));
   await run('open', ['-g', app]); // -g: the app you work in stays in front.
   return app;
 }
 
 /** Deletes the installed app and its own storage, after saying so. */
-export async function remove(o: Place, say: (line: string) => void): Promise<void> {
+export async function remove(o: Place, say: Say, running = runningCopies): Promise<void> {
   const {
     id = ID,
-    folder = join(homedir(), 'Applications'),
+    folder = APPLICATIONS,
     containers = join(homedir(), 'Library', 'Containers'),
   } = o;
   const app = join(resolve(folder), APP);
@@ -279,29 +330,46 @@ export async function remove(o: Place, say: (line: string) => void): Promise<voi
   const installed = await isOurs(app, id);
   const stored = existsSync(storage);
   if (!installed && !stored) return say('The desktop app is not installed.');
+  const other = (await running(id)).find((copy) => !isAt(app)(copy));
+  if (other)
+    throw new Error(
+      `Another copy is open and uses the same storage: ${other.path}. Quit it (right-click its tab) and run this again. Nothing was deleted.`,
+    );
   say('Deleting:');
   if (installed) say(`  ${app}`);
   if (stored) say(`  ${storage} (the app's own storage, with answers you haven't sent)`);
-  if (installed) await quit(app, id);
-  rmSync(app, { recursive: true, force: true });
+  if (installed) {
+    await quit(app, id);
+    if (await isOurs(app, id)) rmSync(app, { recursive: true });
+  }
   try {
-    rmSync(storage, { recursive: true, force: true });
-  } catch {
+    if (stored) rmSync(storage, { recursive: true });
+  } catch (error) {
     throw new Error(
-      `macOS did not let this terminal delete the app's storage. Move it to the Trash in Finder: ${storage}`,
+      `The app's storage could not be deleted. Move it to the Trash in Finder: ${storage}\n${(error as Error).message}`,
     );
   }
   say('Done. Your cards are untouched.');
 }
 
-async function main(): Promise<void> {
+/** What was asked for on the command line. */
+export function options(args: string[], installFolder = APPLICATIONS) {
   const { values } = parseArgs({
+    args,
     options: { remove: { type: 'boolean' }, out: { type: 'string' } },
   });
-  if (values.remove) return remove({}, console.log);
+  if (values.out === '') throw new Error('--out needs a folder.');
+  if (values.out && realFolder(resolve(values.out)) === realFolder(installFolder))
+    throw new Error(`To install in ${installFolder}, use: npm run desktop (without --out)`);
+  return values;
+}
+
+async function main(): Promise<void> {
+  const { remove: removing, out } = options(process.argv.slice(2));
+  if (removing) return remove({}, console.log);
   const home = hubHome();
-  if (values.out) return console.log(`Built ${await build({ home, out: values.out })}`);
-  const app = await install({ home });
+  if (out !== undefined) return console.log(`Built ${await build({ home, out })}`);
+  const app = await install({ home }, console.log);
   console.log(`Installed ${app}. Its tab is at the right edge of your screen, near the top.`);
 }
 

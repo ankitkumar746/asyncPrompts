@@ -40,7 +40,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # The main CI runs on Linux, which skips the tests that need a Mac.
+      # The main CI runs on Linux, which skips the tests that need a Mac, such as
+      # the one that compares the signed permissions with the written ones.
       - run: npx vitest run scripts/desktop.test.ts
       - run: swift test --package-path desktop
       # Builds and signs; installs and opens nothing.

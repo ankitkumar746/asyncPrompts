@@ -2,17 +2,32 @@ import { execFileSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, type TestContext } from 'vitest';
-import { APP, build, checkSetup, entitlements, infoPlist, install, remove } from './desktop.js';
+import { afterEach, beforeEach, describe, expect, it, type TestContext, vi } from 'vitest';
+import {
+  APP,
+  build,
+  checkSetup,
+  entitlements,
+  infoPlist,
+  install,
+  makeWay,
+  options,
+  pack,
+  remove,
+  swap,
+} from './desktop.js';
 
 const SOCK = '/Users/me/.asyncPrompts/hub.sock';
 const FOLDER = '/Users/me/.asyncPrompts';
@@ -26,7 +41,10 @@ let dir: string;
 beforeEach(() => {
   dir = realpathSync(mkdtempSync(join(tmpdir(), 'ap-desktop-')));
 });
-afterEach(() => rmSync(dir, { recursive: true, force: true }));
+afterEach(() => {
+  vi.unstubAllEnvs();
+  rmSync(dir, { recursive: true, force: true });
+});
 
 /** What macOS itself reads from a property list. */
 function readPlist(xml: string): Record<string, unknown> {
@@ -115,6 +133,8 @@ describe('checkSetup', () => {
     const old = checkSetup({ ...ready, swift: 'Apple Swift version 6.1.2 (swiftlang)' });
     expect(old).toHaveLength(1);
     expect(old[0]).toContain('6.1.2');
+    const odd = checkSetup({ ...ready, swift: 'Swift, some day' });
+    expect(odd[0]).toContain('Swift, some day');
   });
 
   it('refuses a socket path over 103 bytes, counting bytes and not letters', () => {
@@ -136,13 +156,13 @@ describe('building, installing and removing', () => {
   it('a data folder with too long a path stops everything before anything is made', async () => {
     const home = join(dir, 'x'.repeat(100));
     await expect(build({ home, out: join(dir, 'out'), id: ID })).rejects.toThrow(/bytes/);
-    await expect(install({ ...opts(), home })).rejects.toThrow(/bytes/);
+    await expect(install({ ...opts(), home }, () => {})).rejects.toThrow(/bytes/);
     expect(readdirSync(dir)).toEqual([]);
   });
 
   it("another program's app with the same name is neither replaced nor deleted", async () => {
     const app = fakeApp('com.example.other');
-    await expect(install({ ...opts(), home: join(dir, 'home') })).rejects.toThrow(
+    await expect(install({ ...opts(), home: join(dir, 'home') }, () => {})).rejects.toThrow(
       /com\.example\.other/,
     );
     await expect(remove(opts(), () => {})).rejects.toThrow(/com\.example\.other/);
@@ -173,16 +193,121 @@ describe('building, installing and removing', () => {
     const storage = join(dir, 'C', ID);
     mkdirSync(storage, { recursive: true });
     chmodSync(join(dir, 'C'), 0o500);
-    await expect(remove(opts(), () => {})).rejects.toThrow(
-      `Move it to the Trash in Finder: ${storage}`,
-    );
+    const error = await remove(opts(), () => {}).catch((e: Error) => e);
     chmodSync(join(dir, 'C'), 0o700);
+    expect(String(error)).toMatch(/Trash in Finder.*EACCES/s);
     expect(existsSync(app)).toBe(false);
+  });
+
+  it('removing leaves a dead link alone, as it was not listed', async () => {
+    const storage = join(dir, 'C', ID);
+    const link = join(dir, 'Applications', APP);
+    mkdirSync(storage, { recursive: true });
+    mkdirSync(join(dir, 'Applications'));
+    symlinkSync(join(dir, 'gone'), link);
+    await remove(opts(), () => {});
+    expect(existsSync(storage)).toBe(false);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
+  it('removing stops while another copy that uses the same storage is open', async () => {
+    const app = fakeApp(ID);
+    const storage = join(dir, 'C', ID);
+    mkdirSync(storage, { recursive: true });
+    const other = join(dir, 'Other', APP);
+    const running = async () => [{ pid: 1, path: other }];
+    await expect(remove(opts(), () => {}, running)).rejects.toThrow(other);
+    expect(existsSync(app)).toBe(true);
+    expect(existsSync(storage)).toBe(true);
   });
 
   it('removing what is not there says so', async () => {
     const said: string[] = [];
     await remove(opts(), (line) => said.push(line));
     expect(said).toEqual(['The desktop app is not installed.']);
+  });
+
+  it('an app with no readable id is left alone, with what to do about it', async () => {
+    const app = fakeApp(ID);
+    rmSync(join(app, 'Contents', 'Info.plist'));
+    await expect(remove(opts(), () => {})).rejects.toThrow(/no readable id.*Trash/s);
+    expect(existsSync(app)).toBe(true);
+  });
+
+  it('says what it replaces before it does, and nothing on a first install', async () => {
+    const said: string[] = [];
+    const app = join(dir, 'Applications', APP);
+    await makeWay(app, ID, (line) => said.push(line));
+    expect(said).toEqual([]);
+    fakeApp(ID);
+    await makeWay(app, ID, (line) => said.push(line));
+    expect(said.join()).toContain(app);
+  });
+
+  it('a failed swap puts the old app back', () => {
+    const app = fakeApp(ID);
+    expect(() => swap(join(dir, 'missing.app'), app, join(dir, 'old.app'))).toThrow(/ENOENT/);
+    expect(existsSync(join(app, 'Contents', 'Info.plist'))).toBe(true);
+  });
+
+  it("a failing swift shows its own words, not that Apple's tools are missing", async () => {
+    const bin = join(dir, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'xcode-select'), '#!/bin/sh\n', { mode: 0o755 });
+    writeFileSync(join(bin, 'swift'), '#!/bin/sh\necho "license not agreed" >&2; exit 69\n', {
+      mode: 0o755,
+    });
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`);
+    const made = build({ home: join(dir, 'home'), out: join(dir, 'out'), id: ID });
+    await expect(made).rejects.toThrow(/license not agreed/);
+  });
+});
+
+describe('the packed app', () => {
+  beforeEach(needsMac);
+  /** Any program will do: it is packed and signed, never opened. */
+  const packed = () => pack({ binary: '/usr/bin/true', home: dir, out: join(dir, 'out'), id: ID });
+
+  it('is signed with exactly the permissions written here', async () => {
+    const args = ['-d', '--entitlements', '-', '--xml', await packed()];
+    const signed = execFileSync('codesign', args, { encoding: 'utf8', stdio: 'pipe' });
+    expect(readPlist(signed)).toEqual(readPlist(entitlements(join(dir, 'hub.sock'), dir)));
+  });
+
+  it('leaves your other files in the folder alone, and nothing of its own', async () => {
+    const yours = join(dir, 'out', 'app.entitlements');
+    mkdirSync(join(dir, 'out'));
+    writeFileSync(yours, 'yours');
+    await packed();
+    await packed();
+    expect(existsSync(yours) && readFileSync(yours, 'utf8')).toBe('yours');
+    expect(readdirSync(join(dir, 'out')).sort()).toEqual(['app.entitlements', APP]);
+  });
+
+  it('does not replace an app that changed hands during the build', async () => {
+    const app = join(dir, 'Applications', APP);
+    const target = { binary: '/usr/bin/true', home: dir, out: join(dir, 'Applications'), id: ID };
+    const taken = pack(target, async () => void fakeApp('com.example.other'));
+    await expect(taken).rejects.toThrow(/com\.example\.other/);
+    expect(readFileSync(join(app, 'Contents', 'Info.plist'), 'utf8')).toContain(
+      'com.example.other',
+    );
+    expect(readdirSync(join(dir, 'Applications'))).toEqual([APP]);
+  });
+});
+
+describe('options', () => {
+  it('--out needs a folder', () => {
+    expect(options([]).out).toBeUndefined();
+    expect(options(['--out', dir]).out).toBe(dir);
+    expect(() => options(['--out', ''])).toThrow(/folder/);
+  });
+
+  it('--out refuses the install folder, however it is written', () => {
+    const folder = join(dir, 'Applications');
+    mkdirSync(folder);
+    symlinkSync(folder, join(dir, 'link'));
+    for (const out of [folder, `${folder}/`, join(dir, 'link')])
+      expect(() => options(['--out', out], folder)).toThrow(/npm run desktop/);
   });
 });

@@ -9,7 +9,6 @@ final class TabView: NSView {
       needsDisplay = true
     }
   }
-  var onClick: (() -> Void)?
   var onResize: (() -> Void)?
 
   private var text: NSAttributedString? {
@@ -26,9 +25,6 @@ final class TabView: NSView {
   var size: NSSize {
     NSSize(width: text.map { 46 + $0.size().width } ?? 40, height: 36)
   }
-
-  override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func mouseDown(with event: NSEvent) { onClick?() }
 
   /// Made on each right-click, so its first line is never out of date.
   override func menu(for event: NSEvent) -> NSMenu? {
@@ -70,11 +66,8 @@ final class TabView: NSView {
     icon.stroke()
   }
 
+  // Text, not a button, while a click does nothing.
   override func isAccessibilityElement() -> Bool { true }
-  override func accessibilityRole() -> NSAccessibility.Role? { .button }
-  override func accessibilityLabel() -> String? { "asyncPrompts: \(status.spoken)" }
-  override func accessibilityPerformPress() -> Bool {
-    onClick?()
-    return true
-  }
+  override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
+  override func accessibilityValue() -> Any? { "asyncPrompts: \(status.spoken)" }
 }
