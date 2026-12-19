@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import { hubHome } from '../src/config.js';
 
 type StatusLine = { type?: string; command?: string; [k: string]: unknown };
-type Settings = { statusLine?: StatusLine; [k: string]: unknown };
+export type Settings = { statusLine?: StatusLine; [k: string]: unknown };
 /** What statusline.json keeps: the command ours runs after it, and the setting to restore. */
 export type Saved = { next?: string; previous?: StatusLine };
 
@@ -47,6 +47,19 @@ const ours = (line: StatusLine | undefined) =>
   /^(?:ASYNC_PROMPTS_HOME=.+ )?node "[^"]*[\\/]dist[\\/]server[\\/]statusline\.js" "\$PPID"$/.test(
     line.command ?? '',
   );
+
+const commandFor = (js: string, home: string | undefined) =>
+  `${home ? `ASYNC_PROMPTS_HOME=${shQuote(home)} ` : ''}node "${js}" "$PPID"`;
+
+/** Is our status line set (`installed`), set for another copy or home, or not ours? */
+export function statusLineState(
+  settings: Settings,
+  js = JS,
+  home: string | undefined = HOME,
+): 'installed' | 'outdated' | 'missing' {
+  if (!ours(settings.statusLine)) return 'missing';
+  return settings.statusLine?.command === commandFor(js, home) ? 'installed' : 'outdated';
+}
 
 /** The settings and statusline.json after installing (or, with `remove`, removing) ours. */
 export function applyStatusLine(
@@ -74,7 +87,7 @@ export function applyStatusLine(
         ? { previous: current }
         : {};
   const { type: _t, command: _c, ...extra } = (keep.previous ?? {}) as StatusLine;
-  const command = `${home ? `ASYNC_PROMPTS_HOME=${shQuote(home)} ` : ''}node "${js}" "$PPID"`;
+  const command = commandFor(js, home);
   return {
     settings: { ...settings, statusLine: { type: 'command', command, ...extra } },
     saved: keep,

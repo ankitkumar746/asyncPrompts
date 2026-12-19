@@ -189,6 +189,17 @@ printed unchanged. `npm run statusline:install -- --remove` puts it back. The
 numbers update with each Claude message, so the page shows how old they are.
 Plan limits appear after Claude's first reply in a session.
 
+### Check your setup
+
+```bash
+npm run doctor
+```
+
+It checks Node.js, the build, your Claude Code version, the registration, the
+busy hooks, the status line and the hub, and prints the command that fixes
+each problem. It changes nothing. Run it after a Claude Code update, or when
+answers seem slow to arrive.
+
 ### If Claude goes quiet
 
 Without live delivery, an idle Claude can't be woken: it sees your answers only

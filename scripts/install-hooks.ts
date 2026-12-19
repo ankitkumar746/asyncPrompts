@@ -54,7 +54,7 @@ type Hook = {
   [k: string]: unknown;
 };
 type Group = { matcher?: string; hooks: Hook[] };
-type Settings = { hooks?: Record<string, Group[]>; [k: string]: unknown };
+export type Settings = { hooks?: Record<string, Group[]>; [k: string]: unknown };
 
 // SessionStart: only after /clear or /resume; at launch the thin server is
 // not up yet, and on `compact` it can fire mid-turn, which would push
@@ -109,6 +109,23 @@ export function applyHooks(
   const next: Settings = { ...settings, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
   return next;
+}
+
+/** Are the hooks `applyHooks` would add all there (`installed`), some or older ones, or none? */
+export function hooksState(
+  settings: Settings,
+  hookJs = HOOK_JS,
+  home: string | undefined = HOME,
+): 'installed' | 'outdated' | 'missing' {
+  const all = Object.values(settings.hooks ?? {}).flat();
+  if (!all.some((g) => g.hooks.some(ours))) return 'missing';
+  const complete = Object.entries(EVENTS).every(([event, { state, matcher }]) => {
+    const { command } = hookFor(state, hookJs, home);
+    return (settings.hooks?.[event] ?? []).some(
+      (g) => g.matcher === matcher && g.hooks.some((h) => h.command === command),
+    );
+  });
+  return complete ? 'installed' : 'outdated';
 }
 
 function read(): Settings {
