@@ -11,10 +11,10 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { NewItemInput } from '../src/core/schema.js';
 import { ITEM_KINDS } from '../src/core/types.js';
-import { DeskLink, type DeskMessage } from '../src/hub/desk.js';
+import { DeskLink, type DeskMessage, type DeskTransport, newDeskLimit } from '../src/hub/desk.js';
 import { Hub } from '../src/hub/hub.js';
 import { projectKey } from '../src/hub/persist.js';
-import { parseThinMessage } from '../src/hub/protocol.js';
+import { MAX_WRITE_BUFFER_BYTES, parseThinMessage } from '../src/hub/protocol.js';
 import { PNG } from '../src/test/fixtures.js';
 
 const FIXTURES = new URL('../desktop/Tests/fixtures/', import.meta.url).pathname;
@@ -106,13 +106,18 @@ beforeAll(async () => {
   const sent: DeskMessage[] = [];
   /** When set, a card only fits once its thread is cut. */
   let narrow = false;
-  const newLink = () =>
-    new DeskLink(hub, (message, onFlushed) => {
+  /** What the app has not read yet, in bytes. */
+  let unsent = 0;
+  const transport: DeskTransport = {
+    send: (message, onFlushed) => {
+      onFlushed?.();
       if (narrow && !JSON.stringify(message).includes('"cut":true')) return false;
       sent.push(message);
-      onFlushed?.();
       return true;
-    });
+    },
+    unsent: () => unsent,
+  };
+  const newLink = () => new DeskLink(hub, transport, newDeskLimit());
   let link = newLink();
 
   const keep = (name: string, message: unknown) => {
@@ -174,6 +179,11 @@ beforeAll(async () => {
   await act('accept', { do: 'resolve', item: 'dark-mode', action: 'accept', clientId: 'b6' });
   await act('image', { do: 'image', attachment: image });
   await act('link', { do: 'link' });
+  sent.length = 0;
+  unsent = MAX_WRITE_BUFFER_BYTES;
+  store.setHumanPriority('countries', 1);
+  unsent = 0;
+  keep('event-card-brief-open', sent[0]);
   narrow = true;
   await act('card', { do: 'card', item: 'shop-name' });
   narrow = false;
@@ -201,5 +211,5 @@ it('the files the Mac app is tested with are what the hub sends and takes now', 
 
 it('there is a card of every kind', () => {
   const kinds = [...fixtures.keys()].flatMap((name) => name.match(/^event-card-(.*)$/)?.[1] ?? []);
-  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief'].sort());
+  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief', 'brief-open'].sort());
 });

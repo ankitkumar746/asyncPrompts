@@ -136,13 +136,11 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
   }
 
   @Test func `an open card can come brief too, and keeps its own status`() throws {
-    let text = String(decoding: try Fixtures.data("event-card-brief"), as: UTF8.self)
-      .replacing("\"status\": \"resolved\"", with: "\"status\": \"awaiting_human\"")
-    guard case .event(.card(_, let item)) = try HubMessage(line: Data(text.utf8)) else {
-      throw Unexpected()
-    }
+    let item = try Fixtures.card("brief-open")
     #expect(item.isBrief)
-    #expect(item.status == .needsHuman)
+    #expect(item.status == .needsAgent)
+    #expect(item.resolution.state == .open)
+    #expect(item.ownerGone)
   }
 
   @Test(arguments: [("", false), (#""ownerGone": false,"#, false), (#""ownerGone": true,"#, true)])

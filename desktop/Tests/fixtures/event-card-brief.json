@@ -8,6 +8,7 @@
     "kind": "result",
     "title": "The first build works",
     "status": "resolved",
+    "ownerGone": true,
     "resolution": {
       "state": "resolved",
       "summary": "It works.",

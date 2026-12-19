@@ -290,9 +290,10 @@ public enum DeskAction: Equatable, Sendable {
   case reply(item: String, ReplyInput)
   /// Agree to Claude's proposal to close a card, or not: `CardResult`.
   case resolve(item: String, Closing, clientId: String)
-  /// The whole of a brief card: `Item`.
+  /// The whole of a brief card: `Item`. While 100 cards and images are waiting,
+  /// the hub refuses more with `rate_limited`.
   case card(item: String)
-  /// The hub refuses with `rate_limited` while 100 are waiting: `ImageResult`.
+  /// A picture: `ImageResult`. Waits its turn as a card does.
   case image(attachment: String)
   /// A link that opens the project's web page once: `LinkResult`.
   case link
@@ -447,9 +448,13 @@ enum HubMessage: Equatable, Sendable {
         self = try Self.event(from).map { .event($0) } ?? .unknown
       case "reply":
         let id = try from.decode(Int.self, forKey: .id)
-        self =
-          try from.decode(Bool.self, forKey: .ok)
-          ? .result(id: id) : .refusal(id: id, from.decode(HubError.self, forKey: .error))
+        // From here on nothing may throw: the request would wait for good.
+        if (try? from.decode(Bool.self, forKey: .ok)) == true {
+          self = .result(id: id)
+        } else {
+          let error = try? from.decode(HubError.self, forKey: .error)
+          self = .refusal(id: id, error ?? .unreadable)
+        }
       default:
         self = .unknown
       }

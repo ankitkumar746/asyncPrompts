@@ -20,7 +20,7 @@ public enum HubState: Equatable, Sendable {
 
 /// The app's connection to the hub. It never starts the hub and never asks
 /// whether it is there: it waits for a change in the hub's folder, then tries
-/// once.
+/// once. It also tries once when a connection ends that had lasted.
 @MainActor public final class HubLink: HubSending {
   public var onState: ((HubState) -> Void)?
   public var onEvent: ((HubEvent) -> Void)?
@@ -34,8 +34,14 @@ public enum HubState: Equatable, Sendable {
   private var socket: HubSocket?
   /// Counts connections, to tell what a closed one still delivers.
   private var connection = 0
-  /// The folder changed while connected: perhaps a new hub is there already.
-  private var changed = false
+  /// Try once more when this connection ends. The folder changed while it was
+  /// open, so a new hub may be there already; or it had lasted.
+  private var retry = false
+  /// Since when this connection is live.
+  private var liveSince: ContinuousClock.Instant?
+  /// How long a connection must have been live to be worth another at once. A
+  /// hub that hangs up sooner would do so again and again.
+  var steady = Duration.seconds(10)
 
   private var lastId = 0
   /// The id of the `desk` request, until it is answered.
@@ -59,13 +65,14 @@ public enum HubState: Equatable, Sendable {
 
   public func stop() {
     watch.stop()
-    changed = false
+    retry = false
     disconnect()
     state = .asleep
   }
 
-  /// Follow the cards of `project` instead of those before. Remembered, and
-  /// sent again after a reconnect. Opening the same one again sends it afresh.
+  /// Follow the cards of `project` instead of those before. Remembered: the link
+  /// itself sends it each time it goes `.live`, so don't call this again then.
+  /// Opening the same one again while live sends its cards afresh.
   public func open(_ project: String) {
     self.project = project
     if state == .live { sendOpen(project) }
@@ -86,11 +93,11 @@ public enum HubState: Equatable, Sendable {
   // MARK: coming and going
 
   private func folderChanged() {
-    if socket == nil { connect() } else { changed = true }
+    if socket == nil { connect() } else { retry = true }
   }
 
   private func connect() {
-    changed = false
+    retry = false
     connection += 1
     socket = HubSocket(path: path) { [weak self, connection] arrivals in
       self?.receive(arrivals, from: connection)
@@ -107,17 +114,19 @@ public enum HubState: Equatable, Sendable {
 
   /// The connection is of no more use: `state` says why.
   private func end(_ state: HubState) {
+    if let liveSince, .now - liveSince >= steady { retry = true }
     disconnect()
     // The folder may have been replaced since; its watch went with the old one.
     watch.start()
     self.state = state
-    if changed { connect() }
+    if retry { connect() }
   }
 
   private func disconnect() {
     socket?.close()
     socket = nil
     hello = nil
+    liveSince = nil
     let failed = waiting.values
     waiting = [:]
     for asked in failed { asked.resume(throwing: HubError.gone) }
@@ -157,6 +166,7 @@ public enum HubState: Equatable, Sendable {
     switch result {
     case .success:
       if let project { sendOpen(project) }
+      liveSince = .now
       state = .live
     case .failure(let error) where error.code == "version":
       end((error.desk ?? 0) < deskVersion ? .hubTooOld : .appTooOld)

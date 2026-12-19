@@ -142,14 +142,21 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
   }
 
   /// JavaScript can cut an emoji in two; Swift doesn't read the half.
-  @Test func `a reply that can't be read fails its request instead of leaving it waiting`()
-    async throws
-  {
+  @Test(arguments: [
+    #""ok":true,"result":{"url":"\ud83d"}"#,
+    #""ok":false,"error":{"code":"invalid","message":"bad \ud83d"}"#,
+    #""ok":false,"error":{"code":"invalid"}"#,
+    #""ok":false"#,
+    #""error":"none""#,
+  ])
+  func `a reply that can't be read fails its request instead of leaving it waiting`(
+    rest: String
+  ) async throws {
     let probe = try Probe()
     let hub = try TestHub(probe.socket)
     let app = try await probe.live(with: hub)
     async let asked = code(probe.link, .link)
-    app.reply(try await app.asked().id, #"{"url":"\ud83d"}"#)
+    app.send(#"{"t":"reply","id":\#(try await app.asked().id),\#(rest)}"# + "\n")
     #expect(try await asked == "unreadable")
     #expect(probe.link.state == .live)
   }
@@ -253,6 +260,46 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
     app.hangUp()
     _ = try await new.welcomed()
     try await probe.until(.live)
+  }
+
+  @Test func `dropped by a hub that goes on, it comes back with the project open again`()
+    async throws
+  {
+    let probe = try Probe()
+    probe.link.steady = .zero  // any connection has lasted long enough
+    let hub = try TestHub(probe.socket)
+    probe.link.open("shop")
+    let app = try await probe.live(with: hub)
+    #expect(try await app.asked().project == "shop")
+    app.hangUp()
+    let again = try await hub.welcomed()
+    let opened = try await again.asked()
+    #expect(opened == Asked(t: "open", id: opened.id, project: "shop"))
+    try await probe.until(.live)
+    #expect(hub.connected == 2)
+  }
+
+  @Test func `a hub that hangs up straight after the welcome is not tried again`() async throws {
+    let probe = try Probe()
+    let hub = try TestHub(probe.socket)
+    let app = try await probe.live(with: hub)
+    app.hangUp()
+    try await probe.until(.asleep)
+    try await aWhile()
+    #expect(hub.connected == 1)
+    #expect(probe.link.state == .asleep)
+  }
+
+  @Test func `stopped on hearing that the hub went, it doesn't come back`() async throws {
+    let probe = try Probe()
+    probe.link.steady = .zero
+    let hub = try TestHub(probe.socket)
+    let app = try await probe.live(with: hub)
+    probe.link.onState = { [weak probe] in if $0 == .asleep { probe?.link.stop() } }
+    app.hangUp()
+    try await probe.until(.asleep)
+    try await aWhile()
+    #expect(hub.connected == 1)
   }
 
   @Test func `stop hangs up, fails what waits, and no longer looks for the hub`() async throws {
