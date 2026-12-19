@@ -6,18 +6,19 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NewItemInput } from '../core/schema.js';
 import type { Item, Message } from '../core/types.js';
+import { TokenBucket } from '../http/security.js';
 import type { ItemView } from '../http/views.js';
 import { log } from '../log.js';
 import { PNG } from '../test/fixtures.js';
 import { HubClient } from './client.js';
-import { DESK_VERSION, DeskLink, type DeskMessage } from './desk.js';
+import { type BriefCard, DESK_VERSION, DeskLink, type DeskMessage } from './desk.js';
 import { type Hello, Hub } from './hub.js';
 import { projectKey } from './persist.js';
-import { MAX_LINE_BYTES, PROTOCOL_VERSION } from './protocol.js';
+import { MAX_LINE_BYTES, MAX_WRITE_BUFFER_BYTES, PROTOCOL_VERSION } from './protocol.js';
 import { serveHub } from './socket-server.js';
 
 /** Poll until `check` holds. Not timed with Date.now: some tests stop that clock. */
-async function until(check: () => boolean, ms = 5000): Promise<void> {
+async function until(check: () => boolean, ms = 10_000): Promise<void> {
   const deadline = performance.now() + ms;
   while (!check()) {
     if (performance.now() > deadline) throw new Error('timed out waiting');
@@ -104,14 +105,14 @@ const longCard = (id: string, messages: number, characters: number): Item => ({
   version: messages,
 });
 
-/** Write a saved project for the next hub to load; returns its key. */
-function saved(...items: Item[]): string {
+/** Write a saved project for the next hub to load. */
+function saved(...items: Item[]): { key: string; path: string } {
   const path = temp('saved');
   const dir = join(home, 'projects', projectKey(path));
   mkdirSync(dir, { recursive: true });
   const seq = Math.max(...items.map((i) => i.thread.length));
   writeFileSync(join(dir, 'state.json'), JSON.stringify({ schema: 1, seq, path, items }));
-  return projectKey(path);
+  return { key: projectKey(path), path };
 }
 
 /** A 5 MB image, the largest a card takes. */
@@ -349,7 +350,7 @@ describe('what a desk is sent', () => {
   });
 
   it('a card over the line limit arrives cut, and the connection stays open', async () => {
-    const key = saved(longCard('long', 490, 20_000), longCard('short', 2, 10));
+    const { key } = saved(longCard('long', 490, 20_000), longCard('short', 2, 10));
     await serve();
     const app = await desk();
     await app.open(key);
@@ -373,6 +374,66 @@ describe('what a desk is sent', () => {
     expect(item.thread).toHaveLength(21);
     expect(item.thread.at(-1)).toMatchObject({ text: 'Go on' });
     expect(app.socket.destroyed).toBe(false);
+  });
+
+  describe('a project with more open cards than a desk may leave unread', () => {
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    /** Six open cards of 7 MB, posted by session `owner`. */
+    const heavy = (owner?: string) => {
+      const cards = ids.map((id) => ({ ...longCard(id, 350, 20_000), owner }));
+      expect(cards.length * 350 * 20_000).toBeGreaterThan(MAX_WRITE_BUFFER_BYTES);
+      return saved(...cards);
+    };
+    const isBrief = (card: object): card is BriefCard => 'brief' in card;
+
+    it('opens: the cards past the budget come brief, and "card" returns a whole one', async () => {
+      const { key } = heavy();
+      await serve();
+      const app = await desk();
+      await app.open(key);
+      const cards = app.cards(key);
+      expect(cards.map((c) => c.id)).toEqual(ids);
+      // Whole ones first, then brief ones; a brief open card still says it is open.
+      const whole = cards.filter((c) => !isBrief(c)).length;
+      expect(whole).toBeGreaterThan(0);
+      expect(cards.slice(whole)).not.toHaveLength(0);
+      for (const card of cards.slice(whole)) {
+        expect(card).toMatchObject({
+          brief: true,
+          status: 'awaiting_human',
+          resolution: { state: 'open' },
+        });
+        expect(card).not.toHaveProperty('thread');
+      }
+
+      const asked = resultOf<ItemView>(await app.act(key, { do: 'card', item: 'f' }));
+      expect(asked.thread).toHaveLength(350);
+      expect(asked).not.toHaveProperty('brief');
+      // One card that changes later is sent whole: the rest has left by now.
+      hub.project(key)?.store.setHumanPriority('f', 1);
+      await until(() => app.cards(key).length === ids.length + 1);
+      expect(isBrief(app.cards(key).at(-1)!)).toBe(false);
+      expect(app.socket.destroyed).toBe(false);
+    }, 30_000);
+
+    it('stays connected when its session comes back and every card is sent again', async () => {
+      const sessionId = randomUUID();
+      const { key, path } = heavy(sessionId);
+      await serve();
+      const app = await desk();
+      await app.open(key);
+      expect(app.cards(key).every((c) => isBrief(c) || c.ownerGone)).toBe(true);
+      resultOf(await app.act(key, { do: 'card', item: 'a' })); // everything before it has left
+      app.events.length = 0;
+      await hub.attach(hello(path, { sessionId }), { push: async () => {} });
+      await until(() => app.cards(key).length === ids.length);
+      const cards = app.cards(key);
+      expect(cards.map((c) => c.id)).toEqual(ids);
+      expect(cards[0]).toMatchObject({ ownerGone: false });
+      expect(isBrief(cards[0]!)).toBe(false);
+      expect(cards.at(-1)).toMatchObject({ brief: true, status: 'awaiting_human' });
+      expect(app.socket.destroyed).toBe(false);
+    }, 30_000);
   });
 });
 
@@ -484,19 +545,61 @@ describe('what a desk can do', () => {
     expect(store.get('a')?.thread).toHaveLength(2);
   });
 
-  it('the 61st change in a second is rate_limited; reads are not counted', async () => {
-    const now = Date.now();
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
-    await serve();
-    const { key, store } = await project(question('a'));
-    const app = await desk();
-    const reply = (n: number) =>
-      app.act(key, { do: 'reply', item: 'a', input: { text: 'Yes', clientId: `c${n}` } });
-    for (let n = 0; n < 5; n++) await app.act(key, { do: 'card', item: 'a' });
-    for (let n = 0; n < 60; n++) expect(codeOf(await reply(n))).toBe('ok');
-    expect(codeOf(await reply(60))).toBe('rate_limited');
-    expect(store.get('a')?.thread).toHaveLength(61);
-    expect(codeOf(await app.act(key, { do: 'card', item: 'a' }))).toBe('ok');
+  describe('the limit on changes', () => {
+    let now: number;
+    beforeEach(() => {
+      now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+    });
+    let sent = 0;
+    const reply = (app: Awaited<ReturnType<typeof desk>>, key: string) =>
+      app.act(key, { do: 'reply', item: 'a', input: { text: 'Yes', clientId: `c${sent++}` } });
+
+    it('the 61st change in a second is rate_limited; reads are not counted', async () => {
+      await serve();
+      const { key, store } = await project(question('a'));
+      const app = await desk();
+      for (let n = 0; n < 5; n++) await app.act(key, { do: 'card', item: 'a' });
+      for (let n = 0; n < 60; n++) expect(codeOf(await reply(app, key))).toBe('ok');
+      expect(codeOf(await reply(app, key))).toBe('rate_limited');
+      expect(store.get('a')?.thread).toHaveLength(61);
+      expect(codeOf(await app.act(key, { do: 'card', item: 'a' }))).toBe('ok');
+    });
+
+    it('a second later one more change passes, and only one', async () => {
+      await serve();
+      const { key } = await project(question('a'));
+      const app = await desk();
+      for (let n = 0; n < 60; n++) await reply(app, key);
+      now += 999;
+      expect(codeOf(await reply(app, key))).toBe('rate_limited');
+      now += 1;
+      expect(codeOf(await reply(app, key))).toBe('ok');
+      expect(codeOf(await reply(app, key))).toBe('rate_limited');
+    });
+
+    it('asking for a link counts; an invalid action does not', async () => {
+      await serve();
+      const { key } = await project(question('a'));
+      const app = await desk();
+      expect(codeOf(await app.act(key, { do: 'reply', item: 'a', input: {} }))).toBe('invalid');
+      for (let n = 0; n < 59; n++) await reply(app, key);
+      expect(codeOf(await app.act(key, { do: 'link' }))).toBe('ok');
+      expect(codeOf(await app.act(key, { do: 'link' }))).toBe('rate_limited');
+      expect(codeOf(await reply(app, key))).toBe('rate_limited');
+    });
+
+    it('is shared by every desk, so connecting again does not start it afresh', async () => {
+      await serve();
+      const { key } = await project(question('a'));
+      const first = await desk();
+      for (let n = 0; n < 60; n++) await reply(first, key);
+      const second = await desk();
+      expect(codeOf(await reply(second, key))).toBe('rate_limited');
+      now += 1000;
+      expect(codeOf(await reply(second, key))).toBe('ok');
+      expect(codeOf(await reply(first, key))).toBe('rate_limited');
+    });
   });
 
   it("an image comes back with its type; another project's image is not_found", async () => {
@@ -677,16 +780,40 @@ describe('a desk and the life of the hub', () => {
     await until(() => listeners() === 0);
   });
 
+  /** A link with no socket: what it sends goes to `got`, and has left at once. */
+  const linkTo = (got: (message: DeskMessage) => void) =>
+    new DeskLink(
+      hub,
+      {
+        send: (message, onFlushed) => {
+          onFlushed?.();
+          got(message);
+          return true;
+        },
+        unsent: () => 0,
+      },
+      new TokenBucket({ capacity: 60, refillPerSecond: 1 }),
+    );
+
+  it('a second "desk" on one link does not leave the first one listening', async () => {
+    await serve();
+    const listeners = countListeners();
+    const link = linkTo(() => {});
+    await link.handle({ t: 'desk', id: 1, desk: 1 });
+    await link.handle({ t: 'desk', id: 2, desk: 1 });
+    expect(listeners()).toBe(1);
+    link.close();
+    expect(listeners()).toBe(0);
+  });
+
   it('a link closed during the first send leaves no listener', async () => {
     await serve();
     const { key } = await project(question('a'));
     const listeners = countListeners(key);
     /** A link whose connection closes as `event` is sent. */
     const closesOn = (event: string) => {
-      const link: DeskLink = new DeskLink(hub, (message, onFlushed) => {
-        onFlushed?.();
+      const link: DeskLink = linkTo((message) => {
         if (message.t === 'event' && message.event === event) link.close();
-        return true;
       });
       return link;
     };
@@ -704,11 +831,12 @@ describe('a desk and the life of the hub', () => {
 
   it('a desk that does not read is dropped, and nothing stays behind', async () => {
     const warn = vi.spyOn(log, 'warn').mockImplementation(() => {});
-    const key = saved(longCard('a', 300, 20_000)); // 6 MB
+    const { key } = saved(longCard('a', 300, 20_000)); // 6 MB
     await serve();
     const listeners = countListeners(key);
     const socket = await connect(); // never reads
-    const lines = [{ t: 'desk', desk: 1 }, ...Array(50).fill({ t: 'open', project: key })];
+    const whole = { t: 'do', project: key, action: { do: 'card', item: 'a' } };
+    const lines = [{ t: 'desk', desk: 1 }, { t: 'open', project: key }, ...Array(50).fill(whole)];
     socket.write(lines.map((l, id) => `${JSON.stringify({ ...l, id })}\n`).join(''));
     await until(() => warn.mock.calls.some((c) => String(c[1]).includes('not reading')));
     await until(() => listeners() === 0);
@@ -753,18 +881,44 @@ describe('a desk and the life of the hub', () => {
   it('only so many images can wait; more are refused, not kept', async () => {
     await serve();
     const { key, store } = await project(question('a'));
-    const image = store.attachments.add('big.png', bigImage()).id;
+    const image = store.attachments.add('some.png', bigImage().slice(0, 500_000)).id;
     const app = await desk();
     app.socket.pause();
     const asked = Array.from({ length: 150 }, () =>
       app.send({ t: 'do', project: key, action: { do: 'image', attachment: image } }),
     );
     await tick(200);
-    store.attachments.remove([image]); // only the first was read: the rest fail fast
-    vi.spyOn(log, 'error').mockImplementation(() => {});
     app.socket.resume();
-    await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 15_000);
-    const refused = app.replies.filter((r) => codeOf(r) === 'rate_limited');
-    expect(refused).toHaveLength(50);
-  }, 20_000);
+    await until(() => asked.every((id) => app.replies.some((r) => r.id === id)), 25_000);
+    const codes = app.replies.filter((r) => asked.includes(r.id)).map(codeOf);
+    expect(codes.filter((c) => c === 'rate_limited')).toHaveLength(50);
+    expect(codes.filter((c) => c === 'ok')).toHaveLength(100);
+  }, 30_000);
+
+  it.each([
+    [
+      'its card',
+      (key: string, image: string) => hub.project(key)?.store.attachments.remove([image]),
+    ],
+    ['its project', (key: string) => hub.removeProject(key)],
+  ])('an image removed with %s while it waits is not_found, and no fault', async (_, remove) => {
+    const errors = vi.spyOn(log, 'error').mockImplementation(() => {});
+    await serve();
+    const { key, store } = await project(question('a'));
+    const image = store.attachments.add('big.png', bigImage()).id;
+    const app = await desk();
+    app.socket.pause();
+    const asked = [1, 2].map(() =>
+      app.send({ t: 'do', project: key, action: { do: 'image', attachment: image } }),
+    );
+    await tick(300); // the first is read, and can't leave; the second waits for it
+    remove(key, image);
+    app.socket.resume();
+    await until(() => asked.every((id) => app.replies.some((r) => r.id === id)));
+    expect(app.replies.filter((r) => asked.includes(r.id)).map(codeOf)).toEqual([
+      'ok',
+      'not_found',
+    ]);
+    expect(errors).not.toHaveBeenCalled();
+  });
 });

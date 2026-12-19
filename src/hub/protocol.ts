@@ -14,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { z } from 'zod';
+import { PROJECT_KEY } from '../core/schema.js';
 import type { Hello } from './hub.js';
 
 /** Bumped only when this protocol changes (the npm version is ignored). 2: summarize (tool, events, item view). */
@@ -78,8 +79,8 @@ export const helloSchema = z.object({
   allowOpen: z.boolean(),
 }) satisfies z.ZodType<Hello>;
 
-/** A project's key as the hub made it (./persist.ts): safe to send back or look up. */
-const project = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+/** Checked here, so a key is safe to send back and to look up. */
+const projectKeySchema = z.string().regex(PROJECT_KEY);
 
 /**
  * The desktop app's messages. `desk` states the version it speaks (DESK_VERSION,
@@ -88,8 +89,8 @@ const project = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
  */
 const deskRequests = [
   z.object({ t: z.literal('desk'), id, desk: z.number().int() }),
-  z.object({ t: z.literal('open'), id, project }),
-  z.object({ t: z.literal('do'), id, project, action: z.unknown() }),
+  z.object({ t: z.literal('open'), id, project: projectKeySchema }),
+  z.object({ t: z.literal('do'), id, project: projectKeySchema, action: z.unknown() }),
 ] as const;
 
 const thinMessage = z.discriminatedUnion('t', [

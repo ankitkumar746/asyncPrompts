@@ -18,22 +18,23 @@ import type { SessionStore } from '../core/store.js';
 import type { SessionInfo } from '../core/types.js';
 import { hubFeed, projectFeed, type Write } from '../http/feed.js';
 import { TokenBucket } from '../http/security.js';
-import {
-  type ItemView,
-  type ProjectView,
-  replyView,
-  type snapshot,
-  viewOf,
-} from '../http/views.js';
+import { type ItemView, replyView, type snapshot, viewOf } from '../http/views.js';
 import { log } from '../log.js';
 import type { Hub, ProjectSummary } from './hub.js';
-import { clip, type DeskRequest } from './protocol.js';
+import { clip, type DeskRequest, MAX_WRITE_BUFFER_BYTES } from './protocol.js';
 
 /** Bumped when the desk's messages change. Claude sessions don't see it (PROTOCOL_VERSION is theirs). */
 export const DESK_VERSION = 1;
 
 /** A card too long for one line keeps its first message and this many of its last. */
 const CUT_TO_LAST = 20;
+
+/**
+ * While more than this is still unsent to a desk, open cards go brief too: a
+ * run of many long cards must not pass MAX_WRITE_BUFFER_BYTES and cut off a
+ * desk that does read. Half of it, so one more whole card always fits.
+ */
+const WHOLE_CARDS_UNTIL = MAX_WRITE_BUFFER_BYTES / 2;
 
 /** Images one desk may be waiting for; asking for more is refused, not queued. */
 const MAX_IMAGES_WAITING = 100;
@@ -54,7 +55,10 @@ export type DeskAction = z.infer<typeof deskActionSchema>;
 /** A whole card; `cut` when its thread had to be shortened to fit a line. */
 export type DeskCard = ItemView & { cut?: true };
 
-/** What a resolved card is sent as; `card` asks for the whole one. */
+/**
+ * What a resolved card is sent as, and an open one when too much is unsent:
+ * `status` tells them apart. `card` asks for the whole one.
+ */
 export type BriefCard = { brief: true } & Pick<
   ItemView,
   | 'id'
@@ -90,17 +94,27 @@ export type DeskMessage =
     }
   | ({ t: 'event' } & DeskEvent);
 
+/** The connection to one desk. */
+export interface DeskTransport {
+  /**
+   * Write one message. Never throws; false when it is too long for a line
+   * (nothing was written). `onFlushed` runs once it has left, or never will.
+   */
+  send(message: DeskMessage, onFlushed?: () => void): boolean;
+  /** How much of what was written has not left yet, as MAX_WRITE_BUFFER_BYTES counts it. */
+  unsent(): number;
+}
+
 /**
- * Writes one message to the desk. Never throws; false when it is too long for
- * a line (nothing was written). `onFlushed` runs once it has left, or never will.
+ * The limit on changes, as the page's: what a desk sends becomes turns of the
+ * agent. One for all desks of a hub, so connecting again doesn't start it afresh.
  */
-type Send = (message: DeskMessage, onFlushed?: () => void) => boolean;
+export const newDeskLimit = () => new TokenBucket({ capacity: 60, refillPerSecond: 1 });
 
 export class DeskLink {
   readonly #hub: Hub;
-  readonly #write: Send;
-  /** As the page's limit: what a desk sends becomes turns of the agent. */
-  readonly #changes = new TokenBucket({ capacity: 60, refillPerSecond: 1 });
+  readonly #transport: DeskTransport;
+  readonly #changes: TokenBucket;
   #agreed = false;
   #closed = false;
   #stopList: () => void = () => {};
@@ -109,9 +123,10 @@ export class DeskLink {
   /** Settles once the last image asked for has left. */
   #lastImage: Promise<void> = Promise.resolve();
 
-  constructor(hub: Hub, send: Send) {
+  constructor(hub: Hub, transport: DeskTransport, changes: TokenBucket) {
     this.#hub = hub;
-    this.#write = send;
+    this.#transport = transport;
+    this.#changes = changes;
   }
 
   async handle(message: DeskRequest): Promise<void> {
@@ -125,6 +140,7 @@ export class DeskLink {
     switch (message.t) {
       case 'desk':
         this.#reply(id, { desk: DESK_VERSION });
+        this.#stopList(); // a second "desk" must not leave the first one listening
         this.#stopList = this.#unlessClosed(hubFeed(this.#hub.view(), this.#fromHub));
         break;
       case 'open':
@@ -198,7 +214,7 @@ export class DeskLink {
   }
 
   #card(project: string, item: ItemView): void {
-    if (item.status === 'resolved') {
+    if (item.status === 'resolved' || this.#transport.unsent() > WHOLE_CARDS_UNTIL) {
       this.#event({ event: 'card', project, data: brief(item) });
     } else if (!this.#sendCard(item, (data) => ({ t: 'event', event: 'card', project, data }))) {
       log.warn('desk: a card is too long to send, even cut');
@@ -242,7 +258,7 @@ export class DeskLink {
         break;
       }
       case 'image':
-        await this.#image(id, project, action.attachment);
+        await this.#image(id, key, action.attachment);
         break;
       case 'link':
         this.#reply(id, { url: this.#hub.launchUrl(key) });
@@ -254,9 +270,8 @@ export class DeskLink {
    * One image at a time: each is read once the one before has left, so a desk
    * that asks for many, or doesn't read them, never has two in memory.
    */
-  async #image(id: number, project: ProjectView, attachment: string): Promise<void> {
-    const file = project.store.attachments.get(attachment);
-    if (!file) throw new DomainError('not_found', 'No such image.');
+  async #image(id: number, key: string, attachment: string): Promise<void> {
+    this.#findImage(key, attachment);
     if (this.#imagesWaiting >= MAX_IMAGES_WAITING) {
       this.#fail(id, 'rate_limited', 'Too many images at once; wait for some to arrive.');
       return;
@@ -270,6 +285,7 @@ export class DeskLink {
     try {
       await before;
       if (this.#closed) return;
+      const file = this.#findImage(key, attachment); // again: it may be gone by now
       const base64 = Buffer.from(await file.read()).toString('base64');
       await new Promise<void>((flushed) => {
         this.#reply(id, { mime: file.ref.mime, base64 }, flushed);
@@ -280,10 +296,16 @@ export class DeskLink {
     }
   }
 
+  #findImage(key: string, attachment: string) {
+    const file = this.#hub.projectView(key)?.store.attachments.get(attachment);
+    if (!file) throw new DomainError('not_found', 'No such image.');
+    return file;
+  }
+
   // ── sending ────────────────────────────────────────────────────────────
 
   #send(message: DeskMessage, onFlushed?: () => void): boolean {
-    if (!this.#closed) return this.#write(message, onFlushed);
+    if (!this.#closed) return this.#transport.send(message, onFlushed);
     onFlushed?.();
     return true;
   }

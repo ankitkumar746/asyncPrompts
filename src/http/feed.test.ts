@@ -3,7 +3,7 @@ import { SessionStore } from '../core/store.js';
 import type { HubEvent } from '../hub/hub.js';
 import { hubFeed, projectFeed } from './feed.js';
 import { TokenBucket } from './security.js';
-import type { HubView, ProjectView } from './views.js';
+import type { ProjectView } from './views.js';
 
 const newStore = () => {
   const store = new SessionStore({ session: { id: 's', name: 'demo', delivery: 'poll' } });
@@ -22,7 +22,7 @@ const fakeHub = () => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-  } as unknown as HubView;
+  };
   return {
     hub,
     emit: (event: HubEvent) => {
@@ -55,10 +55,21 @@ describe('projectFeed', () => {
 
   it('stops after unsubscribing', () => {
     const store = newStore();
+    const live = new Set<() => void>();
+    const project: ProjectView = {
+      store,
+      deliverNow: () => {},
+      onLiveChange: (listener) => {
+        live.add(listener);
+        return () => live.delete(listener);
+      },
+    };
     const write = vi.fn();
-    const stop = projectFeed({ store, deliverNow: () => {} }, write);
+    const stop = projectFeed(project, write);
+    expect(live.size).toBe(1);
     write.mockClear();
     stop();
+    expect(live.size).toBe(0);
     store.humanReply('q1', { text: 'yes', clientId: 'c1' });
     expect(write).not.toHaveBeenCalled();
   });
@@ -86,8 +97,9 @@ describe('hubFeed', () => {
     emit({ type: 'projects' });
     emit({ type: 'projects' });
     emit({ type: 'projects' });
+    vi.advanceTimersByTime(99);
     expect(write).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(100);
+    vi.advanceTimersByTime(1);
     expect(write.mock.calls.map((c) => c[0])).toEqual(['projects', 'usage']);
   });
 

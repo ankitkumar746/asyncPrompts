@@ -18,7 +18,7 @@ const PROJECTS_EVERY_MS = 100;
  */
 export function projectFeed(project: ProjectView, write: Write): () => void {
   const { store } = project;
-  // Each card's ownerGone as this tab last got it: when sessions come and
+  // Each card's ownerGone as this client last got it: when sessions come and
   // go, the cards whose flag flipped are sent again (same version).
   const gone = new Map<string, boolean>();
   const sendItem = (item: Item) => {
@@ -35,7 +35,7 @@ export function projectFeed(project: ProjectView, write: Write): () => void {
   const unsubscribe = store.subscribe((e) => {
     if (e.type === 'item') sendItem(e.item);
     else if (e.type === 'session') write('session', e.session);
-    // Cards removed for good: the page takes the whole list again.
+    // Cards removed for good: the client takes the whole list again.
     else sendSnapshot();
   });
   const unsubscribeLive =
@@ -56,7 +56,10 @@ export function projectFeed(project: ProjectView, write: Write): () => void {
  * first, then each change (a burst of changes becomes one update). Returns the
  * unsubscribe.
  */
-export function hubFeed(hub: HubView, write: Write): () => void {
+export function hubFeed(
+  hub: Pick<HubView, 'projects' | 'onHubEvent' | 'account'>,
+  write: Write,
+): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const sendProjects = () => {
     write('projects', hub.projects());
