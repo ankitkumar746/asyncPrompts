@@ -1,0 +1,188 @@
+import { execFileSync } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, type TestContext } from 'vitest';
+import { APP, build, checkSetup, entitlements, infoPlist, install, remove } from './desktop.js';
+
+const SOCK = '/Users/me/.asyncPrompts/hub.sock';
+const FOLDER = '/Users/me/.asyncPrompts';
+/** Never the real app's id, so no test can touch an installed copy. */
+const ID = 'io.github.ankitkumar746.asyncprompts.check';
+/** For tests that read property lists or ask macOS what runs. */
+const needsMac = ({ skip }: TestContext) =>
+  skip(process.platform !== 'darwin', 'needs macOS tools (plutil, osascript)');
+
+let dir: string;
+beforeEach(() => {
+  dir = realpathSync(mkdtempSync(join(tmpdir(), 'ap-desktop-')));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+/** What macOS itself reads from a property list. */
+function readPlist(xml: string): Record<string, unknown> {
+  const file = join(dir, 'read.plist');
+  writeFileSync(file, xml);
+  execFileSync('plutil', ['-lint', '-s', file]);
+  return JSON.parse(
+    execFileSync('plutil', ['-convert', 'json', '-o', '-', file], { encoding: 'utf8' }),
+  );
+}
+
+/** An app folder with nothing in it but its id. */
+function fakeApp(id: string): string {
+  const app = join(dir, 'Applications', APP);
+  mkdirSync(join(app, 'Contents'), { recursive: true });
+  writeFileSync(join(app, 'Contents', 'Info.plist'), infoPlist({ id, sock: SOCK, build: 1 }));
+  return app;
+}
+
+describe('the permissions', () => {
+  it('are exactly the two exceptions, and no network.client', () => {
+    const xml = entitlements(SOCK, FOLDER);
+    expect([...xml.matchAll(/<key>(.*?)<\/key>/g)].map((m) => m[1])).toEqual([
+      'com.apple.security.app-sandbox',
+      'com.apple.security.temporary-exception.sbpl',
+    ]);
+    expect([...xml.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1])).toEqual([
+      `(allow network-outbound (literal "${SOCK}"))`,
+      `(allow file-read* (literal "${FOLDER}"))`,
+    ]);
+    expect(xml).not.toContain('network.client');
+  });
+
+  it('a path with a quote, a backslash, a space or & stays one literal', (test) => {
+    needsMac(test);
+    const folder = '/Users/me/a "b" \\c & <d>';
+    expect(readPlist(entitlements(`${folder}/hub.sock`, folder))).toEqual({
+      'com.apple.security.app-sandbox': true,
+      'com.apple.security.temporary-exception.sbpl': [
+        '(allow network-outbound (literal "/Users/me/a \\"b\\" \\\\c & <d>/hub.sock"))',
+        '(allow file-read* (literal "/Users/me/a \\"b\\" \\\\c & <d>"))',
+      ],
+    });
+  });
+
+  it('the app knows its id, its build and the socket, and stays out of the Dock', (test) => {
+    needsMac(test);
+    const sock = '/Users/me/R&D/hub.sock';
+    expect(readPlist(infoPlist({ id: ID, sock, build: 42 }))).toMatchObject({
+      CFBundleIdentifier: ID,
+      CFBundleVersion: '42',
+      AsyncPromptsSocket: sock,
+      LSUIElement: true,
+      LSMinimumSystemVersion: '26.0',
+    });
+  });
+});
+
+describe('checkSetup', () => {
+  const ready = {
+    platform: 'darwin',
+    macos: '26.0',
+    swift: 'Apple Swift version 6.2 (swiftlang-6.2)',
+    sock: SOCK,
+  };
+
+  it('finds nothing wrong on a Mac that is ready', () => {
+    expect(checkSetup(ready)).toEqual([]);
+    expect(checkSetup({ ...ready, macos: '27.3.1' })).toEqual([]);
+  });
+
+  it('says only that it needs a Mac on another system', () => {
+    expect(checkSetup({ platform: 'linux', macos: '', swift: undefined, sock: SOCK })).toEqual([
+      'The desktop app needs a Mac.',
+    ]);
+  });
+
+  it('names the macOS it needs and the one it found', () => {
+    expect(checkSetup({ ...ready, macos: '15.6' })).toEqual([
+      'The desktop app needs macOS 26 or later; this Mac has 15.6.',
+    ]);
+  });
+
+  it("says how to get Apple's command line tools, or newer ones", () => {
+    expect(checkSetup({ ...ready, swift: undefined })[0]).toContain('xcode-select --install');
+    const old = checkSetup({ ...ready, swift: 'Apple Swift version 6.1.2 (swiftlang)' });
+    expect(old).toHaveLength(1);
+    expect(old[0]).toContain('6.1.2');
+  });
+
+  it('refuses a socket path over 103 bytes, counting bytes and not letters', () => {
+    const path = (length: number) => `/${'a'.repeat(length - 1)}`;
+    expect(checkSetup({ ...ready, sock: path(103) })).toEqual([]);
+    expect(checkSetup({ ...ready, sock: path(104) })[0]).toContain('104 bytes');
+    expect(checkSetup({ ...ready, sock: `/${'é'.repeat(52)}` })[0]).toContain('105 bytes');
+  });
+
+  it('lists every problem at once', () => {
+    expect(checkSetup({ ...ready, macos: '15.6', swift: undefined })).toHaveLength(2);
+  });
+});
+
+describe('building, installing and removing', () => {
+  beforeEach(needsMac);
+  const opts = () => ({ id: ID, folder: join(dir, 'Applications'), containers: join(dir, 'C') });
+
+  it('a data folder with too long a path stops everything before anything is made', async () => {
+    const home = join(dir, 'x'.repeat(100));
+    await expect(build({ home, out: join(dir, 'out'), id: ID })).rejects.toThrow(/bytes/);
+    await expect(install({ ...opts(), home })).rejects.toThrow(/bytes/);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it("another program's app with the same name is neither replaced nor deleted", async () => {
+    const app = fakeApp('com.example.other');
+    await expect(install({ ...opts(), home: join(dir, 'home') })).rejects.toThrow(
+      /com\.example\.other/,
+    );
+    await expect(remove(opts(), () => {})).rejects.toThrow(/com\.example\.other/);
+    expect(existsSync(join(app, 'Contents', 'Info.plist'))).toBe(true);
+  });
+
+  it('removing says what it deletes first, and leaves everything else', async () => {
+    const app = fakeApp(ID);
+    const storage = join(dir, 'C', ID);
+    const other = join(dir, 'C', 'com.example.other');
+    mkdirSync(storage, { recursive: true });
+    mkdirSync(other);
+    const said: string[] = [];
+    await remove(opts(), (line) => {
+      if (line.includes(app)) expect(existsSync(app)).toBe(true);
+      if (line.includes(storage)) expect(existsSync(storage)).toBe(true);
+      said.push(line);
+    });
+    expect(said.join('\n')).toContain(app);
+    expect(said.join('\n')).toContain(storage);
+    expect(existsSync(app)).toBe(false);
+    expect(existsSync(storage)).toBe(false);
+    expect(existsSync(other)).toBe(true);
+  });
+
+  it('says what is left when macOS protects the storage', async () => {
+    const app = fakeApp(ID);
+    const storage = join(dir, 'C', ID);
+    mkdirSync(storage, { recursive: true });
+    chmodSync(join(dir, 'C'), 0o500);
+    await expect(remove(opts(), () => {})).rejects.toThrow(
+      `Move it to the Trash in Finder: ${storage}`,
+    );
+    chmodSync(join(dir, 'C'), 0o700);
+    expect(existsSync(app)).toBe(false);
+  });
+
+  it('removing what is not there says so', async () => {
+    const said: string[] = [];
+    await remove(opts(), (line) => said.push(line));
+    expect(said).toEqual(['The desktop app is not installed.']);
+  });
+});

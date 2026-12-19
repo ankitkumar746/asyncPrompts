@@ -1,0 +1,49 @@
+name: Desktop
+
+# Not a required check: pull requests that don't touch these files never wait
+# for a Mac.
+on:
+  pull_request:
+    paths:
+      - desktop/**
+      - scripts/desktop*
+      - src/hub/desk.ts
+      - src/hub/protocol.ts
+  push:
+    branches: [main]
+    paths:
+      - desktop/**
+      - scripts/desktop*
+      - src/hub/desk.ts
+      - src/hub/protocol.ts
+
+# Read-only token: this workflow never writes to the repo. Plain
+# `pull_request` (not `pull_request_target`) runs fork PRs without secrets.
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      # Actions pinned to commit SHAs (tag in the comment).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # The main CI runs on Linux, which skips the tests that need a Mac.
+      - run: npx vitest run scripts/desktop.test.ts
+      - run: swift test --package-path desktop
+      # Builds and signs; installs and opens nothing.
+      - run: npm run desktop -- --out "$RUNNER_TEMP/desktop"
+        env:
+          ASYNC_PROMPTS_HOME: ${{ runner.temp }}/home
