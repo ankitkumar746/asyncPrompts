@@ -1,0 +1,88 @@
+{
+  "t": "reply",
+  "id": 12,
+  "ok": true,
+  "result": {
+    "id": "shop-name",
+    "kind": "question",
+    "title": "Is “Corner” final?",
+    "agentPriority": {
+      "level": 2,
+      "reason": "Needed soon.",
+      "at": 1750000000000
+    },
+    "owner": "claude",
+    "background": "The name goes on every page. “Café” is taken.",
+    "recommendation": "A short name.",
+    "impact": "I register the domain.",
+    "body": "| Name | Free |\n|---|---|\n| Corner | yes |",
+    "otherFacts": [
+      "Two letters are never free."
+    ],
+    "optionsVersion": 1,
+    "group": "Launch",
+    "thread": [
+      {
+        "id": "m1",
+        "seq": 1,
+        "at": 1750000000000,
+        "author": "agent",
+        "event": "post",
+        "attachments": [
+          {
+            "id": "0123456789abcdef0123456789abcdef",
+            "name": "plan.png",
+            "mime": "image/png",
+            "size": 12
+          }
+        ]
+      },
+      {
+        "id": "m7",
+        "seq": 7,
+        "at": 1750000000000,
+        "author": "human",
+        "event": "reply",
+        "text": "Corner",
+        "clientId": "a1",
+        "delivery": "pending"
+      },
+      {
+        "id": "m8",
+        "seq": 8,
+        "at": 1750000000000,
+        "author": "agent",
+        "event": "reply",
+        "text": "Registering it.",
+        "changes": [
+          "title",
+          "priority"
+        ],
+        "work": "blocked",
+        "priority": {
+          "level": 2,
+          "reason": "Needed soon."
+        }
+      }
+    ],
+    "resolution": {
+      "state": "open"
+    },
+    "work": {
+      "state": "blocked",
+      "note": "Waiting for the payment answer.",
+      "blockedBy": "payment",
+      "at": 1750000000000
+    },
+    "createdAt": 1750000000000,
+    "updatedAt": 1750000000000,
+    "version": 3,
+    "status": "awaiting_agent",
+    "ownerGone": true,
+    "summaryView": {
+      "folded": [],
+      "unavailable": "short"
+    },
+    "cut": true
+  }
+}

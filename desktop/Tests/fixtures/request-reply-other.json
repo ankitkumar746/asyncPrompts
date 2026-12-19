@@ -1,0 +1,13 @@
+{
+  "t": "do",
+  "project": "0e274ce4f91e7158",
+  "action": {
+    "do": "reply",
+    "item": "payment",
+    "input": {
+      "clientId": "b2",
+      "other": "Cash"
+    }
+  },
+  "id": 5
+}

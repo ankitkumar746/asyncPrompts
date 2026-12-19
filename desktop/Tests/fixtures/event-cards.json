@@ -1,0 +1,14 @@
+{
+  "t": "event",
+  "event": "cards",
+  "project": "0e274ce4f91e7158",
+  "data": [
+    "shop-name",
+    "payment",
+    "countries",
+    "dark-mode",
+    "speed",
+    "old-result",
+    "you-claude-1"
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "t": "reply",
+  "id": 8,
+  "ok": true,
+  "result": {
+    "item": {
+      "id": "dark-mode",
+      "kind": "suggestion",
+      "title": "Add a dark mode?",
+      "owner": "claude",
+      "optionsVersion": 1,
+      "thread": [
+        {
+          "id": "m4",
+          "seq": 4,
+          "at": 1750000000000,
+          "author": "agent",
+          "event": "post"
+        },
+        {
+          "id": "m10",
+          "seq": 10,
+          "at": 1750000000000,
+          "author": "human",
+          "event": "reply",
+          "verdict": "approve",
+          "clientId": "a3",
+          "delivery": "pending"
+        },
+        {
+          "id": "m11",
+          "seq": 11,
+          "at": 1750000000000,
+          "author": "agent",
+          "event": "resolve_propose",
+          "text": "Dark mode is in."
+        },
+        {
+          "id": "m18",
+          "seq": 18,
+          "at": 1750000000000,
+          "author": "human",
+          "event": "resolve_decline",
+          "clientId": "b5",
+          "delivery": "pending"
+        }
+      ],
+      "resolution": {
+        "state": "open"
+      },
+      "createdAt": 1750000000000,
+      "updatedAt": 1750000000000,
+      "version": 4,
+      "status": "awaiting_agent",
+      "ownerGone": true,
+      "summaryView": {
+        "folded": [],
+        "unavailable": "short"
+      }
+    }
+  }
+}
