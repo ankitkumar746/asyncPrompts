@@ -11,13 +11,18 @@ struct Overlay: View {
 
   static let footHeight: CGFloat = 40
   static let footGap: CGFloat = 14
+  /// Above the front card, for what shows of the cards behind it.
+  private static let behind: CGFloat = 128
 
   @Environment(WindowParts.self) private var window
 
   private var width: CGFloat { min(820, (size.width - 2 * left) * 0.82) }
 
   var body: some View {
-    let headline = Headline(desk, hub: window.hub, isLoaded: window.visit.isLoaded)
+    let isStack = window.board.arrangement == .stack
+    let headline = Headline(
+      desk, hub: window.hub, isLoaded: window.visit.isLoaded,
+      isStackEmpty: isStack ? window.board.slots.isEmpty : nil)
     ZStack(alignment: .top) {
       Color.black.opacity(0.001).onTapGesture { window.close() }.accessibilityHidden(true)
       VStack(spacing: 0) {
@@ -32,8 +37,14 @@ struct Overlay: View {
           Text(verbatim: instead).font(Type.serif(22)).foregroundStyle(.white).shade()
             .padding(.top, 60)
         }
-        FadedList(desk: desk, width: width)
-          .padding(.bottom, floor + Self.footHeight + Self.footGap)
+        Group {
+          if isStack {
+            StackView(desk: desk, width: width).padding(.top, Self.behind)
+          } else {
+            FadedList(desk: desk, width: width)
+          }
+        }
+        .padding(.bottom, floor + Self.footHeight + Self.footGap)
       }
       .padding(.top, 48)
       VStack(spacing: Self.footGap) {
@@ -42,6 +53,11 @@ struct Overlay: View {
         KeyRow()
       }
       .padding(.bottom, floor)
+      HStack {
+        SideIcons().padding(.leading, left)
+        Spacer()
+      }
+      .frame(maxHeight: .infinity)
     }
     .frame(width: size.width, height: size.height)
     .environment(\.colorScheme, .light).buttonStyle(.plain)
@@ -59,7 +75,7 @@ private struct OtherProjects: View {
     HStack(spacing: 12) {
       ForEach(others.prefix(3), id: \.key) { project in
         Button {
-          window.visit.show(project.key)
+          window.show(project.key)
         } label: {
           Text(verbatim: "\(project.needs) more in \(project.name)").underline().lineLimit(1)
         }
@@ -73,9 +89,21 @@ private struct OtherProjects: View {
 
 /// The keys that work here, under the line.
 private struct KeyRow: View {
+  @Environment(WindowParts.self) private var window
+
+  private var isStack: Bool { window.board.arrangement == .stack }
+  private var keys: [(key: String, does: String)] {
+    let always = [("⌘ ↵", "send"), ("esc", "back to work")]
+    guard isStack else { return always }
+    let front = window.board.slots.first?.item
+    let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
+    let pick = options > 0 && front?.proposesToClose == false ? [("1–\(min(9, options))", "pick")] : []
+    return pick + [always[0], ("scroll", "next or last card"), always[1]]
+  }
+
   var body: some View {
     HStack(spacing: 8) {
-      ForEach([("⌘ ↵", "send"), ("esc", "back to work")], id: \.0) { key, does in
+      ForEach(keys, id: \.key) { key, does in
         Text(verbatim: key).font(Type.mono(12)).foregroundStyle(Type.ink2)
           .padding(.horizontal, 6).padding(.vertical, 2)
           .background(Type.paper, in: .rect(cornerRadius: 5))
@@ -85,6 +113,9 @@ private struct KeyRow: View {
     .font(Type.ui(14)).foregroundStyle(.white).padding(.leading, 12).padding(.trailing, 6)
     .frame(height: Overlay.footHeight).background(Glass(radius: 14))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel("Command Return sends the card you are on. Escape goes back to work.")
+    .accessibilityLabel(
+      "Command Return sends the card you are on. "
+        + (isStack ? "The arrow keys bring the next or the last card. " : "")
+        + "Escape goes back to work.")
   }
 }

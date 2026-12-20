@@ -1,0 +1,138 @@
+import AppKit
+import Carbon.HIToolbox
+import DeskCore
+
+/// Keys, swipes and clicks in the cards' window.
+extension CardsWindow {
+  /// A click during a flip is for the card itself, not for its picture.
+  func showRealCards() {
+    guard parts?.isTurning == true else { return }
+    stage?.finish()
+    panel?.contentView?.layoutSubtreeIfNeeded()
+  }
+
+  /// The field you type in.
+  private var field: NSTextView? {
+    (panel?.firstResponder as? NSTextView).flatMap { $0.isEditable ? $0 : nil }
+  }
+
+  // MARK: keys
+
+  /// True when the key was meant for the window, not for what is in it.
+  func press(_ event: NSEvent) -> Bool {
+    guard visit.isOpen else { return true }  // Kept out of sight, it has no use for keys.
+    let field = field
+    let meaning = WindowKey(
+      Self.key(event), in: board.arrangement,
+      command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
+      typing: field != nil, composing: field?.hasMarkedText() == true)
+    if meaning != .close, field == nil || meaning == .send, !board.accepts(meaning.rule) {
+      return true
+    }
+    switch meaning {
+    case .close: close()
+    case .send:
+      showRealCards()
+      Task { await board.sendInUse() }
+    case .newLine: field?.insertNewlineIgnoringFieldEditor(nil)
+    case .scroll(let scroll): scrollList(scroll)
+    case .flip(let next):
+      // Held down, the key turns one card after the other.
+      if !event.isARepeat || parts?.isTurning == false { parts?.flip(next: next) }
+    case .pick(let number):
+      showRealCards()
+      parts?.pickedByKey = board.pick(number: number)
+    case .ignored: break
+    case .passedOn: return false
+    }
+    return true
+  }
+
+  private func scrollList(_ scroll: WindowKey.Scroll) {
+    guard let list = panel?.list, let content = list.documentView else { return }
+    let seen = list.contentView.bounds
+    // Less than all of it, so you see where you were.
+    let page = max(seen.height - 160, seen.height / 2)
+    let step: CGFloat =
+      switch scroll {
+      case .lineUp: -60
+      case .lineDown: 60
+      case .pageUp: -page
+      case .pageDown: page
+      }
+    let end = max(0, content.frame.height - seen.height)
+    list.contentView.scroll(to: NSPoint(x: seen.minX, y: min(end, max(0, seen.minY + step))))
+    list.reflectScrolledClipView(list.contentView)
+  }
+
+  private static func key(_ event: NSEvent) -> WindowKey.Key {
+    switch Int(event.keyCode) {
+    case kVK_Escape: .escape
+    case kVK_Return, kVK_ANSI_KeypadEnter: .enter
+    case kVK_UpArrow: .up
+    case kVK_DownArrow: .down
+    case kVK_LeftArrow: .left
+    case kVK_RightArrow: .right
+    case kVK_PageUp: .pageUp
+    case kVK_PageDown: .pageDown
+    default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
+    }
+  }
+
+  // MARK: swipes and the mouse wheel
+
+  /// True when it was meant for the stack, not for a text under the pointer.
+  func swipe(_ event: NSEvent) -> Bool {
+    guard visit.isOpen, board.arrangement == .stack else { return false }
+    // As the fingers move, whichever way the texts follow them.
+    let distance =
+      event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+    let part: Swipe.Part =
+      if event.momentumPhase != [] {
+        .glide
+      } else if event.phase == [] {
+        .wheel
+      } else {
+        event.phase == .began ? .began : .moved
+      }
+    let meaning = swipe.turn(
+      part, by: distance, at: event.timestamp, overText: isOverText(event.locationInWindow))
+    switch meaning {
+    case .flip(let next): parts?.flip(next: next)
+    case .passedOn: return false
+    case .ignored: break
+    }
+    return true
+  }
+
+  /// Over the front card while its text is too long for it, or over the field
+  /// you type in.
+  private func isOverText(_ pointer: NSPoint) -> Bool {
+    if let field, field.convert(field.bounds, to: nil).contains(pointer) { return true }
+    guard let panel, panel.canScroll, let card = parts?.places[.front] else { return false }
+    return card.contains(CGPoint(x: pointer.x, y: panel.frame.height - pointer.y))
+  }
+}
+
+extension WindowKey {
+  fileprivate var rule: KeyRule.Key {
+    switch self {
+    case .send, .pick: .answer
+    case .flip: .flip
+    case .close, .newLine, .scroll, .ignored, .passedOn: .other
+    }
+  }
+}
+
+extension Panel {
+  private var overflow: CGFloat {
+    guard let list, let text = list.documentView else { return 0 }
+    return text.frame.height - list.contentView.bounds.height
+  }
+  var canScroll: Bool { overflow > 1 }
+
+  var scrolled: Scrolled {
+    let by = list?.contentView.bounds.minY ?? 0
+    return Scrolled(by: max(0, by), isAtEnd: by > overflow - 1)
+  }
+}

@@ -20,7 +20,7 @@ public struct StackMove: Equatable, Sendable {
 /// Shows what happens on the board, with motion.
 @MainActor public protocol Stage: AnyObject {
   /// The answer on this card goes to the hub now.
-  func willSend(_ id: String)
+  func willSend(_ item: Item)
   /// It did not arrive, or the card stays where it is.
   func stays(_ id: String)
   func moved(_ move: StackMove)
@@ -38,6 +38,15 @@ extension Board {
     let closing = desk.resolved.filter { leaving.contains($0.id) }
     return stack.slots((desk.needs + desk.working + closing).filter(desk.shows))
   }
+
+  /// How many cards wait behind the front one, also those that can't be seen.
+  public var behind: Int {
+    guard !slots.isEmpty, let project = desk.current, let stack = stacks[project] else { return 0 }
+    return Set(shown(desk.needs + desk.working)).intersection(stack.ids).count - 1
+  }
+
+  /// The cursor is in a card.
+  public var isWriting: Bool { held != nil }
 
   public func show(_ arrangement: Arrangement) {
     guard arrangement != self.arrangement else { return }

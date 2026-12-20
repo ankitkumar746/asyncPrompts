@@ -84,12 +84,15 @@ struct ListView: View {
       ForEach(section.items, id: \.id) { item in
         Group {
           if window.board.isUnfolded(item) {
-            CardBody(desk: desk, item: item, most: 420)
+            CardBody(desk: desk, item: item, style: .listed)
           } else {
             FoldedCard(item: item)
           }
         }
-        .background(Type.paper, in: .rect(cornerRadius: 16)).transition(.opacity)
+        .background(Type.paper, in: .rect(cornerRadius: 16))
+        // On the card itself, it would keep the list from closing up.
+        .background { Color.clear.spot(.card(item.id), in: window) }
+        .transition(.opacity)
       }
     }
   }

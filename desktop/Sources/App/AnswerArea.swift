@@ -1,10 +1,12 @@
 import DeskCore
 import SwiftUI
 
-/// Where a card is answered: the options, the text field and the buttons.
+/// What a card that can be answered says, and where it is answered: the options,
+/// the text field and the buttons.
 struct AnswerArea: View {
   let desk: Desk
   let item: Item
+  let style: CardBody.Style
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
   @FocusState private var field: Field?
@@ -20,12 +22,47 @@ struct AnswerArea: View {
 
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    let isLong = CardText.isLong(item, in: window)
+    FitColumn {
+      if style == .listed {
+        // Beside the text, not in it, so a long text can't hide the options.
+        Scroller(most: CardText.most, isFull: isLong) { CardText(item: item) }
+          .padding(.bottom, 12)
+        choices(draft).padding(.bottom, 12)
+      } else {
+        ScrollViewReader { text in
+          Scroller(isFull: isLong) {
+            VStack(alignment: .leading, spacing: 12) {
+              CardText(item: item)
+              choices(draft)
+            }
+          }
+          .onChange(of: window.pickedByKey) { window.pickedByKey.map { text.scrollTo($0) } }
+        }
+        .padding(.bottom, 12).givesWay()
+      }
+      foot(draft, optionsChanged: optionsChanged)
+    }
+    .onChange(of: field) {
+      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
+    }
+    // Resolved by someone else, or scrolled away: the cursor went with it.
+    .onDisappear { if !isPicture { board.leave(item.id) } }
+  }
+
+  private func choices(_ draft: Draft) -> some View {
     VStack(alignment: .leading, spacing: 12) {
       if item.proposesToClose {
         proposal
       } else {
         options(draft)
       }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func foot(_ draft: Draft, optionsChanged: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
       if optionsChanged {
         Trouble(words: "Claude changed this card since you picked. Check it and pick again.")
       }
@@ -59,11 +96,7 @@ struct AnswerArea: View {
         Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
       }
     }
-    .onChange(of: field) {
-      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
-    }
-    // Resolved by someone else, or scrolled away: the cursor went with it.
-    .onDisappear { if !isPicture { board.leave(item.id) } }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func click(into field: Field) -> some Gesture {
@@ -80,7 +113,9 @@ struct AnswerArea: View {
       OptionRow(label: "Approve", isOn: draft.verdict == .approve) {
         board.pick(.approve, on: item)
       }
+      .id(Verdict.approve.rawValue)
       OptionRow(label: "Reject", isOn: draft.verdict == .reject) { board.pick(.reject, on: item) }
+        .id(Verdict.reject.rawValue)
     } else {
       let picksMany = item.kind == .multiChoice
       ForEach(item.options ?? [], id: \.id) { option in
@@ -142,6 +177,7 @@ struct AnswerArea: View {
     let isSending = desk.isSending(item.id)
     switch shown {
     case .send:
+      if style != .listed { AnswerButton(label: "Later") { _ in true } press: { window.flip(next: true) } }
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),

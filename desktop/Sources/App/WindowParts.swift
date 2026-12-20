@@ -1,6 +1,5 @@
 import DeskCore
-import Foundation
-import Observation
+import SwiftUI
 
 /// What the views of one window share, besides the desk.
 @Observable final class WindowParts {
@@ -12,6 +11,29 @@ import Observation
   @ObservationIgnored var close: () -> Void = {}
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
+  /// The cards of the stack move as pictures now, and the real ones are hidden.
+  var isMoving = false
+  /// The stack before it turned, while its real cards are not built anew yet.
+  var old: [Slot]?
+  /// The new front card, still hidden, has no place to answer in yet.
+  var isHalfBuilt = false
+  /// What you see is not the stack as it is now.
+  var isTurning: Bool { isMoving || old != nil }
+  /// Something whose place in the window is needed for a motion.
+  enum Spot: Hashable {
+    /// The room of the stack, below the edges of the cards behind.
+    case stack
+    case front, working, resolved
+    /// A card in the list.
+    case card(String)
+  }
+  /// From the window's upper left corner.
+  @ObservationIgnored var places: [Spot: CGRect] = [:]
+  /// The option picked last with a key, to bring into sight.
+  var pickedByKey: String?
+  /// Takes the cursor out of its field, which then hands over letters that are
+  /// still being put together.
+  @ObservationIgnored var releaseField: () -> Void = {}
   /// What the tab knows of the hub.
   var hub: TabStatus.Hub
 
@@ -26,5 +48,46 @@ import Observation
     self.pictures = pictures
     self.hub = hub
     sight = Sight(board.desk)
+  }
+
+  // MARK: what takes the card you may be writing on out of sight
+
+  func show(_ project: String) {
+    releaseField()
+    visit.show(project)
+  }
+  func show(_ arrangement: Arrangement) {
+    releaseField()
+    board.show(arrangement)
+  }
+  func flip(next: Bool) {
+    releaseField()
+    board.flip(next: next)
+  }
+  func bring(_ card: String) {
+    releaseField()
+    board.bring(card)
+  }
+}
+
+extension View {
+  /// Keeps `WindowParts.places` up to date.
+  func spot(_ spot: WindowParts.Spot, in window: WindowParts) -> some View {
+    modifier(SpotKeeper(spot: spot, window: window))
+  }
+}
+
+private struct SpotKeeper: ViewModifier {
+  let spot: WindowParts.Spot
+  let window: WindowParts
+  @Environment(\.isPicture) private var isPicture
+
+  func body(content: Content) -> some View {
+    content.onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      // What lies somewhere in a picture is not in the window.
+      if !isPicture { window.places[spot] = $0 }
+    }
   }
 }

@@ -17,14 +17,16 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     var isSolid: Bool
   }
 
-  private let board: Board
-  private let visit: Visit
+  let board: Board
+  let visit: Visit
   private let pictures: Pictures
   /// The app's own check runs: take no keys or clicks from the person at the Mac.
   private let isChecking: Bool
 
   private(set) var panel: Panel?
   private(set) var parts: WindowParts?
+  private(set) var stage: StackStage?
+  var swipe = Swipe()
   private var place: Place?
   /// Where to open. The app's own check can change it.
   var findPlace = CardsWindow.placeInSight
@@ -61,6 +63,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     guard visit.isOpen, let panel else { return }
     // A field hands over letters that are still being put together.
     panel.makeFirstResponder(nil)
+    stage?.cleared()
     parts?.sight.isHidden = true
     visit.close()
     // What you type from now on is for the app you work in. Only a window that
@@ -79,12 +82,16 @@ final class CardsWindow: NSObject, NSWindowDelegate {
   func takeDown() {
     guard let panel else { return }
     parts?.sight.end()
+    stage?.cleared()
     panel.delegate = nil
     panel.onKey = nil
+    panel.onSwipe = nil
+    panel.onClick = nil
     panel.orderOut(nil)
     panel.contentView = nil
     self.panel = nil
     parts = nil
+    stage = nil
     place = nil
   }
 
@@ -110,12 +117,21 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     let parts = WindowParts(board, visit: visit, pictures: pictures, hub: hub)
     parts.close = { [weak self] in self?.close() }
     let panel = Panel(level: .statusBar)
+    parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }
     panel.hasShadow = false
     panel.title = "asyncPrompts"  // for VoiceOver
     panel.delegate = self
     panel.onKey = { [weak self] in self?.press($0) ?? false }
+    panel.onSwipe = { [weak self] in self?.swipe($0) ?? false }
+    panel.onClick = { [weak self] in self?.showRealCards() }
     panel.setFrame(place.screen, display: false)
-    panel.contentView = Self.content(of: parts, in: place)
+    let motion = Motion(frame: NSRect(origin: .zero, size: place.screen.size))
+    let root = Self.content(of: parts, in: place)
+    root.addSubview(motion)
+    panel.contentView = root
+    let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.scrolled ?? Scrolled() }
+    board.stage = stage
+    self.stage = stage
     self.parts = parts
     self.panel = panel
     self.place = place
@@ -173,55 +189,5 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     blur.appearance = NSAppearance(named: .darkAqua)
     blur.alphaValue = 0.3
     return [blur, sheet]
-  }
-
-  // MARK: keys
-
-  /// True when the key was meant for the window, not for what is in it.
-  private func press(_ event: NSEvent) -> Bool {
-    guard visit.isOpen else { return true }  // Kept out of sight, it has no use for keys.
-    let field = (panel?.firstResponder as? NSTextView).flatMap { $0.isEditable ? $0 : nil }
-    let meaning = WindowKey(
-      Self.key(event), in: .all, command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
-      typing: field != nil, composing: field?.hasMarkedText() == true)
-    switch meaning {
-    case .close: close()
-    case .send: Task { await board.sendInUse() }
-    case .newLine: field?.insertNewlineIgnoringFieldEditor(nil)
-    case .scroll(let scroll): scrollList(scroll)
-    case .flip, .pick, .ignored: break
-    case .passedOn: return false
-    }
-    return true
-  }
-
-  private func scrollList(_ scroll: WindowKey.Scroll) {
-    guard let list = panel?.list, let content = list.documentView else { return }
-    let seen = list.contentView.bounds
-    let step: CGFloat =
-      switch scroll {
-      case .lineUp: -60
-      case .lineDown: 60
-      // Less than all of it, so you see where you were.
-      case .pageUp: 160 - seen.height
-      case .pageDown: seen.height - 160
-      }
-    let end = max(0, content.frame.height - seen.height)
-    list.contentView.scroll(to: NSPoint(x: seen.minX, y: min(end, max(0, seen.minY + step))))
-    list.reflectScrolledClipView(list.contentView)
-  }
-
-  private static func key(_ event: NSEvent) -> WindowKey.Key {
-    switch Int(event.keyCode) {
-    case kVK_Escape: .escape
-    case kVK_Return, kVK_ANSI_KeypadEnter: .enter
-    case kVK_UpArrow: .up
-    case kVK_DownArrow: .down
-    case kVK_LeftArrow: .left
-    case kVK_RightArrow: .right
-    case kVK_PageUp: .pageUp
-    case kVK_PageDown: .pageDown
-    default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
-    }
   }
 }

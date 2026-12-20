@@ -3,43 +3,55 @@ import SwiftUI
 
 /// A whole card: what it says, the conversation, and where it is answered.
 struct CardBody: View {
+  enum Style: Equatable {
+    /// In the list. Only long texts scroll; everything else is always there.
+    case listed
+    /// In front of the stack: it gets no taller than the room it is in, or than
+    /// `room` in a picture, so the options scroll with the text if they must.
+    case front(room: CGFloat?)
+  }
+
   let desk: Desk
   let item: Item
-  /// How tall the middle may get before it scrolls.
-  let most: CGFloat
+  let style: Style
 
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
-  /// The project this view was made for: by the time it leaves, another one
-  /// may be shown. Written out, because the `@State` shorthand needs full Xcode.
-  private let project: State<String>
 
-  init(desk: Desk, item: Item, most: CGFloat) {
-    self.desk = desk
-    self.item = item
-    self.most = most
-    project = State(initialValue: desk.current ?? "")
+  private var room: CGFloat? {
+    if case .front(let room?) = style { room - Self.above - Self.below } else { nil }
   }
+  private static let above: CGFloat = 23
+  private static let below: CGFloat = 26
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 0) {
-      top
-      Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).padding(.top, 13)
-        .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-      if let trouble = window.board.webTrouble[item.id] { Trouble(words: trouble).padding(.top, 8) }
-      if item.isBrief {
-        loading.padding(.top, 8)
-      } else {
-        CardText(item: item, most: most)
-          .padding(.top, 8)
-        if item.status != .resolved { AnswerArea(desk: desk, item: item).padding(.top, 12) }
+    FitColumn(room: room) {
+      VStack(alignment: .leading, spacing: 0) {
+        top
+        Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).padding(.top, 13)
+          .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+        if let trouble = window.board.webTrouble[item.id] {
+          Trouble(words: trouble).padding(.top, 8)
+        }
       }
+      .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+      Group {
+        if item.isBrief {
+          loading
+        } else if item.status == .resolved {
+          Scroller(most: CardText.most, isFull: CardText.isLong(item, in: window)) {
+            CardText(item: item)
+          }
+        } else if isPicture || !window.isHalfBuilt {
+          AnswerArea(desk: desk, item: item, style: style)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading).givesWay()
     }
-    .foregroundStyle(Type.ink).padding(.horizontal, 32).padding(.top, 23).padding(.bottom, 26)
+    .foregroundStyle(Type.ink).padding(.horizontal, 32)
+    .padding(.top, Self.above).padding(.bottom, Self.below)
     .accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: item.shownTitle))
-    // A card in a picture is not on screen.
-    .onAppear { if !isPicture { window.sight.appeared(item.id, in: project.wrappedValue) } }
-    .onDisappear { if !isPicture { window.sight.disappeared(item.id, in: project.wrappedValue) } }
+    .modifier(OnScreen(id: item.id))
   }
 
   private var top: some View {
@@ -74,7 +86,7 @@ struct CardBody: View {
     if let trouble = desk.errors[item.id] {
       HStack(spacing: 12) {
         Trouble(words: trouble)
-        Button("Try again") { window.sight.retry(item.id, in: project.wrappedValue) }
+        Button("Try again") { desk.current.map { window.sight.retry(item.id, in: $0) } }
           .font(Type.ui(14, 500)).foregroundStyle(Type.blue)
       }
     } else {
@@ -83,25 +95,49 @@ struct CardBody: View {
   }
 }
 
+/// Says which cards can be seen, also of a card behind that shows its line.
+struct OnScreen: ViewModifier {
+  let id: String
+  @Environment(WindowParts.self) private var window
+  @Environment(\.isPicture) private var isPicture
+  /// The project this view was made for: by the time it leaves, another one
+  /// may be shown. Written out, because the `@State` shorthand needs full Xcode.
+  private let project = State<String?>(initialValue: nil)
+
+  func body(content: Content) -> some View {
+    content
+      .onAppear {
+        // A card in a picture is not on screen.
+        guard !isPicture, let current = window.board.desk.current else { return }
+        project.wrappedValue = current
+        window.sight.appeared(id, in: current)
+      }
+      .onDisappear { project.wrappedValue.map { window.sight.disappeared(id, in: $0) } }
+  }
+}
+
 /// What the card says, and the conversation about it.
-private struct CardText: View {
+struct CardText: View {
   let item: Item
-  let most: CGFloat
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
 
+  /// How tall it may get in the list before it scrolls.
+  static let most: CGFloat = 420
+
+  /// Each message takes memory, so of many only those in sight are built. A
+  /// stack that does so doesn't know its height; but so many fill any card.
+  static func isLong(_ item: Item, in window: WindowParts) -> Bool {
+    Talk(item, earlier: window.board.earlier(item.id)).shown.count > Talk.step
+  }
+
   var body: some View {
     let talk = Talk(item, earlier: window.board.earlier(item.id))
-    // Each message takes memory, so of many only those in sight are built. A
-    // stack that does so doesn't know its height; but so many fill any card.
-    let isLong = talk.shown.count > Talk.step && !isPicture
-    Scroller(most: most, isFull: isLong) {
-      if isLong {
-        LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }.padding(.vertical, 2)
-      } else {
-        VStack(alignment: .leading, spacing: 12) { texts(talk) }
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
-      }
+    if Self.isLong(item, in: window), !isPicture {
+      LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }.padding(.vertical, 2)
+    } else {
+      VStack(alignment: .leading, spacing: 12) { texts(talk) }
+        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
     }
   }
 
@@ -197,6 +233,7 @@ struct CardPictures: View {
 /// Something that did not work, in plain words. VoiceOver says it when it appears.
 struct Trouble: View {
   let words: String
+  @Environment(\.isPicture) private var isPicture
   var body: some View {
     Label {
       Text(verbatim: words).fixedSize(horizontal: false, vertical: true)
@@ -204,7 +241,7 @@ struct Trouble: View {
       Image(systemName: "exclamationmark.circle")
     }
     .font(Type.ui(14, 500)).foregroundStyle(Type.rgb(0xA8281F))
-    .onAppear { say(words) }
+    .onAppear { if !isPicture { say(words) } }
     .onChange(of: words) { say(words) }
   }
   private func say(_ words: String) { AccessibilityNotification.Announcement(words).post() }

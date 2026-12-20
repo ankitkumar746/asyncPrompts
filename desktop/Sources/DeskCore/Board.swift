@@ -216,8 +216,10 @@ import Observation
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
   private func finish(_ id: String, _ answer: () async -> Void) async {
-    guard let project = desk.current, open(id) != nil, leaving.insert(id).inserted else { return }
-    stage?.willSend(id)
+    guard let project = desk.current, let item = open(id), leaving.insert(id).inserted else {
+      return
+    }
+    stage?.willSend(item)
     await answer()
     // Other cards may be shown by now.
     guard project == desk.current, leaving.contains(id) else { return }

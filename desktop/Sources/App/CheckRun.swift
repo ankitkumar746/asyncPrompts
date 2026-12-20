@@ -12,8 +12,10 @@ final class CheckRun {
     var text = ""
     var picture: PictureOrder?
     var mouse: MouseOrder?
+    var swipe: SwipeOrder?
+    var moments: [Double]?
 
-    enum CodingKeys: CodingKey { case `do`, card, text, picture, mouse }
+    enum CodingKeys: CodingKey { case `do`, card, text, picture, mouse, swipe, moments }
     init(from decoder: any Decoder) throws {
       let from = try decoder.container(keyedBy: CodingKeys.self)
       `do` = try from.decode(String.self, forKey: .do)
@@ -21,11 +23,15 @@ final class CheckRun {
       text = try from.decodeIfPresent(String.self, forKey: .text) ?? ""
       picture = try from.decodeIfPresent(PictureOrder.self, forKey: .picture)
       mouse = try from.decodeIfPresent(MouseOrder.self, forKey: .mouse)
+      swipe = try from.decodeIfPresent(SwipeOrder.self, forKey: .swipe)
+      moments = try from.decodeIfPresent([Double].self, forKey: .moments)
     }
   }
 
-  /// A click on the list, at a pixel of its `live` picture.
+  /// A click on the list, at a pixel of its `live` picture; or in the window, at
+  /// a point from its upper left corner.
   private struct MouseOrder: Decodable {
+    var inWindow: Bool?
     var x: CGFloat
     var y: CGFloat
     /// 2 for the second click of a double-click.
@@ -38,6 +44,7 @@ final class CheckRun {
 
   /// How often the hub has sent cards.
   private var cardsHeard = 0
+  private var frames: FrameCount?
 
   private init(_ app: AppDelegate) {
     self.app = app
@@ -97,6 +104,26 @@ final class CheckRun {
       guard let picture = order.picture, let parts = app.window.parts else { return "none" }
       return picture.draw(parts, in: app.window.panel) ?? "none"
     case ("state", _): return try state()
+    case ("arrange", _):
+      guard let arrangement = Arrangement(rawValue: order.text) else { return "none" }
+      if let parts = app.window.parts { parts.show(arrangement) } else { board.show(arrangement) }
+    case ("flip", _): app.window.parts?.flip(next: order.text != "last")
+    case ("bring", let item?): app.window.parts?.bring(item.id)
+    case ("swipe", _): return "\(order.swipe.map { $0.send(to: app.window.panel) } ?? false)"
+    case ("moments", _):
+      guard let parts = app.window.parts, let panel = app.window.panel else { return "none" }
+      app.window.stage?.finish()
+      return await Moments(parts, in: panel).draw(order.moments ?? []) { [board] in
+        if let item { await board.send(item.id) } else { parts.flip(next: order.text != "last") }
+      }
+    case ("listen", _): Spoken.listen()
+    case ("spoken", _): return Spoken.all(in: app.window.panel?.contentView)
+    case ("act", _): return "\(Spoken.act(order.text, in: app.window.panel?.contentView))"
+    case ("calm", _): app.window.stage?.isCalm = { order.text == "on" }
+    case ("count frames", _): frames = FrameCount(in: app.window.panel)
+    case ("frames", _):
+      defer { frames = nil }
+      return frames?.end() ?? "none"
     case ("focus", _): return "\(focus(hint: order.text))"
     case ("pick", let item?):
       if let verdict = Verdict(rawValue: order.text) {
@@ -136,7 +163,8 @@ final class CheckRun {
     let keys: [String: (code: UInt16, letters: String)] = [
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
-      "x": (7, "x"),
+      "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
+      "right": (124, "\u{f703}"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -153,9 +181,13 @@ final class CheckRun {
   /// Waits in the app's own queue like a click of the person, whose pointer
   /// stays where it is.
   private func press(_ mouse: MouseOrder) -> Bool {
-    guard let panel = app.window.panel, let cards = panel.list?.documentView else { return false }
-    let scale = panel.backingScaleFactor
-    let place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
+    guard let panel = app.window.panel else { return false }
+    var place = NSPoint(x: mouse.x, y: panel.frame.height - mouse.y)
+    if mouse.inWindow != true {
+      guard let cards = panel.list?.documentView else { return false }
+      let scale = panel.backingScaleFactor
+      place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
+    }
     for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
       guard
         let event = NSEvent.mouseEvent(
@@ -200,6 +232,17 @@ final class CheckRun {
   private struct State: Encodable {
     var isOpen: Bool
     var isVisible: Bool
+    var arrangement: String
+    /// The cards of the stack that can be seen, as `id role`.
+    var stack: [String]
+    /// How many cards wait behind the front one.
+    var behind: Int
+    /// Pictures play instead of the real cards.
+    var isMoving: Bool
+    /// The layers of pictures that are there.
+    var moving: Int
+    /// Where the front card lies in the window: left, top, width, height.
+    var front: [Double]
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
@@ -226,10 +269,19 @@ final class CheckRun {
   }
 
   private func state() throws -> String {
-    let headline = Headline(desk, hub: app.window.hub, isLoaded: app.visit.isLoaded)
+    let headline = Headline(
+      desk, hub: app.window.hub, isLoaded: app.visit.isLoaded,
+      isStackEmpty: board.arrangement == .stack ? board.slots.isEmpty : nil)
     let cards = desk.needs + desk.working + desk.resolved
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
+      arrangement: board.arrangement.rawValue,
+      stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
+      isMoving: app.window.parts?.isTurning == true,
+      moving: app.window.panel?.motion?.canvas.sublayers?.count ?? 0,
+      front: app.window.parts?.places[.front].map {
+        [$0.minX, $0.minY, $0.width, $0.height].map(Double.init)
+      } ?? [],
       window: app.window.panel?.windowNumber,
       project: desk.projects.first { $0.key == desk.current }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
@@ -260,7 +312,7 @@ final class CheckRun {
     return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
   }
 
-  private static var processor: Double {
+  static var processor: Double {
     var used = rusage()
     getrusage(RUSAGE_SELF, &used)
     let seconds = used.ru_utime.tv_sec + used.ru_stime.tv_sec

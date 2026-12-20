@@ -6,6 +6,10 @@ final class Panel: NSPanel {
   var takesKeys = false
   /// Looks at each key press first; true when it was meant for the window itself.
   var onKey: ((NSEvent) -> Bool)?
+  /// The same for the mouse wheel and for swipes.
+  var onSwipe: ((NSEvent) -> Bool)?
+  /// Told of each click before anything else is.
+  var onClick: (() -> Void)?
 
   override var canBecomeKey: Bool { takesKeys }
   override var canBecomeMain: Bool { false }
@@ -23,7 +27,7 @@ final class Panel: NSPanel {
     animationBehavior = .none
   }
 
-  /// The list of cards: the outermost scroll view.
+  /// The list of cards, or the front card's text: the outermost scroll view.
   var list: NSScrollView? {
     func find(in view: NSView) -> NSScrollView? {
       (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first
@@ -32,7 +36,12 @@ final class Panel: NSPanel {
   }
 
   override func sendEvent(_ event: NSEvent) {
-    if event.type == .keyDown, onKey?(event) == true { return }
+    switch event.type {
+    case .keyDown where onKey?(event) == true: return
+    case .scrollWheel where onSwipe?(event) == true: return
+    case .leftMouseDown: onClick?()
+    default: break
+    }
     super.sendEvent(event)
   }
 }

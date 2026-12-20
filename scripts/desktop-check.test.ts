@@ -32,6 +32,7 @@ import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
+import { stackChecks } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
 import { checkFolderPrefix, removeLeftovers } from './desktop-leftovers.js';
 
@@ -305,7 +306,20 @@ describe('the built Mac app', () => {
   });
 });
 
-describe("the cards' window", () => {
+// Before anything has chosen "All cards", so it also shows what comes first.
+stackChecks({
+  dir: () => dir,
+  home: () => home,
+  app: () => app,
+  skipped,
+  ask,
+  call,
+  card,
+  stopHub: () => end(hub),
+  startHub,
+});
+
+describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;
   let claude: HubClient;
   let folder: string;
@@ -396,6 +410,7 @@ describe("the cards' window", () => {
     driven = new DrivenApp(app);
     started.push(driven.process);
     await until(() => expect(driven.said.at(-1)).toMatch(/^tab \d+:/), 30_000);
+    await driven.tell('arrange', { text: 'all' });
   }
 
   beforeAll(async () => {

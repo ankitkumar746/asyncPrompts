@@ -18,6 +18,17 @@ export interface Draft {
 export interface AppState {
   isOpen: boolean;
   isVisible: boolean;
+  arrangement: 'stack' | 'all';
+  /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
+  stack: string[];
+  /** How many cards wait behind the front one. */
+  behind: number;
+  /** Pictures play instead of the real cards. */
+  isMoving: boolean;
+  /** The layers of pictures that are there. */
+  moving: number;
+  /** Where the front card lies in the window: left, top, width, height. */
+  front: number[];
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
@@ -61,10 +72,35 @@ export interface PictureOrder {
 
 /** A click on the list, at a pixel of its `live` picture. */
 export interface MouseOrder {
+  /** Or at a point of the window, from its upper left corner. */
+  inWindow?: boolean;
   x: number;
   y: number;
   /** 2 for the second click of a double-click. */
   click: 1 | 2;
+}
+
+/** Fingers on a trackpad, or a mouse wheel, at a point of the window. */
+export interface SwipeOrder {
+  x: number;
+  y: number;
+  /** Points for each step; less than 0 when the fingers move up. */
+  by: number;
+  steps: number;
+  /** Steps of the glide after the fingers are lifted. */
+  glide: number;
+  wheel: boolean;
+}
+
+/** The window's screen between "count frames" and "frames". */
+export interface Frames {
+  frames: number;
+  /** How many the app was late for, by more than half a frame. */
+  late: number;
+  /** The longest time between two, in milliseconds. */
+  worst: number;
+  /** In seconds. */
+  processor: number;
 }
 
 interface More {
@@ -72,6 +108,8 @@ interface More {
   text?: string;
   picture?: PictureOrder;
   mouse?: MouseOrder;
+  swipe?: SwipeOrder;
+  moments?: number[];
 }
 
 export const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'asyncPrompts');

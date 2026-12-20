@@ -2,10 +2,11 @@ import AppKit
 import DeskCore
 import SwiftUI
 
-/// The glass bar: the project, the priorities to show, and Quit.
+/// The glass bar: the project, the priorities to show, the stack or the list, and Quit.
 struct Bar: View {
   let desk: Desk
   let width: CGFloat
+  @Environment(WindowParts.self) private var window
 
   var body: some View {
     HStack(spacing: 12) {
@@ -14,6 +15,11 @@ struct Bar: View {
       Spacer(minLength: 0)
       HStack(spacing: 0) { ForEach(1...3, id: \.self, content: priority) }
         .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
+      HStack(spacing: 0) {
+        arrangement("Stack", .stack)
+        arrangement("All cards", .all)
+      }
+      .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
       Button {
         NSApp.terminate(nil)
       } label: {
@@ -28,16 +34,22 @@ struct Bar: View {
 
   private func priority(_ level: Int) -> some View {
     let isOn = desk.filter.contains(level)
-    return Button {
-      desk.filter.formSymmetricDifference([level])
-    } label: {
-      Text(verbatim: "P\(level)").font(Type.ui(13, 600))
+    return pill("P\(level)", isOn: isOn) { desk.filter.formSymmetricDifference([level]) }
+      .accessibilityLabel("Only \(Tags.meaning(of: level))")
+  }
+
+  private func arrangement(_ label: String, _ arrangement: Arrangement) -> some View {
+    pill(label, isOn: window.board.arrangement == arrangement) { window.show(arrangement) }
+  }
+
+  private func pill(_ label: String, isOn: Bool, press: @escaping () -> Void) -> some View {
+    Button(action: press) {
+      Text(verbatim: label).font(Type.ui(13, 600)).fixedSize()
         .foregroundStyle(isOn ? Type.blue : .white)
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(isOn ? Color.white.opacity(0.92) : .clear, in: .capsule)
         .contentShape(.capsule)
     }
-    .accessibilityLabel("Only \(Tags.meaning(of: level))")
     .accessibilityAddTraits(isOn ? .isSelected : [])
   }
 }
@@ -57,7 +69,7 @@ private struct ProjectButton: View {
       Menu {
         ForEach(desk.projects, id: \.key) { project in
           Button {
-            window.visit.show(project.key)
+            window.show(project.key)
           } label: {
             if project.key == desk.current { Image(systemName: "checkmark") }
             Text(verbatim: project.needs > 0 ? "\(project.name) (\(project.needs))" : project.name)

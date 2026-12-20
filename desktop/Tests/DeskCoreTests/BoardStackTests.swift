@@ -7,7 +7,7 @@ import Testing
 @MainActor private final class TestStage: Stage {
   private(set) var said: [String] = []
   var moves: [StackMove] = []
-  func willSend(_ id: String) { said.append("sends " + id) }
+  func willSend(_ item: Item) { said.append("sends " + item.id) }
   func stays(_ id: String) { said.append(id + " stays") }
   func cleared() { said.append("cleared") }
   func moved(_ move: StackMove) {
@@ -127,6 +127,15 @@ import Testing
     #expect(order == "a")
   }
 
+  @Test func `says how many cards are behind, also when they can't all be seen`() throws {
+    #expect(board.behind == 0)
+    try load("abcdefghij")
+    #expect(board.slots.count == 4)
+    #expect(board.behind == 9)
+    desk.filter = [1]
+    #expect(board.behind == 0)
+  }
+
   // MARK: writing
 
   @Test func `the card you are writing on stays in front, whatever the hub says`() throws {
@@ -243,6 +252,19 @@ import Testing
     #expect(answers.isEmpty)
   }
 
+  @Test func `a card that comes back after your answer has to be touched again`() async throws {
+    load([try TestDesk.fresh("a") { $0.kind = .result }])
+    desk.onScreen = ["a"]
+    board.use("a")
+    try takeAnswer(on: "a")
+    await board.sendInUse()
+    #expect(answers.count == 1)
+    try change("a") { $0.status = .needsHuman }
+    #expect(order == "a")
+    await board.sendInUse()
+    #expect(answers.count == 1)
+  }
+
   // MARK: what the window shows
 
   @Test func `each turn is shown, with the cards before and after`() throws {
@@ -273,6 +295,7 @@ import Testing
       #expect(board.slots.map(\.item.id) == ["a", "b"])
     }
     board.write("Yes", on: try held("a"))
+    #expect(board.accepts(.answer, at: .now + .seconds(1)))  // past the one for loading
     await board.send("a")
     #expect(stage.said.last == "a needsAgent b")
     #expect(!board.accepts(.answer))
@@ -289,9 +312,11 @@ import Testing
     #expect(stage.said.last == "a resolved b")
   }
 
-  @Test func `a refused answer leaves the card where it is, with its error`() async throws {
+  @Test(arguments: [true, false])
+  func `a refused answer leaves the card where it is, with its error`(hasCursor: Bool) async throws {
     try load("ab")
     board.write("Yes", on: try held("a"))
+    if !hasCursor { board.leave("a") }
     await board.send("a")
     #expect(stage.said.suffix(2) == ["sends a", "a stays"])
     #expect(order == "ab")
