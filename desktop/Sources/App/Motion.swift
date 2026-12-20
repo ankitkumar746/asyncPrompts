@@ -1,5 +1,6 @@
 import AppKit
 import DeskCore
+import IOSurface
 import QuartzCore
 
 /// Pictures of cards moving above the real ones. macOS plays them; the app does
@@ -14,6 +15,9 @@ final class Motion: NSView {
     var lines: [String: Snapshot]
 
     var height: CGFloat { front?.size.height ?? 0 }
+    fileprivate var surfaces: [IOSurface] {
+      ([front].compactMap { $0 } + lines.values).map(\.surface)
+    }
   }
 
   static let flipTime = 0.5
@@ -28,6 +32,17 @@ final class Motion: NSView {
   /// Counts the flips, as one that was cut short still says that it ended.
   private var flips = 0
   private var sheets: [CALayer] = []
+  /// What the pictures of the flip that is playing are drawn on.
+  private var shown: Set<IOSurface> = []
+  /// The same of the flip before. The next one draws on them again: macOS would
+  /// take a second and more to give their memory back, and new ones would come
+  /// on top. Until then it may use that memory for something else.
+  private var spent: Set<IOSurface> = []
+  /// How the stack looked when that flip ended.
+  private var last: Look?
+  private var endedAt: CFTimeInterval = 0
+  /// So long that nothing of the last flip can be on screen any more.
+  var isStill: Bool { sheets.isEmpty && CACurrentMediaTime() - endedAt > 0.1 }
 
   override init(frame: NSRect) {
     super.init(frame: frame)
@@ -46,6 +61,8 @@ final class Motion: NSView {
   func end() {
     endFlip()
     canvas.sublayers = nil
+    spent = []
+    last = nil
   }
 
   // MARK: turning the stack
@@ -64,6 +81,8 @@ final class Motion: NSView {
     CATransaction.setCompletionBlock { [weak self, flips] in
       MainActor.assumeIsolated { if self?.flips == flips { self?.endFlip() } }
     }
+    shown = Set(out.surfaces + new.surfaces)
+    last = new
     let before = Dictionary(uniqueKeysWithValues: out.slots.map { ($0.item.id, $0) })
     let after = Dictionary(uniqueKeysWithValues: new.slots.map { ($0.item.id, $0) })
     // The one that came forward is drawn last.
@@ -91,10 +110,39 @@ final class Motion: NSView {
     flips += 1
     for sheet in sheets { sheet.removeFromSuperlayer() }
     sheets = []
+    if !shown.isEmpty {
+      spent = shown
+      endedAt = CACurrentMediaTime()
+    }
+    shown = []
+    for surface in spent { surface.setPurgeable(.purgeableVolatile, oldState: nil) }
     glass?.removeFromSuperview()
     glass = nil
     defer { ended = nil }
     ended?()
+  }
+
+  /// A surface of a picture that has played. Not before the next frame: until
+  /// then it may be on screen.
+  func spare(width: Int, height: Int) -> IOSurface? {
+    guard let surface = spent.first(where: { $0.width == width && $0.height == height }) else {
+      return nil
+    }
+    spent.remove(surface)
+    return surface.setPurgeable([], oldState: nil) == KERN_SUCCESS ? surface : nil
+  }
+
+  /// The line of a card as the last flip showed it, if it is still the same and
+  /// macOS has not taken its memory.
+  func line(of item: Item, width: Int) -> Snapshot? {
+    guard last?.slots.contains(where: { $0.item == item }) == true,
+      let line = last?.lines[item.id], line.surface.width == width, spent.contains(line.surface)
+    else { return nil }
+    var state: IOSurfacePurgeabilityState = []
+    guard line.surface.setPurgeable([], oldState: &state) == KERN_SUCCESS, state != .purgeableEmpty
+    else { return nil }
+    spent.remove(line.surface)
+    return line
   }
 
   /// Behind the paper of the arriving card while that is thin.

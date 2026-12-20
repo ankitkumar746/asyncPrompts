@@ -45,9 +45,13 @@ final class CheckRun {
   /// How often the hub has sent cards.
   private var cardsHeard = 0
   private var frames: FrameCount?
+  private var moves: MoveWatch?
+  /// As the app itself does it.
+  private let findPlace: () -> CardsWindow.Place?
 
   private init(_ app: AppDelegate) {
     self.app = app
+    findPlace = app.window.findPlace
     let hear = app.model.onEvent
     app.model.onEvent = { [weak self] event in
       switch event {
@@ -96,6 +100,21 @@ final class CheckRun {
         place?.floor += 50
         return place
       }
+    case ("resize", _):
+      // The next window is as if the screen were so high; without a number, as
+      // it is.
+      app.window.findPlace = { [findPlace] in
+        var place = findPlace()
+        if let height = Double(order.text) {
+          place?.screen.size = CGSize(width: (height * 1.6).rounded(), height: height)
+        }
+        return place
+      }
+    case ("load late", var item?):
+      // As when too much was on its way; the hub is asked for the rest at once.
+      item.isBrief = true
+      item.options = nil
+      desk.current.map { board.apply(.card(project: $0, item)) }
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
@@ -119,11 +138,15 @@ final class CheckRun {
     case ("listen", _): Spoken.listen()
     case ("spoken", _): return Spoken.all(in: app.window.panel?.contentView)
     case ("act", _): return "\(Spoken.act(order.text, in: app.window.panel?.contentView))"
-    case ("calm", _): app.window.stage?.isCalm = { order.text == "on" }
+    case ("calm", _): app.window.parts?.isCalm = { order.text == "on" }
     case ("count frames", _): frames = FrameCount(in: app.window.panel)
     case ("frames", _):
       defer { frames = nil }
       return frames?.end() ?? "none"
+    case ("watch moves", _): moves = MoveWatch(in: app.window.panel)
+    case ("moves", _):
+      defer { moves = nil }
+      return moves?.end() ?? "none"
     case ("focus", _): return "\(focus(hint: order.text))"
     case ("pick", let item?):
       if let verdict = Verdict(rawValue: order.text) {
@@ -243,6 +266,10 @@ final class CheckRun {
     var moving: Int
     /// Where the front card lies in the window: left, top, width, height.
     var front: [Double]
+    /// The top edges of the cards in the list.
+    var tops: [String: Double]
+    /// Where the card began that flies to its icon now.
+    var flightTop: Double?
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
@@ -282,6 +309,11 @@ final class CheckRun {
       front: app.window.parts?.places[.front].map {
         [$0.minX, $0.minY, $0.width, $0.height].map(Double.init)
       } ?? [],
+      tops: Dictionary(
+        uniqueKeysWithValues: cards.compactMap { card in
+          app.window.parts?.places[.card(card.id)].map { (card.id, Double($0.minY)) }
+        }),
+      flightTop: app.window.panel?.motion?.flightTop,
       window: app.window.panel?.windowNumber,
       project: desk.projects.first { $0.key == desk.current }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
@@ -317,6 +349,18 @@ final class CheckRun {
     getrusage(RUSAGE_SELF, &used)
     let seconds = used.ru_utime.tv_sec + used.ru_stime.tv_sec
     return Double(seconds) + Double(used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6
+  }
+
+  /// What the processor has done so far, in millions of instructions. Unlike
+  /// the time, that is the same when the Mac runs slower to save power.
+  static var work: Double {
+    var used = rusage_info_v4()
+    let result = withUnsafeMutablePointer(to: &used) {
+      $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+        proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+      }
+    }
+    return result == 0 ? Double(used.ri_instructions) / 1e6 : -1
   }
 }
 

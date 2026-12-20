@@ -15,8 +15,9 @@ import SwiftUI
   var isMoving = false
   /// The stack before it turned, while its real cards are not built anew yet.
   var old: [Slot]?
-  /// The new front card, still hidden, has no place to answer in yet.
-  var isHalfBuilt = false
+  /// How much there is of the new front card, which is still hidden.
+  enum Built { case top, texts, all }
+  var built = Built.all
   /// What you see is not the stack as it is now.
   var isTurning: Bool { isMoving || old != nil }
   /// Something whose place in the window is needed for a motion.
@@ -34,6 +35,10 @@ import SwiftUI
   /// Takes the cursor out of its field, which then hands over letters that are
   /// still being put together.
   @ObservationIgnored var releaseField: () -> Void = {}
+  /// "Reduce motion" is on. The app's own check can change it.
+  @ObservationIgnored var isCalm = {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  }
   /// What the tab knows of the hub.
   var hub: TabStatus.Hub
 
@@ -61,10 +66,12 @@ import SwiftUI
     board.show(arrangement)
   }
   func flip(next: Bool) {
+    guard board.canTurn else { return }  // You go on writing on the only card.
     releaseField()
     board.flip(next: next)
   }
   func bring(_ card: String) {
+    guard board.slots.dropFirst().contains(where: { $0.item.id == card }) else { return }
     releaseField()
     board.bring(card)
   }

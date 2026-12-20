@@ -13,19 +13,19 @@ final class StackStage: Stage {
   private let window: WindowParts
   private let motion: Motion
   /// How far the front card's text is scrolled.
-  private let scrolled: () -> Scrolled
+  private let scrolled: () -> CGFloat
   /// Cards whose answer is on its way, as they were when it was sent.
   private var sent: [String: Picture] = [:]
   /// What is left to do for the turn that began last.
   private var turning: FrameSteps?
+  /// That turn, until its pictures have played.
+  private var playing: StackMove?
   /// Whose screen says when a frame begins.
   var clock: NSView
-  /// "Reduce motion" is on. The app's own check can change it.
-  var isCalm = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
   private var board: Board { window.board }
 
-  init(_ window: WindowParts, motion: Motion, scrolled: @escaping () -> Scrolled) {
+  init(_ window: WindowParts, motion: Motion, scrolled: @escaping () -> CGFloat) {
     self.window = window
     self.motion = motion
     clock = motion
@@ -62,37 +62,34 @@ final class StackStage: Stage {
   }
 
   private func showRealCards() {
+    playing = nil
     if window.old != nil { window.old = nil }
-    if window.isHalfBuilt { window.isHalfBuilt = false }
+    if window.built != .all { window.built = .all }
     if window.isMoving { window.isMoving = false }
   }
 
   func moved(_ move: StackMove) {
+    let leave = flight(in: move)
+    if let playing, move.leavesAlone(playing) { return showReply(in: move) }
     finish()
     guard window.visit.isOpen else { return }
-    var isSent = false
-    var leave = {}
-    if case .sent(let id, let status) = move.cause, let card = sent.removeValue(forKey: id) {
-      isSent = true
-      leave = { [self] in goes(card, to: status == .resolved ? .resolved : .working) }
-    }
     // When the project opens, or a card leaves with the cursor, nothing moves.
     guard board.arrangement == .stack, !move.before.isEmpty, move.cause != .left else {
-      leave()
+      leave?()
       return
     }
     if move.before.first?.item.id == move.after.first?.item.id {
-      leave()
       showReply(in: move)
       return
     }
-    if !isCalm() {
-      turn(move, withoutFront: isSent, with: leave)
-    } else {
+    // The old card is still there for a frame or two; no letter must reach it.
+    window.releaseField()
+    if !window.isCalm() {
+      turn(move, with: leave)
+    } else if let leave {
       leave()
-      if !isSent, let old = move.before.first.flatMap({ front($0.item) }) {
-        motion.fade(old.picture, at: old.place)
-      }
+    } else if let old = move.before.first.flatMap({ front($0.item) }) {
+      motion.fade(old.picture, at: old.place)
     }
     // VoiceOver was reading the card that is no longer in front.
     if let new = move.after.first {
@@ -100,13 +97,36 @@ final class StackStage: Stage {
     }
   }
 
+  /// Has the card fly whose answer the hub has just taken, if it should.
+  private func flight(in move: StackMove) -> (() -> Void)? {
+    guard case .sent(let id, let status) = move.cause, var card = sent.removeValue(forKey: id),
+      move.flies
+    else { return nil }
+    if board.arrangement == .all {
+      // You may have scrolled since it was sent.
+      guard let place = placeInSight(of: id) else { return nil }
+      card.place = place
+    }
+    return { [self] in goes(card, to: status == .resolved ? .resolved : .working) }
+  }
+
   /// A card flies to one of the icons at the left.
   private func goes(_ card: Picture, to icon: WindowParts.Spot) {
-    if isCalm() {
+    if window.isCalm() {
       motion.fade(card.picture, at: card.place)
     } else if let icon = window.places[icon] {
       motion.suck(card.picture, from: card.place, to: CGPoint(x: icon.midX, y: icon.midY))
     }
+  }
+
+  /// Where a card of the list lies now; nil when it is scrolled out of sight.
+  private func placeInSight(of id: String) -> CGRect? {
+    guard let place = window.places[.card(id)], let list = (motion.window as? Panel)?.list else {
+      return nil
+    }
+    var seen = list.convert(list.bounds, to: nil)
+    seen.origin.y = motion.bounds.height - seen.maxY  // counted from the top, as `places` is
+    return place.intersects(seen) ? place : nil
   }
 
   /// Claude has answered: a small card flies from the hourglass to the stack.
@@ -114,7 +134,7 @@ final class StackStage: Stage {
   private func showReply(in move: StackMove) {
     let before = Set(move.before.map(\.item.id))
     let hasReply = move.after.contains { $0.item.isNewFromClaude && !before.contains($0.item.id) }
-    guard hasReply, !board.isWriting, !isCalm(), let icon = window.places[.working],
+    guard hasReply, !board.isWriting, !window.isCalm(), let icon = window.places[.working],
       let stack = window.places[.stack]
     else { return }
     motion.chip(
@@ -123,53 +143,78 @@ final class StackStage: Stage {
 
   /// Laying out a card takes SwiftUI half a frame and more, and a turn needs it
   /// three times: for two pictures and for the new front card. So each has a
-  /// frame of its own, and the card, which is slowest, has two. Until the
-  /// pictures are there, the old cards stay.
-  private func turn(
-    _ move: StackMove, withoutFront isSent: Bool, with leave: @escaping () -> Void
-  ) {
-    guard let place = window.places[.stack] else { return leave() }
+  /// frame of its own, and the card, which is slowest, is built in three parts. Until the
+  /// pictures are there, the old cards stay. `leave`: how the front card goes
+  /// that was sent; else it goes behind.
+  private func turn(_ move: StackMove, with leave: (() -> Void)?) {
+    guard let place = window.places[.stack] else {
+      leave?()
+      return
+    }
     let isFlip = if case .flip = move.cause { true } else { false }
-    let before = look(isSent ? Array(move.before.dropFirst()) : move.before, scrolled: scrolled())
+    let scrolled = scrolled()
+    var before = Motion.Look(
+      slots: leave == nil ? move.before : Array(move.before.dropFirst()), lines: [:])
+    var after = Motion.Look(slots: move.after, lines: [:])
     window.old = move.before
+    playing = move
+    let drawOld = { [self] in before.front = paperless(before.slots, scrolled: scrolled) }
+    let drawLines = { [self] in before.lines = lines(of: before.slots) }
+    let drawNew = { [self] in after.front = paperless(after.slots) }
     let start = { [self] in
-      let after = look(move.after, scrolled: Scrolled(), knowing: before)
+      after.lines = lines(of: after.slots, knowing: before)
       window.isMoving = true
-      leave()
+      leave?()
       motion.flip(out: before, in: after, at: place, arriving: isFlip) { [self] in
         turning?.cancel()
         showRealCards()
       }
     }
-    let buildHalf = { [window] in
-      window.isHalfBuilt = true
+    let buildTop = { [window] in
+      window.built = .top
       window.old = nil
     }
-    turning = FrameSteps(on: clock, [start, buildHalf, { [window] in window.isHalfBuilt = false }])
+    // The old card's texts are gone up to three frames later; else both took memory.
+    let rest = {}
+    let buildTexts = { [window] in window.built = .texts }
+    let buildAll = { [window] in window.built = .all }
+    turning = FrameSteps(
+      on: clock, quick: [drawOld, drawLines, drawNew],
+      then: [start, buildTop, rest, rest, rest, buildTexts, buildAll])
   }
 
   // MARK: pictures
 
   private var scale: CGFloat { motion.window?.backingScaleFactor ?? 2 }
 
-  /// Takes the lines that are the same in `old` from there.
-  private func look(_ slots: [Slot], scrolled: Scrolled, knowing old: Motion.Look? = nil)
-    -> Motion.Look
-  {
-    let place = window.places[.stack] ?? .zero
-    var look = Motion.Look(slots: slots, lines: [:])
-    if let front = slots.first, front.role == .front {
-      look.front = Snapshot(
-        card(front.item, style: .front(room: place.height), width: place.width, scrolled: scrolled),
-        scale: scale)
+  /// The front card without its paper, if one of `slots` is in front.
+  private func paperless(_ slots: [Slot], scrolled: CGFloat = 0) -> Snapshot? {
+    guard let front = slots.first, front.role == .front, let place = window.places[.stack] else {
+      return nil
     }
-    for slot in slots where slot.role == .line {
-      let isSame = old?.slots.contains { $0.item == slot.item } == true
-      look.lines[slot.item.id] =
-        (isSame ? old?.lines[slot.item.id] : nil)
-        ?? Snapshot(CardLine(item: slot.item, width: place.width), scale: scale)
+    let card = card(
+      front.item, style: .front(room: place.height), width: place.width, scrolled: scrolled)
+    return Snapshot(
+      card.environment(\.hasPaper, false), scale: scale, room: place.height, spare: motion.spare)
+  }
+
+  /// The lines of the cards behind. Those that are the same in `old` or in the
+  /// last flip are taken from there.
+  private func lines(of slots: [Slot], knowing old: Motion.Look? = nil) -> [String: Snapshot] {
+    let width = window.places[.stack]?.width ?? 0
+    let pixels = Int((width * scale).rounded())
+    var lines: [String: Snapshot] = [:]
+    let behind = slots.filter { $0.role == .line }.map(\.item)
+    for item in behind {
+      let isSame = old?.slots.contains { $0.item == item } == true
+      lines[item.id] =
+        (isSame ? old?.lines[item.id] : nil) ?? motion.line(of: item, width: pixels)
     }
-    return look
+    for item in behind where lines[item.id] == nil {
+      lines[item.id] = Snapshot(
+        CardLine(item: item, width: width), scale: scale, spare: motion.spare)
+    }
+    return lines
   }
 
   /// The front card with its paper, as it is on screen.
@@ -182,13 +227,16 @@ final class StackStage: Stage {
   }
 
   private func whole(
-    _ item: Item, style: CardBody.Style, width: CGFloat, scrolled: Scrolled = Scrolled()
+    _ item: Item, style: CardBody.Style, width: CGFloat, scrolled: CGFloat = 0
   ) -> Snapshot? {
     let card = card(item, style: style, width: width, scrolled: scrolled)
-    return Snapshot(card.background(Type.paper, in: .rect(cornerRadius: 16)), scale: scale)
+    let room: CGFloat? = if case .front(let room) = style { room } else { nil }
+    return Snapshot(
+      card.background(Type.paper, in: .rect(cornerRadius: 16)), scale: scale, room: room,
+      spare: motion.isStill ? motion.spare : { _, _ in nil })
   }
 
-  private func card(_ item: Item, style: CardBody.Style, width: CGFloat, scrolled: Scrolled)
+  private func card(_ item: Item, style: CardBody.Style, width: CGFloat, scrolled: CGFloat)
     -> some View
   {
     CardBody(desk: board.desk, item: item, style: style).frame(width: width)

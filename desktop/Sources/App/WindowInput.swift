@@ -96,7 +96,8 @@ extension CardsWindow {
         event.phase == .began ? .began : .moved
       }
     let meaning = swipe.turn(
-      part, by: distance, at: event.timestamp, overText: isOverText(event.locationInWindow))
+      part, by: distance, across: event.scrollingDeltaX, at: event.timestamp,
+      overText: isOverText(event.locationInWindow))
     switch meaning {
     case .flip(let next): parts?.flip(next: next)
     case .passedOn: return false
@@ -131,8 +132,6 @@ extension Panel {
   }
   var canScroll: Bool { overflow > 1 }
 
-  var scrolled: Scrolled {
-    let by = list?.contentView.bounds.minY ?? 0
-    return Scrolled(by: max(0, by), isAtEnd: by > overflow - 1)
-  }
+  /// How far the list or the text is scrolled.
+  var scrolled: CGFloat { max(0, list?.contentView.bounds.minY ?? 0) }
 }

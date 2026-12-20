@@ -41,7 +41,7 @@ struct AnswerArea: View {
         }
         .padding(.bottom, 12).givesWay()
       }
-      foot(draft, optionsChanged: optionsChanged)
+      if isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
     }
     .onChange(of: field) {
       if field == nil { board.leave(item.id) } else { board.enter(item.id) }
@@ -177,7 +177,9 @@ struct AnswerArea: View {
     let isSending = desk.isSending(item.id)
     switch shown {
     case .send:
-      if style != .listed { AnswerButton(label: "Later") { _ in true } press: { window.flip(next: true) } }
+      if board.canTurn {
+        AnswerButton(label: "Later") { _ in true } press: { window.flip(next: true) }
+      }
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),
@@ -296,18 +298,9 @@ private struct AnswerButton: View {
   private let refused = State(initialValue: 0)
   private let isDimmed = State(initialValue: false)
 
-  /// How often the pointer was clicked for this press; nil when it was not.
-  private var clicks: Int? {
-    guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
-      // Else it is an old one, and this press came from VoiceOver.
-      ProcessInfo.processInfo.systemUptime - event.timestamp < 1
-    else { return nil }
-    return event.clickCount
-  }
-
   var body: some View {
     Button {
-      guard accepts(clicks) else {
+      guard accepts(NSEvent.clicks) else {
         refused.wrappedValue += 1
         return
       }

@@ -22,7 +22,8 @@ struct StackView: View {
       // While the stack turns, pictures show it; this is for cards that come
       // and go behind the one in front.
       .animation(
-        window.isMoving ? nil : .timingCurve(0.22, 0.8, 0.26, 1, duration: Motion.flipTime),
+        window.isMoving || window.isCalm()
+          ? nil : .timingCurve(0.22, 0.8, 0.26, 1, duration: Motion.flipTime),
         value: behind.map { [$0.item.id, "\($0.role)"] })
       .accessibilityHidden(true)
       if let front = slots.first {
@@ -39,10 +40,19 @@ struct StackView: View {
     .coordinateSpace(.named(ListView.space))
     .modifier(HiddenWhileMoving())
     .spot(.stack, in: window)
-    .onChange(of: slots.first?.item.id, initial: true) {
+    .onChange(of: slots.first.map { Front($0.item) }, initial: true) {
       if !isPicture { window.moves.rearranged(at: .now) }
     }
   }
+}
+
+/// The front card has other buttons than a moment ago, or may have, when this
+/// changes: you can't have read what they answer.
+private struct Front: Equatable {
+  var id: String
+  var isBrief: Bool
+  var version: Int
+  init(_ item: Item) { (id, isBrief, version) = (item.id, item.isBrief, item.version) }
 }
 
 /// Its own view, so that the cards aren't laid out again for this.

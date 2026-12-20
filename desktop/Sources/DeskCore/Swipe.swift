@@ -29,6 +29,8 @@ public struct Swipe: Sendable {
   /// Decided when a swipe begins, so one that brings a long card doesn't
   /// scroll it, and one that scrolls a card never flips it.
   private var scrollsText = false
+  /// Wide code and tables scroll sideways. Nil until the fingers move at all.
+  private var isSideways: Bool?
   private var travel: CGFloat = 0
   private var hasFlipped = false
   private var lastWheel = -Double.infinity
@@ -36,19 +38,22 @@ public struct Swipe: Sendable {
 
   public init() {}
 
-  /// `distance`: more than 0 when the fingers move down. `overText`: the pointer
-  /// is over a text that can scroll.
+  /// `distance`: more than 0 when the fingers move down. `across`: how far they
+  /// move sideways. `overText`: the pointer is over a text that can scroll.
   public mutating func turn(
-    _ part: Part, by distance: CGFloat, at time: TimeInterval, overText: Bool
+    _ part: Part, by distance: CGFloat, across: CGFloat = 0, at time: TimeInterval,
+    overText: Bool
   ) -> Meaning {
     let begins = part == .began || part == .wheel && time - lastWheel > Self.wheelRest
     if part == .wheel { lastWheel = time }
     if begins {
       scrollsText = overText
+      isSideways = nil
       travel = 0
       hasFlipped = false
     }
-    if scrollsText { return .passedOn }
+    if isSideways == nil, distance != 0 || across != 0 { isSideways = abs(across) > abs(distance) }
+    if scrollsText || isSideways == true { return .passedOn }
     switch part {
     case .glide: return .ignored
     case .wheel:

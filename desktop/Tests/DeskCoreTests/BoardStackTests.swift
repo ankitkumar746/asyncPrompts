@@ -338,6 +338,125 @@ import Testing
     #expect(stage.said.dropFirst(before) == ["sends a", "a needsAgent b"])
   }
 
+  // MARK: what flies, and what goes on playing
+
+  /// Sends the first card; `meanwhile` happens before the hub's answer.
+  private func flies(_ arrangement: Arrangement = .stack, meanwhile: @escaping () -> Void)
+    async throws -> Bool?
+  {
+    try load("abc")
+    board.show(arrangement)
+    desk.onScreen = ["a", "b", "c"]
+    try takeAnswer(on: "a")
+    board.write("Yes", on: try held("a"))
+    board.leave("a")
+    test.hub.whileAsked = meanwhile
+    await board.send("a")
+    guard case .sent("a", .needsAgent) = stage.moves.last?.cause else { return nil }
+    return stage.moves.last?.flies
+  }
+
+  @Test func `a sent card flies when it is still in front`() async throws {
+    let flies = try await flies {}
+    #expect(flies == true)
+  }
+
+  @Test func `a sent card you turned away from does not fly over the one you write on`()
+    async throws
+  {
+    let next = try TestDesk.fresh("b")
+    let flies = try await flies { [board] in
+      board.flip(next: true)
+      board.write("Half a tho", on: next)
+    }
+    #expect(flies == false)
+    #expect(order == "bc")
+    #expect(desk[draft: "b"].text == "Half a tho")
+  }
+
+  @Test func `a sent card you turned away from does not fly at all`() async throws {
+    let flies = try await flies { [board] in board.flip(next: true) }
+    #expect(flies == false)
+  }
+
+  @Test func `in the list a sent card flies, unless you write on another or don't see it`()
+    async throws
+  {
+    let alone = try await flies(.all) {}
+    #expect(alone == true)
+    let next = try TestDesk.fresh("b")
+    let whileWriting = try await flies(.all) { [board] in board.write("Half a tho", on: next) }
+    #expect(whileWriting == false)
+    board.leave("b")
+    let outOfSight = try await flies(.all) { [desk] in desk.onScreen = ["b", "c"] }
+    #expect(outOfSight == false)
+  }
+
+  /// Whether this turn plays on after what happened last.
+  private func goesOn(_ turn: StackMove) throws -> Bool {
+    try #require(stage.moves.last).leavesAlone(turn)
+  }
+
+  @Test func `a turn goes on while a change leaves its cards where they go`() throws {
+    load(try "abc".map { try TestDesk.fresh("\($0)") { $0.humanPriority = 1 } })
+    board.flip(next: true)
+    let turn = try #require(stage.moves.last)
+    board.apply(.card(project: TestDesk.project, try TestDesk.fresh("z")))  // comes last
+    #expect(try goesOn(turn))
+    // A reply lies right behind the front card and pushes the others up.
+    board.apply(
+      .card(project: TestDesk.project, try TestDesk.card("r") { $0.humanPriority = 1 }))
+    #expect(order == "brcaz")
+    #expect(try !goesOn(turn))
+  }
+
+  @Test func `a turn ends when a card it moves goes, or when you turn again`() throws {
+    try load("abc")
+    board.flip(next: true)
+    let turn = try #require(stage.moves.last)
+    try change("c") { $0.status = .needsAgent }
+    #expect(try !goesOn(turn))
+    board.flip(next: true)
+    #expect(try !goesOn(turn))
+    let second = try #require(stage.moves.last)
+    board.flip(next: true)
+    board.flip(next: true)  // the same cards in the same places, but you turned
+    #expect(try !goesOn(second))
+  }
+
+  @Test func `a card whose rest has just come takes no key at once`() throws {
+    let brief = try TestDesk.fresh("a") { $0.isBrief = true }
+    load([brief, try TestDesk.fresh("b")])
+    board.flip(next: true)
+    board.flip(next: false)
+    #expect(board.accepts(.answer))
+    try change("a") { $0.isBrief = false }
+    #expect(!board.accepts(.answer))
+    #expect(board.accepts(.answer, at: .now + PressRule.pause))
+  }
+
+  @Test func `a number key waits too when the options are other ones now`() throws {
+    let options = [Option(id: "one", label: "One"), Option(id: "two", label: "Two")]
+    load([try TestDesk.fresh("a") { $0.options = options }])
+    #expect(board.accepts(.answer, at: .now + PressRule.pause))  // it has just opened
+    try change("a") { $0.title = "Said better" }
+    #expect(board.accepts(.answer))
+    try change("a") { $0.options = options.reversed() }
+    #expect(!board.accepts(.answer))
+  }
+
+  @Test func `there is something to turn to only while another card waits in the stack`() throws {
+    load([try TestDesk.fresh("a") { $0.humanPriority = 1 }])
+    #expect(!board.canTurn)
+    board.apply(.card(project: TestDesk.project, try TestDesk.fresh("b")))
+    #expect(board.canTurn)
+    desk.filter = [1]  // hides the other one
+    #expect(!board.canTurn)
+    desk.filter = []
+    board.show(.all)
+    #expect(!board.canTurn)
+  }
+
   @Test func `a card you write on while it is sent stays, with the new words`() async throws {
     try load("ab")
     try takeAnswer(on: "a")

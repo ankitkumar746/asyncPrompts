@@ -10,6 +10,8 @@ struct SwipeOrder: Decodable {
   var y: CGFloat
   /// Points for each step; less than 0 when the fingers move up.
   var by: Int32
+  /// The same to the side; less than 0 when they move left.
+  var across: Int32
   var steps: Int
   /// Steps of the glide after the fingers are lifted.
   var glide: Int
@@ -25,8 +27,8 @@ struct SwipeOrder: Decodable {
     for (phase, glide) in phases {
       guard
         let turn = CGEvent(
-          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: phase == 4 ? 0 : by,
-          wheel2: 0, wheel3: 0)
+          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: phase == 4 ? 0 : by,
+          wheel2: phase == 4 ? 0 : across, wheel3: 0)
       else { return false }
       turn.setIntegerValueField(.scrollWheelEventIsContinuous, value: wheel ? 0 : 1)
       turn.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
@@ -48,6 +50,7 @@ final class FrameCount: NSObject {
   private var last: CFTimeInterval = 0
   private var gaps: [Double] = []
   private let processor = CheckRun.processor
+  private let work = CheckRun.work
 
   init?(in panel: Panel?) {
     super.init()
@@ -67,11 +70,69 @@ final class FrameCount: NSObject {
     link?.invalidate()
     let late = gaps.filter { $0 > 25 }
     return String(
-      format: #"{"frames":%d,"late":%d,"worst":%.0f,"processor":%.3f}"#, gaps.count, late.count,
-      gaps.max() ?? 0, CheckRun.processor - processor)
+      format: #"{"frames":%d,"late":%d,"worst":%.0f,"processor":%.3f,"work":%.0f}"#, gaps.count,
+      late.count, gaps.max() ?? 0, CheckRun.processor - processor, CheckRun.work - work)
+  }
+}
+
+/// Watches the real cards, frame by frame: how often something moved, and how
+/// long something faded. The pictures of `Motion` don't count.
+final class MoveWatch: NSObject {
+  private let root: CALayer
+  private var link: CADisplayLink?
+  private var places: [CGPoint] = []
+  private var clarity: [Float] = []
+  private var moved = 0
+  private var faded: [CFTimeInterval] = []
+
+  init?(in panel: Panel?) {
+    guard let cards = panel?.contentView?.subviews.last(where: { !($0 is Motion) }),
+      let layer = cards.layer
+    else { return nil }
+    root = layer
+    super.init()
+    (places, clarity) = look()
+    link = cards.displayLink(target: self, selector: #selector(tick))
+    link?.add(to: .main, forMode: .common)
+  }
+
+  private func look() -> ([CGPoint], [Float]) {
+    var found: ([CGPoint], [Float]) = ([], [])
+    func visit(_ layer: CALayer) {
+      let now = layer.presentation() ?? layer
+      let place = now.convert(CGPoint.zero, to: root.presentation() ?? root)
+      found.0.append(CGPoint(x: place.x.rounded(), y: place.y.rounded()))
+      found.1.append(now.opacity)
+      layer.sublayers?.forEach(visit)
+    }
+    visit(root)
+    return found
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {
+    let (places, clarity) = look()
+    if places != self.places { moved += 1 }
+    if clarity != self.clarity { faded.append(CACurrentMediaTime()) }
+    (self.places, self.clarity) = (places, clarity)
+  }
+
+  /// As JSON: the frames in which something moved, and the seconds of fading.
+  func end() -> String {
+    link?.invalidate()
+    let time = (faded.last ?? 0) - (faded.first ?? 0)
+    return String(format: #"{"moved":%d,"faded":%.3f}"#, moved, time)
   }
 }
 
 extension Panel {
   var motion: Motion? { contentView?.subviews.lazy.compactMap { $0 as? Motion }.first }
+}
+
+extension Motion {
+  /// Where a card that flies now began, from the top of the window.
+  var flightTop: Double? {
+    let all = canvas.sublayers?.compactMap { $0.animation(forKey: "play") as? CAAnimationGroup }
+    let fit = all?.lazy.compactMap { $0.animations?.first as? CAKeyframeAnimation }.first
+    return (fit?.values?.first as? NSValue).map { Double($0.caTransform3DValue.m42) }
+  }
 }

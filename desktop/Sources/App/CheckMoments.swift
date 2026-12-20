@@ -35,7 +35,9 @@ final class Moments {
 
     let stage = parts.board.stage
     let mine = StackStage(parts, motion: motion) { [panel] in panel.scrolled }
-    mine.isCalm = { false }
+    let isCalm = parts.isCalm
+    parts.isCalm = { false }
+    defer { parts.isCalm = isCalm }
     if let shown = panel.contentView { mine.clock = shown }
     parts.board.stage = mine
     await act()

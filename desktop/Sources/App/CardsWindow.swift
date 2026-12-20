@@ -129,7 +129,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     let root = Self.content(of: parts, in: place)
     root.addSubview(motion)
     panel.contentView = root
-    let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.scrolled ?? Scrolled() }
+    let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.scrolled ?? 0 }
     board.stage = stage
     self.stage = stage
     self.parts = parts

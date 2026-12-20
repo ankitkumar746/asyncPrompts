@@ -15,6 +15,23 @@ public struct StackMove: Equatable, Sendable {
   public var cause: Cause
   public var before: [Slot]
   public var after: [Slot]
+  /// A sent card flies to its icon. Not over another card you write on, and not
+  /// from a place where you don't see it.
+  public var flies: Bool
+
+  /// Whether a turn that is still `playing` can go on: every card it moves ends
+  /// where this change leaves it, and you have not turned again.
+  public func leavesAlone(_ playing: StackMove) -> Bool {
+    switch cause {
+    case .flip, .bring: false
+    case .sent, .event, .left:
+      playing.after.allSatisfy { old in
+        after.contains {
+          $0.item.id == old.item.id && $0.role == old.role && $0.y == old.y && $0.z == old.z
+        }
+      }
+    }
+  }
 }
 
 /// Shows what happens on the board, with motion.
@@ -44,6 +61,9 @@ extension Board {
     guard !slots.isEmpty, let project = desk.current, let stack = stacks[project] else { return 0 }
     return Set(shown(desk.needs + desk.working)).intersection(stack.ids).count - 1
   }
+
+  /// Another card can come forward.
+  public var canTurn: Bool { arrangement == .stack && behind > 0 }
 
   /// The cursor is in a card.
   public var isWriting: Bool { held != nil }
@@ -84,6 +104,7 @@ extension Board {
   func restack(_ cause: StackMove.Cause, _ change: () -> Void) {
     let before = slots
     let writing = held?.id
+    let seen = desk.onScreen
     change()
     if isComplete, let project = desk.current {
       stacks[project, default: Stack()].sync(
@@ -92,7 +113,14 @@ extension Board {
     }
     let after = slots
     let front = before.first?.item.id
-    if front != after.first?.item.id {
+    if front == after.first?.item.id {
+      // A number would pick an option that has only just come.
+      if let old = before.first?.item, let new = after.first?.item,
+        old.isBrief != new.isBrief || old.options != new.options
+      {
+        keys.cardCame(at: .now, whileWriting: false)
+      }
+    } else {
       switch cause {
       case .flip, .bring: keys = KeyRule()
       case .sent: keys.cardCame(at: .now, whileWriting: false)
@@ -101,8 +129,16 @@ extension Board {
       }
     }
     var isWorthShowing = arrangement == .stack && !before.lies(as: after)
-    if case .sent = cause { isWorthShowing = true }
-    if isWorthShowing { stage?.moved(StackMove(cause: cause, before: before, after: after)) }
+    var flies = false
+    if case .sent(let id, _) = cause {
+      isWorthShowing = true
+      flies =
+        arrangement == .stack
+        ? front == id : seen.contains(id) && (writing == nil || writing == id)
+    }
+    if isWorthShowing {
+      stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies))
+    }
   }
 
   // MARK: keys

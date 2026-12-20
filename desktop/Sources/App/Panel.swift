@@ -1,5 +1,17 @@
 import AppKit
 
+extension NSEvent {
+  /// How often the pointer was clicked for what happens now: 2 for the second
+  /// click of a double-click, nil when it was not the pointer.
+  static var clicks: Int? {
+    guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+      // Else it is an old one, and this press came from VoiceOver.
+      ProcessInfo.processInfo.systemUptime - event.timestamp < 1
+    else { return nil }
+    return event.clickCount
+  }
+}
+
 /// A window that never activates the app, so the app you work in stays in front.
 final class Panel: NSPanel {
   /// Whether you can type in it. The app you work in is still the active one.

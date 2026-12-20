@@ -24,7 +24,11 @@ struct Overlay: View {
       desk, hub: window.hub, isLoaded: window.visit.isLoaded,
       isStackEmpty: isStack ? window.board.slots.isEmpty : nil)
     ZStack(alignment: .top) {
-      Color.black.opacity(0.001).onTapGesture { window.close() }.accessibilityHidden(true)
+      Color.black.opacity(0.001).onTapGesture {
+        // The first click of a double-click may have sent a taller card that lay here.
+        if NSEvent.clicks != 2 { window.close() }
+      }
+      .accessibilityHidden(true)
       VStack(spacing: 0) {
         Text(verbatim: headline.title).font(Type.serif(46, 500)).foregroundStyle(.white).shade()
           .lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)

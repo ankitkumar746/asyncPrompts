@@ -10,17 +10,18 @@ extension EnvironmentValues {
   }
 }
 
-/// How far a text is scrolled.
-struct Scrolled {
-  var by: CGFloat = 0
-  var isAtEnd = false
-}
-private struct ScrolledKey: EnvironmentKey { static let defaultValue = Scrolled() }
+private struct ScrolledKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private struct HasPaperKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
-  /// In a picture of the front card, whose text is drawn as it is on screen.
-  var scrolled: Scrolled {
+  /// How far the text of the front card is scrolled, for a picture of it.
+  var scrolled: CGFloat {
     get { self[ScrolledKey.self] }
     set { self[ScrolledKey.self] = newValue }
+  }
+  /// Whether a picture of a card holds its paper too, or only what is on it.
+  var hasPaper: Bool {
+    get { self[HasPaperKey.self] }
+    set { self[HasPaperKey.self] = newValue }
   }
 }
 
@@ -41,6 +42,7 @@ struct Scroller<Content: View>: View {
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
   @Environment(\.scrolled) private var scrolled
+  @Environment(\.hasPaper) private var hasPaper
   private let more = State(initialValue: More())
 
   private struct More: Equatable {
@@ -50,13 +52,12 @@ struct Scroller<Content: View>: View {
 
   var body: some View {
     if isPicture {
-      ViewThatFits(in: .vertical) {
+      CutText(by: scrolled) {
         content
-        content.fixedSize(horizontal: false, vertical: true).offset(y: -scrolled.by)
-          .frame(minHeight: 0, maxHeight: most ?? .infinity, alignment: .top).clipped()
-          .mask(fade(More(above: scrolled.by > 1, below: !scrolled.isAtEnd)))
+        cover
+        cover.scaleEffect(y: -1)
       }
-      .frame(maxHeight: most)
+      .frame(maxHeight: most).clipped()
     } else {
       ScrollView { content }.scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: More.self) { text in
@@ -71,6 +72,14 @@ struct Scroller<Content: View>: View {
     }
   }
 
+  /// In a picture, paper over the text looks the same as the mask; without
+  /// paper below, the text is rubbed out. To draw a mask, macOS would draw the
+  /// whole card again and again, in 8 MB more.
+  private var cover: some View {
+    LinearGradient(colors: [Type.paper, Type.paper.opacity(0)], startPoint: .top, endPoint: .bottom)
+      .blendMode(hasPaper ? .normal : .destinationOut)
+  }
+
   private func fade(_ more: More) -> some View {
     VStack(spacing: 0) {
       edge(isFaded: more.above)
@@ -82,7 +91,36 @@ struct Scroller<Content: View>: View {
     LinearGradient(
       colors: [.black.opacity(isFaded ? 0 : 1), .black], startPoint: .top, endPoint: .bottom
     )
-    .frame(height: 36)
+    .frame(height: CutText.edge)
+  }
+}
+
+/// A text in a picture, cut off where it is in the scroll view: the text, then
+/// what lies over its upper and its lower edge where there is more of it.
+/// `ViewThatFits` would build a long text twice.
+private struct CutText: Layout {
+  /// How far it is scrolled.
+  var by: CGFloat
+  static let edge: CGFloat = 36
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+    let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: text.width, height: min(text.height, proposal.height ?? text.height))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void
+  ) {
+    let whole = ProposedViewSize(width: bounds.width, height: nil)
+    let below = subviews[0].sizeThatFits(whole).height - by - bounds.height
+    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY - by), proposal: whole)
+    func cover(_ view: LayoutSubview, at y: CGFloat, if isCut: Bool) {
+      let size = CGSize(width: bounds.width, height: isCut ? Self.edge : 0)
+      view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(size))
+    }
+    // A point too far out, or a row of pixels would be left at the very edge.
+    cover(subviews[1], at: bounds.minY - 1, if: by > 1)
+    cover(subviews[2], at: bounds.maxY + 1 - (below > 1 ? Self.edge : 0), if: below > 1)
   }
 }
 

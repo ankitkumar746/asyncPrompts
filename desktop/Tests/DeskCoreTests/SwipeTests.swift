@@ -54,6 +54,40 @@ import Testing
     #expect(turn(.began, by: 12, overText: true) == .passedOn)
   }
 
+  // MARK: sideways, for wide code and tables
+
+  private func slanted(_ steps: Int, by: CGFloat, across: CGFloat) -> [Swipe.Meaning] {
+    (0..<steps).map {
+      swipe.turn($0 == 0 ? .began : .moved, by: by, across: across, at: 0, overText: false)
+    }
+  }
+
+  @Test func `a sideways swipe is for what lies there, with its glide`() {
+    #expect(slanted(20, by: 0, across: 12).allSatisfy { $0 == .passedOn })
+    #expect(glide(5).allSatisfy { $0 == .passedOn })
+    #expect(flips(fingers(6)) == [.flip(next: true)])  // the next one counts anew
+  }
+
+  @Test func `a slanted swipe is what it mainly was when it began`() {
+    #expect(slanted(20, by: 8, across: -12).allSatisfy { $0 == .passedOn })
+    #expect(flips(slanted(8, by: 12, across: 8)) == [.flip(next: true)])
+    // It stays so when it bends.
+    _ = swipe.turn(.began, by: 2, across: 12, at: 0, overText: false)
+    #expect(swipe.turn(.moved, by: 90, across: 0, at: 0, overText: false) == .passedOn)
+  }
+
+  @Test func `a swipe that begins without a movement is judged by the first one`() {
+    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, overText: false) == .ignored)
+    #expect(swipe.turn(.moved, by: 1, across: 9, at: 0, overText: false) == .passedOn)
+    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, overText: false) == .ignored)
+    #expect(swipe.turn(.moved, by: 40, across: 9, at: 0, overText: false) == .flip(next: true))
+  }
+
+  @Test func `a wheel turned sideways flips nothing`() {
+    #expect(swipe.turn(.wheel, by: 0, across: 5, at: 10, overText: false) == .passedOn)
+    #expect(swipe.turn(.wheel, by: 5, across: 0, at: 20, overText: false) == .flip(next: true))
+  }
+
   // A mouse wheel has no beginning and no end.
   private func wheel(_ time: TimeInterval, by: CGFloat = 1, overText: Bool = false)
     -> Swipe.Meaning

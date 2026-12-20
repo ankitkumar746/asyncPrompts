@@ -42,7 +42,7 @@ struct CardBody: View {
           Scroller(most: CardText.most, isFull: CardText.isLong(item, in: window)) {
             CardText(item: item)
           }
-        } else if isPicture || !window.isHalfBuilt {
+        } else if isPicture || window.built != .top {
           AnswerArea(desk: desk, item: item, style: style)
         }
       }
