@@ -9,7 +9,8 @@ struct LineBuffer {
   let limit: Int
   /// The start of a line whose end has not arrived. Never looked through again.
   private var pending = Data()
-  /// A long line goes here instead, with what `pending` held so far.
+  /// A long line goes here instead, with what `pending` held so far. nil also when macOS
+  /// has no memory for that: then it stays in `pending`.
   private var long: LongLine?
 
   init(limit: Int) { self.limit = limit }
@@ -33,10 +34,10 @@ struct LineBuffer {
   private mutating func keep(_ piece: Slice<UnsafeRawBufferPointer>) throws {
     let count = (long?.count ?? pending.count) + piece.count
     guard count <= limit else { throw TooLong() }
-    if long == nil, count > LongLine.least {
-      long = LongLine(limit: limit)
-      pending.withUnsafeBytes { long?.add($0[...]) }
+    if long == nil, count > LongLine.least, let line = LongLine(limit: limit) {
+      pending.withUnsafeBytes { line.add($0[...]) }
       pending = Data()
+      long = line
     }
     if let long { long.add(piece) } else { pending.append(contentsOf: piece) }
   }

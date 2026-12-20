@@ -50,6 +50,24 @@ import Testing
     #expect(throws: LineBuffer.TooLong.self) { try add(long, to: &lines) }
   }
 
+  /// From 256 KB on, a line is kept in memory of its own.
+  @Test(arguments: [256 * 1024, 256 * 1024 + 1, 600_000])
+  func `a line comes out whole at the sizes where its memory changes`(size: Int) throws {
+    var lines = LineBuffer(limit: 600_000)
+    let line = Data((0..<size).map { UInt8(0x20 + $0 % 90) })
+    #expect(try add(line.prefix(200_000), to: &lines).isEmpty)
+    #expect(try add(line.dropFirst(200_000), to: &lines).isEmpty)
+    #expect(try add(Data("\n".utf8), to: &lines) == [line])
+    #expect(try add("next\n", to: &lines) == ["next"])
+  }
+
+  @Test func `a long line keeps its start when macOS has no memory of its own for it`() throws {
+    var lines = LineBuffer(limit: .max)  // more than macOS gives
+    let line = Data((0..<400_000).map { UInt8(0x20 + $0 % 90) })
+    #expect(try add(line.prefix(200_000), to: &lines).isEmpty)
+    #expect(try add(line.dropFirst(200_000) + Data("\n".utf8), to: &lines) == [line])
+  }
+
   /// Looking through the whole buffer again for every chunk would be 16 GB of work.
   @Test(.timeLimit(.minutes(1)))
   func `the longest line in small pieces takes no time to speak of`() throws {
