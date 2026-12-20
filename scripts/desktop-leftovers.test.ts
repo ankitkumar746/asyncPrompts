@@ -11,9 +11,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureHub } from '../src/hub/spawn.js';
-import { removeLeftovers } from './desktop-leftovers.js';
+import { removeLeftovers, waitForOthers } from './desktop-leftovers.js';
 
 /** No process has this pid: macOS stops at 99998. */
 const NOBODY = 999_999;
@@ -99,5 +100,61 @@ describe('what an interrupted desktop:check left', () => {
     expect(existsSync(running)).toBe(true);
     expect(readdirSync(tmp)).toHaveLength(4);
     expect(said.join()).toContain(running);
+  });
+});
+
+describe('a desktop:check that begins while another one runs', () => {
+  const mine = () => {
+    const dir = join(tmp, `ap-check-${process.pid}-mine`);
+    mkdirSync(dir);
+    return dir;
+  };
+  const waits = (dir: string, limit = 10_000) =>
+    waitForOthers(dir, (line) => said.push(line), limit, 20);
+
+  it('waits for it, and says so once', async () => {
+    const other = spawn('sleep', ['60']);
+    started.push(other);
+    const first = left(other.pid ?? 0);
+    const dir = mine();
+    let isDone = false;
+    const waiting = waits(dir).then(() => {
+      isDone = true;
+    });
+    await wait(150);
+    expect(isDone).toBe(false);
+    expect(said).toEqual([expect.stringContaining(first)]);
+    expect(said[0]).toMatch(/^Waiting .* up to \d+ minutes?/);
+    other.kill(); // it ends, or is interrupted and leaves its folder
+    await waiting;
+    expect(said).toHaveLength(1);
+  });
+
+  it('gives up after a while, and names the one that runs', async () => {
+    const first = left(process.pid);
+    await expect(waits(mine(), 60)).rejects.toThrow(
+      `Another desktop:check still runs (process ${process.pid}, ${first})`,
+    );
+  });
+
+  it('does not wait for one that began later, so two never wait for each other', async () => {
+    const dir = mine();
+    await wait(20);
+    left(process.pid);
+    left(NOBODY);
+    await waits(dir, 60);
+    expect(said).toEqual([]);
+  });
+
+  it('does not count its own folder as a leftover', async () => {
+    const dir = mine();
+    await removeLeftovers(
+      tmp,
+      (line) => said.push(line),
+      async () => {},
+      dir,
+    );
+    expect(existsSync(dir)).toBe(true);
+    expect(said).toEqual([]);
   });
 });

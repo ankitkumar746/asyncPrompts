@@ -3,12 +3,14 @@
  * `ap-check-<pid of the check>-…`, and perhaps the hub it had started there.
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { isAlive } from '../src/hub/lock.js';
 
 const HUB_WAIT_MS = 10_000;
+/** Longer than a whole check takes. */
+export const OTHERS_WAIT_MS = 8 * 60_000;
 
 export const checkFolderPrefix = `ap-check-${process.pid}-`;
 
@@ -34,19 +36,71 @@ function isHubOf(home: string, pid: number): boolean {
   }
 }
 
-/** Removes them, first calling `forgetApp` for the app in each. `tmp` is spelled as macOS does. */
+interface CheckFolder {
+  dir: string;
+  /** The process that made it. */
+  owner: number;
+  madeAt: number;
+}
+
+/** The folders of all checks, also of those that still run. */
+function checkFolders(tmp: string): CheckFolder[] {
+  return readdirSync(tmp).flatMap((name) => {
+    const owner = /^ap-check-(\d+)-/.exec(name)?.[1];
+    if (!owner) return [];
+    const dir = join(tmp, name);
+    const info = lstatSync(dir, { throwIfNoEntry: false }); // It may be gone by now.
+    if (!info?.isDirectory() || info.uid !== process.getuid?.()) return [];
+    return [{ dir, owner: Number(owner), madeAt: info.birthtimeMs }];
+  });
+}
+
+/**
+ * Waits while a check that began before this one runs. Both apps have the same
+ * id, so macOS would take one for the other. `mine` is this check's own folder:
+ * it must be there by now, so that of two checks only the later one waits.
+ */
+export async function waitForOthers(
+  mine: string,
+  say: (line: string) => void,
+  limit = OTHERS_WAIT_MS,
+  pause = 2000,
+): Promise<void> {
+  const tmp = dirname(mine);
+  const { birthtimeMs } = lstatSync(mine);
+  const isBefore = ({ dir, madeAt }: CheckFolder) =>
+    madeAt < birthtimeMs || (madeAt === birthtimeMs && dir < mine);
+  const deadline = Date.now() + limit;
+  for (let hasSaid = false; ; hasSaid = true) {
+    const other = checkFolders(tmp).find((folder) => isBefore(folder) && isAlive(folder.owner));
+    if (!other) return;
+    const which = `process ${other.owner}, ${other.dir}`;
+    if (Date.now() > deadline) {
+      throw new Error(`Another desktop:check still runs (${which}). Try again when it has ended.`);
+    }
+    if (!hasSaid) {
+      const minutes = Math.ceil(limit / 60_000);
+      say(
+        `Waiting for another desktop:check to end (${which}), up to ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+      );
+    }
+    await wait(pause);
+  }
+}
+
+/**
+ * Removes them, first calling `forgetApp` for the app in each. `tmp` is spelled
+ * as macOS does. `mine` is the folder of the check that asks.
+ */
 export async function removeLeftovers(
   tmp: string,
   say: (line: string) => void,
   forgetApp: (dir: string) => Promise<void>,
+  mine?: string,
 ): Promise<void> {
-  for (const name of readdirSync(tmp)) {
-    const owner = /^ap-check-(\d+)-/.exec(name)?.[1];
-    if (!owner) continue;
-    const dir = join(tmp, name);
-    const info = lstatSync(dir, { throwIfNoEntry: false }); // It may be gone by now.
-    if (!info?.isDirectory() || info.uid !== process.getuid?.()) continue;
-    if (isAlive(Number(owner))) {
+  for (const { dir, owner } of checkFolders(tmp)) {
+    if (dir === mine || !existsSync(dir)) continue;
+    if (isAlive(owner)) {
       say(`Left alone, its check still runs: ${dir}`);
       continue;
     }
