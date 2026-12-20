@@ -35,7 +35,7 @@ import Testing
     #expect(second["shop", "colour"] == Draft())
   }
 
-  @Test(arguments: ["", "not json", "[]", #"{"shop":{"payment":{"draft":7}}}"#])
+  @Test(arguments: ["", "not json", "[]"])
   func `a damaged file starts empty, and can be written again`(content: String) throws {
     try Data(content.utf8).write(to: file)
     let first = drafts()
@@ -43,6 +43,35 @@ import Testing
     first["shop", "payment"].text = "Hm"
     first.save()
     #expect(drafts()["shop", "payment"].text == "Hm")
+
+    // Moved aside, once: the next damaged file takes its place.
+    let damaged = URL(filePath: file.path + ".damaged")
+    #expect(try Data(contentsOf: damaged) == Data(content.utf8))
+    try Data("again".utf8).write(to: file)
+    #expect(drafts()["shop", "payment"] == Draft())
+    #expect(!isWritten)
+    #expect(try Data(contentsOf: damaged) == Data("again".utf8))
+  }
+
+  @Test func `one entry that can't be read does not take the others with it`() throws {
+    let content = #"""
+      {"shop":{"payment":{"draft":7},"colour":{"draft":{"text":"Red"}},
+        "size":{"draft":{"text":"Big","mood":"good"},"attempts":[7],"later":1}},
+       "odd":3,"blog":{"payment":{"draft":{"picks":["a"],"verdict":"approve"}}}}
+      """#
+    try Data(content.utf8).write(to: file)
+    let first = drafts()
+    #expect(first["shop", "payment"] == Draft())
+    first.save()
+    #expect(isWritten)
+    first["shop", "payment"].text = "Hm"
+    first.save()
+    let second = drafts()
+    #expect(second["shop", "colour"] == Draft(text: "Red"))
+    #expect(second["shop", "size"] == Draft(text: "Big"))
+    #expect(second["blog", "payment"] == Draft(picks: ["a"], verdict: .approve))
+    #expect(second["shop", "payment"].text == "Hm")
+    #expect(!FileManager.default.fileExists(atPath: file.path + ".damaged"))
   }
 
   @Test func `what is empty is not kept`() throws {
@@ -86,6 +115,16 @@ import Testing
     #expect(drafts()["shop", "payment"].text == "Hm")
   }
 
+  @Test func `only the last of several changes starts the wait`() async throws {
+    let first = drafts()
+    first.delay = .milliseconds(1)
+    first["shop", "payment"].text = "H"
+    first.delay = .seconds(60)
+    first["shop", "payment"].text = "Hm"
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!isWritten)
+  }
+
   @Test func `without a change nothing is written`() throws {
     let first = drafts()
     first.save()
@@ -99,9 +138,9 @@ import Testing
   }
 
   @Test func `what could not be written is tried again`() throws {
+    let first = drafts()
     // A folder is in the file's place.
     try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
-    let first = drafts()
     first["shop", "payment"].text = "Hm"
     first.save()
     #expect(first["shop", "payment"].text == "Hm")

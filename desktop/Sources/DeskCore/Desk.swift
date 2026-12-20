@@ -101,7 +101,7 @@ extension Item {
     order = []
     versions = [:]
     matched = []
-    notLoaded = [:]
+    notLoaded = []
     onScreen = []
   }
 
@@ -114,7 +114,7 @@ extension Item {
     order = ids
     versions = Dictionary(uniqueKeysWithValues: listed.map { ($0, .min) })
     cards = cards.filter { listed.contains($0.key) }
-    notLoaded = [:]
+    notLoaded = []
     failed = failed.filter { $0.key.project != current || listed.contains($0.key.item) }
     // A project whose file can't be read has no cards for now; its drafts wait.
     if projects.first(where: { $0.key == current })?.unreadable != true {
@@ -137,16 +137,15 @@ extension Item {
     if item.isBrief && item.status != .resolved { item.pinned = cards[item.id]?.pinned }
     cards[item.id] = item
     if matches(item) { matched.insert(item.id) }
-    if !item.isBrief { notLoaded[item.id] = nil }
+    if !item.isBrief { notLoaded.remove(item.id) }
 
-    if let attempt = drafts.attempt(current, item.id),
-      item.thread.contains(where: { $0.clientId == attempt.clientId })
-    {
-      arrived(CardKey(project: current, item: item.id))
+    let key = CardKey(project: current, item: item.id)
+    for attempt in drafts.attempts(current, item.id) where attempt.isShown(on: item) {
+      arrived(attempt, key)
     }
     if item.status == .resolved {
       drafts.remove(current, item.id)
-      failed[CardKey(project: current, item: item.id)] = nil
+      failed[key] = nil
     }
     askIfBrief(item.id)
   }
@@ -169,42 +168,40 @@ extension Item {
   /// The cards the human can see. The view keeps this up to date; brief ones
   /// among them are asked for whole, also when they turn brief later.
   @ObservationIgnored public var onScreen: Set<String> = [] {
-    didSet { for id in onScreen { askIfBrief(id) } }
+    // Only the new ones: one that could not be loaded must not be asked for
+    // each time another card comes or goes.
+    didSet { for id in onScreen.subtracting(oldValue) { askIfBrief(id) } }
   }
   @ObservationIgnored private var asking: Set<CardKey> = []
-  /// Why a card on screen could not be loaded whole.
-  private var notLoaded: [String: String] = [:]
+  /// Cards on screen that could not be loaded whole.
+  private var notLoaded: Set<String> = []
 
   private func askIfBrief(_ id: String) {
     guard let current, onScreen.contains(id), cards[id]?.isBrief == true else { return }
     let key = CardKey(project: current, item: id)
     guard asking.insert(key).inserted else { return }
-    notLoaded[id] = nil
+    notLoaded.remove(id)
     Task.immediate { [listing] in
-      let result = await whole(key)
+      let item = await whole(key)
       asking.remove(key)
       guard self.current == key.project else { return }
-      switch result {
-      case .failure(let error) where listing == self.listing:
+      if let item {
+        take(result: item, from: listing)
+      } else if listing == self.listing {
         // Not asked again by itself: that could go on for ever.
-        if cards[id]?.isBrief == true { notLoaded[id] = error.inPlainWords }
+        if cards[id]?.isBrief == true { notLoaded.insert(id) }
         return
-      case .failure: break
-      case .success(let item): take(result: item, from: listing)
       }
       // Still brief if it changed, or the cards came afresh, in the meantime.
       askIfBrief(id)
     }
   }
 
-  private func whole(_ key: CardKey) async -> Result<Item, HubError> {
-    do {
-      let reply = try await hub.send(.card(item: key.item), in: key.project)
-      let item = try JSONDecoder().decode(Item.self, from: reply)
-      return item.isBrief ? .failure(.unreadable) : .success(item)
-    } catch {
-      return .failure(error as? HubError ?? .unreadable)
-    }
+  private func whole(_ key: CardKey) async -> Item? {
+    guard let reply = try? await hub.send(.card(item: key.item), in: key.project),
+      let item = try? JSONDecoder().decode(Item.self, from: reply)
+    else { return nil }
+    return item.isBrief ? nil : item
   }
 
   // MARK: answering
@@ -223,35 +220,36 @@ extension Item {
     }
   }
 
-  private var sending: Set<CardKey> = []
+  /// The `clientId` each card waits for, until its reply or the card says it arrived.
+  private var sending: [CardKey: String] = [:]
   /// Why an answer was not sent.
   private var failed: [CardKey: String] = [:]
 
   /// What went wrong, per card of this project, in plain words.
   public var errors: [String: String] {
-    var errors = notLoaded
+    let loading = "This card couldn't be loaded. Open it again to try once more."
+    var errors = Dictionary(uniqueKeysWithValues: notLoaded.map { ($0, loading) })
     for (key, words) in failed where key.project == current { errors[key.item] = words }
     return errors
   }
 
   /// An answer to this card is on its way; another one waits for its reply.
   public func isSending(_ id: String) -> Bool {
-    current.map { sending.contains(CardKey(project: $0, item: id)) } ?? false
+    current.map { sending[CardKey(project: $0, item: id)] != nil } ?? false
   }
 
   /// Sends the card's draft, if there is something to send (`Answer.input`).
   public func send(_ id: String) async {
-    guard let item = cards[id] else { return }
-    let draft = self[draft: id]
-    await submit(id) { clientId in
-      Answer.input(draft, for: item, clientId: clientId).map { .reply(item: id, $0) }
-    }
+    guard let item = cards[id],
+      let answer = Answer.input(self[draft: id], for: item, clientId: UUID().uuidString)
+    else { return }
+    await submit(id, Attempt(answer: answer))
   }
 
   /// Agrees to Claude's proposal to close the card.
   public func agree(_ id: String) async {
     guard proposal(id) != nil else { return }
-    await submit(id, .accept) { .resolve(item: id, .accept, clientId: $0) }
+    await submit(id, Attempt(closing: .accept))
   }
 
   /// Says no to it: with the draft's text as an answer, which also keeps the
@@ -261,7 +259,7 @@ extension Item {
     if Answer.input(self[draft: id], for: item, clientId: "") != nil {
       await send(id)
     } else {
-      await submit(id, .decline) { .resolve(item: id, .decline, clientId: $0) }
+      await submit(id, Attempt(closing: .decline))
     }
   }
 
@@ -269,60 +267,62 @@ extension Item {
     cards[id].flatMap { $0.proposesToClose && !$0.isBrief && $0.status != .resolved ? $0 : nil }
   }
 
-  private func submit(
-    _ id: String, _ closing: DeskAction.Closing? = nil, _ action: (String) -> DeskAction?
-  ) async {
+  private func submit(_ id: String, _ new: Attempt) async {
     guard let current else { return }
     let key = CardKey(project: current, item: id)
-    let attempt = nextAttempt(key, closing)
-    guard !sending.contains(key), let action = action(attempt.clientId) else { return }
-    sending.insert(key)
-    defer { sending.remove(key) }
+    guard sending[key] == nil else { return }
+    // The hub stores a `clientId` once, so saying the same again repeats the try
+    // before: that may have arrived, and only its reply was lost.
+    let before = drafts.attempts(current, id).first(where: new.saysTheSame)
+    let attempt = before ?? new
+    guard let action = attempt.action(on: id) else { return }
+    sending[key] = attempt.clientId
     failed[key] = nil
     drafts.sending(attempt, key.project, id)
     let listing = listing
     do {
       let reply = try await hub.send(action, in: key.project)
-      arrived(key)
+      if sending[key] == attempt.clientId { arrived(attempt, key) }
       // If it can't be read, the event that comes with it brings the card.
       if let result = try? JSONDecoder().decode(CardResult.self, from: reply) {
         take(result: result.item, from: listing)
       }
     } catch {
+      // Unless the card itself has shown in the meantime that it arrived.
+      guard sending[key] == attempt.clientId else { return }
+      sending[key] = nil
       refused(attempt, key, error as? HubError ?? .unreadable)
     }
   }
 
-  /// The hub stores a `clientId` once, so while nothing changed a new try is
-  /// the last one again: that may have arrived, and only its reply was lost.
-  private func nextAttempt(_ key: CardKey, _ closing: DeskAction.Closing?) -> Attempt {
-    let draft = drafts[key.project, key.item]
-    if let last = drafts.attempt(key.project, key.item), last.closing == closing,
-      last.draft == draft
-    {
-      return last
-    }
-    return Attempt(clientId: UUID().uuidString, closing: closing, draft: draft)
-  }
-
-  private func arrived(_ key: CardKey) {
-    drafts.arrived(key.project, key.item)
+  private func arrived(_ attempt: Attempt, _ key: CardKey) {
+    drafts.arrived(attempt, key.project, key.item)
     failed[key] = nil
+    if sending[key] == attempt.clientId { sending[key] = nil }
   }
 
   private func refused(_ attempt: Attempt, _ key: CardKey, _ error: HubError) {
-    // The connection ended after the card itself had shown that it arrived.
-    if error.code == "gone" && drafts.attempt(key.project, key.item) != attempt { return }
-    if error.code == "conflict" {
-      var draft = drafts[key.project, key.item]
-      if draft.hasSamePick(as: attempt.draft) { draft.dropPick() }
-      drafts[key.project, key.item] = draft
+    if error.provesNothingArrived { drafts.refused(attempt, key.project, key.item) }
+    if error.code == "conflict", let answer = attempt.answer,
+      drafts[key.project, key.item].hasPick(of: answer)
+    {
+      drafts[key.project, key.item].dropPick()
     }
-    failed[key] = error.inPlainWords
+    // Its draft went when it was closed, so nothing can be tried again.
+    let isClosed = key.project == current && cards[key.item]?.status == .resolved
+    failed[key] = (isClosed ? HubError.closed : error).inPlainWords
   }
 }
 
 extension HubError {
+  fileprivate static let closed = HubError(code: "invalid_state", message: "The card is closed.")
+
+  /// The hub looks for the `clientId` before it refuses with one of these, so
+  /// no earlier try with it arrived either. The other codes don't tell.
+  fileprivate var provesNothingArrived: Bool {
+    ["not_found", "conflict", "invalid", "invalid_state", "too_long"].contains(code)
+  }
+
   /// For the human; `message` is for the log.
   var inPlainWords: String {
     switch code {

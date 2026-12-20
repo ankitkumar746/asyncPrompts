@@ -237,6 +237,27 @@ private let shop = "shop"
     #expect(desk.needs.map(\.id) == ["c"])
   }
 
+  @Test func `switching project lets go of the session, the failed loads and the filter's memory`()
+    async throws
+  {
+    guard case .session(_, let session) = try Fixtures.event("event-session") else {
+      throw Unexpected()
+    }
+    desk.apply(.session(project: shop, session))
+    desk.filter = [1]
+    load([try card(of: "brief-open", "a") { $0.humanPriority = 1 }])
+    desk.onScreen = ["a"]
+    hub.refuse("not_found")
+    try await until { desk.errors["a"] != nil }
+
+    desk.current = "blog"
+    #expect(desk.session == nil)
+    #expect(desk.errors.isEmpty)
+    let other = try card("a") { $0.humanPriority = 3 }
+    load([other], in: "blog")
+    #expect(!desk.shows(other))
+  }
+
   @Test func `a project that is gone is let go, its drafts are not`() throws {
     load([try card("a")])
     desk[draft: "a"].text = "Hm"
@@ -325,6 +346,97 @@ private let shop = "shop"
     #expect(desk[draft: "a"] == Draft())
   }
 
+  @Test func `with or without space around it, an answer is the same one`() async throws {
+    load([try card("a")])
+    for text in ["Yes", "Yes ", "\nYes"] {
+      desk[draft: "a"].text = text
+      let sending = pressSend("a")
+      hub.refuse("gone")
+      await sending.value
+    }
+    #expect(hub.answers.count == 3)
+    #expect(Set(hub.answers.map(\.clientId)).count == 1)
+  }
+
+  /// Sends the draft, with no answer from the hub; returns the id it went with.
+  private func lose(_ id: String) async throws -> String {
+    let sending = pressSend(id)
+    let clientId = try #require(hub.answers.last?.clientId)
+    hub.refuse("gone")
+    await sending.value
+    return clientId
+  }
+
+  /// The card with answers of the human in its conversation.
+  private func showing(_ clientIds: String..., on item: Item) -> Item {
+    change(item) {
+      for clientId in clientIds {
+        var message = $0.thread[0]
+        message.id = clientId
+        message.author = .human
+        message.event = .reply
+        message.clientId = clientId
+        $0.thread.append(message)
+      }
+    }
+  }
+
+  @Test func `of two tries with no answer, the first shows up: only the rest is left to send`()
+    async throws
+  {
+    let item = try card(of: "single_choice", "a")
+    load([item])
+    desk[draft: "a"] = Answer.toggle("card", in: Draft(), for: item)
+    let first = try await lose("a")
+    desk[draft: "a"].text = "Only this year."
+    let second = try await lose("a")
+    #expect(first != second)
+
+    let after = showing(first, on: item)
+    load([after])
+    #expect(desk[draft: "a"] == Draft(text: "Only this year."))
+    #expect(desk.errors.isEmpty)
+    load([showing(second, on: after)])
+    #expect(desk[draft: "a"] == Draft())
+  }
+
+  @Test func `going back to an answer tried before is that answer again`() async throws {
+    load([try card("a")])
+    desk[draft: "a"].text = "Yes"
+    let yes = try await lose("a")
+    desk[draft: "a"].text = "No"
+    _ = try await lose("a")
+    desk[draft: "a"].text = "Yes"
+    #expect(try await lose("a") == yes)
+  }
+
+  @Test func `the last 20 tries of a card are remembered`() async throws {
+    load([try card("a")])
+    var ids: [String] = []
+    for number in 1...21 {
+      desk[draft: "a"].text = "Try \(number)"
+      ids.append(try await lose("a"))
+    }
+    desk[draft: "a"].text = "Try 2"
+    #expect(try await lose("a") == ids[1])
+    desk[draft: "a"].text = "Try 1"
+    #expect(try await lose("a") != ids[0])
+  }
+
+  @Test func `a try the hub refused is over, one it had no time for is not`() async throws {
+    load([try card("a")])
+    desk[draft: "a"].text = "Yes"
+    let first = try await lose("a")
+    var sending = pressSend("a")
+    hub.refuse("rate_limited")
+    await sending.value
+    #expect(try await lose("a") == first)
+    sending = pressSend("a")
+    hub.refuse("invalid_state")
+    await sending.value
+    #expect(try await lose("a") != first)
+  }
+
   @Test func `two answers in a row are two answers`() async throws {
     var item = try card("a")
     load([item])
@@ -397,6 +509,50 @@ private let shop = "shop"
     #expect(desk[draft: "a"] == Draft(text: "Yes, and one more thing"))
   }
 
+  @Test func `an Other text typed while a send is on its way stays`() async throws {
+    let item = try card(of: "single_choice", "a")
+    for option in ["card", Answer.other] {
+      load([item])
+      desk[draft: "a"] = Answer.toggle(option, in: Draft(other: "Cash"), for: item)
+      let sending = pressSend("a")
+      desk[draft: "a"].other = "Cash or gold"
+      try hub.accept(answered(item))
+      await sending.value
+      #expect(desk[draft: "a"].other == "Cash or gold")
+      #expect(desk[draft: "a"].picks == (option == "card" ? [] : [Answer.other]))
+    }
+  }
+
+  @Test func `of several picks only the sent ones go`() async throws {
+    let item = try card(of: "multi_choice", "a")
+    // "Other" is not filled in, so it is not sent.
+    var draft = Answer.toggle("in", in: Draft(), for: item)
+    draft = Answer.toggle(Answer.other, in: draft, for: item)
+    for added in [nil, "de"] {
+      load([item])
+      desk[draft: "a"] = draft
+      let sending = pressSend("a")
+      if let added { desk[draft: "a"] = Answer.toggle(added, in: draft, for: item) }
+      try hub.accept(answered(item))
+      await sending.value
+      #expect(desk[draft: "a"].picks == (added.map { [$0] } ?? []))
+    }
+  }
+
+  @Test func `a pick goes when it was sent without an Other the card no longer takes`()
+    async throws
+  {
+    let item = try card(of: "multi_choice", "a") { $0.allowOther = false }
+    load([item])
+    desk[draft: "a"] = Draft(picks: ["in", Answer.other], other: "Cash", optionsVersion: 1)
+    let sending = pressSend("a")
+    #expect(hub.answers.map(\.choices) == [["in"]])
+    try hub.accept(answered(item))
+    await sending.value
+    #expect(!desk[draft: "a"].picks.contains("in"))
+    #expect(desk[draft: "a"].other == "Cash")
+  }
+
   @Test func `the changed card may come before the reply, and the reply may be brief`()
     async throws
   {
@@ -465,7 +621,8 @@ private let shop = "shop"
     await sending.value
   }
 
-  @Test func `an answer the card already shows is no failure when the connection ends`()
+  @Test(arguments: ["gone", "conflict", "internal", "invalid_state", "rate_limited"])
+  func `an answer the card already shows did not fail, whatever the reply says`(code: String)
     async throws
   {
     let item = try card("a")
@@ -473,23 +630,29 @@ private let shop = "shop"
     desk[draft: "a"].text = "Yes"
     let sending = pressSend("a")
     desk.apply(.card(project: shop, try answered(item)))
-    hub.refuse("gone")
+    desk[draft: "a"].text = "More"
+    hub.refuse(code)
     await sending.value
     #expect(desk.errors.isEmpty)
-    #expect(desk[draft: "a"] == Draft())
+    #expect(desk[draft: "a"] == Draft(text: "More"))
   }
 
-  @Test func `an answer to a card that was closed meanwhile says it was not taken`() async throws {
+  @Test(arguments: ["gone", "invalid_state"])
+  func `an answer to a card that was closed meanwhile says it was not taken`(code: String)
+    async throws
+  {
     let item = try card("a")
     load([item])
     desk[draft: "a"].text = "Yes"
     let sending = pressSend("a")
     let closed = try card(of: "brief", "a", version: 2)
     desk.apply(.card(project: shop, closed))
-    hub.refuse("invalid_state")
+    hub.refuse(code)
     await sending.value
     #expect(desk.resolved == [closed])
-    #expect(desk.errors["a"] != nil)
+    // Not that the text is kept: a closed card has no draft.
+    #expect(
+      desk.errors["a"] == "This card can't take that any more. It may be closed or full.")
   }
 
   @Test func `a failure goes when the card is closed`() async throws {
@@ -585,6 +748,17 @@ private let shop = "shop"
     #expect(desk[draft: item.id] == Draft())
   }
 
+  @Test func `a card that closed as agreed did not fail, whatever the reply says`() async throws {
+    let item = try Fixtures.card("suggestion")
+    load([item])
+    let closing = Task.immediate { await desk.agree(item.id) }
+    desk.apply(
+      .card(project: shop, try card(of: "brief", item.id, version: item.version + 1)))
+    hub.refuse("gone")
+    await closing.value
+    #expect(desk.errors.isEmpty)
+  }
+
   @Test func `keep open: a plain no, or the text as an answer`() async throws {
     let item = try Fixtures.card("suggestion")
     load([item])
@@ -601,6 +775,32 @@ private let shop = "shop"
     #expect(hub.answers.map(\.verdict) == [nil])
     hub.refuse("gone")
     await keeping.value
+  }
+
+  @Test func `keeping a card open leaves the pick and the Other text that were not sent`()
+    async throws
+  {
+    var item = try card(of: "single_choice", "a")
+    item.resolution = Resolution(state: .proposed, by: .agent)
+    load([item])
+    var draft = Answer.toggle("card", in: Draft(other: "Cash"), for: item)
+    desk[draft: "a"] = draft
+    for text in ["", "Not yet."] {
+      desk[draft: "a"].text = text
+      let keeping = Task.immediate { await desk.keepOpen("a") }
+      item = change(item) { _ in }
+      try hub.accept(item)
+      await keeping.value
+      #expect(desk[draft: "a"] == draft)
+    }
+    draft.text = "Now then."
+    desk[draft: "a"] = draft
+    let sending = pressSend("a")
+    item = change(item) { _ in }
+    try hub.accept(item)
+    await sending.value
+    draft.text = ""
+    #expect(desk[draft: "a"] == draft)
   }
 
   @Test func `a second try to agree is the same one; to keep open is another`() async throws {
@@ -677,6 +877,47 @@ private let shop = "shop"
     desk.onScreen = ["a"]
     #expect(desk.errors["a"] == nil)
     #expect(hub.cardsAsked.count == 2)
+  }
+
+  @Test func `a card that can't be loaded is not asked for again because of another one`()
+    async throws
+  {
+    load([try card(of: "brief-open", "a"), try card("b")])
+    desk.onScreen = ["a"]
+    hub.refuse("internal")
+    try await until { desk.errors["a"] != nil }
+    desk.onScreen.insert("b")
+    desk.onScreen.remove("b")
+    #expect(hub.cardsAsked == ["a"])
+    #expect(desk.errors["a"] != nil)
+  }
+
+  @Test(arguments: ["gone", "internal", "rate_limited", "not_found"])
+  func `a card that can't be loaded says that, and nothing about sending`(code: String)
+    async throws
+  {
+    load([try card(of: "brief-open", "a")])
+    desk.onScreen = ["a"]
+    hub.refuse(code)
+    try await until { desk.errors["a"] != nil }
+    #expect(desk.errors["a"] == "This card couldn't be loaded. Open it again to try once more.")
+  }
+
+  @Test func `a failed load is forgotten when the card comes, or all cards come afresh`()
+    async throws
+  {
+    for comes in [
+      HubEvent.card(project: shop, try card("a", version: 2)), .cards(project: shop, ids: ["a"]),
+    ] {
+      desk.current = nil
+      desk.current = shop
+      load([try card(of: "brief-open", "a")])
+      desk.onScreen = ["a"]
+      hub.refuse("internal")
+      try await until { desk.errors["a"] != nil }
+      desk.apply(comes)
+      #expect(desk.errors.isEmpty)
+    }
   }
 
   @Test func `a card asked for before the cards came afresh is asked for again`() async throws {

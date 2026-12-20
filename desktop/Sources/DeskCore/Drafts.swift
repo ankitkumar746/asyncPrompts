@@ -3,13 +3,44 @@ import Foundation
 import Observation
 import os
 
-/// The last answer to a card that was sent and is not known to have arrived.
+/// Something sent to a card that is not known to have arrived: an answer, or a
+/// plain yes or no to closing it.
 struct Attempt: Codable, Equatable {
   var clientId: String
-  /// Agreed to close the card, or not; nil for an answer.
+  var answer: ReplyInput?
   var closing: DeskAction.Closing?
-  /// The draft as it was sent.
-  var draft: Draft
+
+  init(answer: ReplyInput) {
+    clientId = answer.clientId
+    self.answer = answer
+  }
+  init(closing: DeskAction.Closing) {
+    clientId = UUID().uuidString
+    self.closing = closing
+  }
+
+  func action(on item: String) -> DeskAction? {
+    answer.map { .reply(item: item, $0) }
+      ?? closing.map { .resolve(item: item, $0, clientId: clientId) }
+  }
+
+  /// The card itself says that this has arrived.
+  func isShown(on item: Item) -> Bool {
+    item.thread.contains { $0.clientId == clientId }
+      || closing == .accept && item.status == .resolved
+  }
+
+  func saysTheSame(as other: Attempt) -> Bool {
+    var answer = answer
+    answer?.clientId = other.clientId
+    return answer == other.answer && closing == other.closing
+  }
+}
+
+/// What can't be read is nil, and doesn't fail what is around it.
+private struct Readable<Value: Decodable>: Decodable {
+  var value: Value?
+  init(from decoder: any Decoder) { value = try? Value(from: decoder) }
 }
 
 /// What the human has not sent yet, per project and card, kept in a file so
@@ -17,10 +48,23 @@ struct Attempt: Codable, Equatable {
 @MainActor @Observable public final class Drafts {
   private struct Entry: Codable, Equatable {
     var draft = Draft()
-    var attempt: Attempt?
+    /// The oldest first.
+    var attempts: [Attempt] = []
+
+    init() {}
+    init(from decoder: any Decoder) throws {
+      let from = try decoder.container(keyedBy: CodingKeys.self)
+      draft = try from.decodeIfPresent(Draft.self, forKey: .draft) ?? Draft()
+      let saved = try? from.decode([Readable<Attempt>].self, forKey: .attempts)
+      attempts = saved?.compactMap(\.value) ?? []
+    }
   }
+  /// How many tries without an answer are remembered per card. Beyond it the
+  /// oldest is forgotten, and could arrive twice if it is sent once more.
+  private static let mostAttempts = 20
+
   /// By project, then by card.
-  private var entries: [String: [String: Entry]]
+  private var entries: [String: [String: Entry]] = [:]
 
   @ObservationIgnored private let file: URL
   @ObservationIgnored private var isSaved = true
@@ -28,12 +72,25 @@ struct Attempt: Codable, Equatable {
   /// How long after the last change the file is written.
   @ObservationIgnored var delay = Duration.milliseconds(500)
 
-  /// Starts empty when the file is missing or damaged.
+  /// Starts empty when the file is missing or damaged; a damaged one is moved
+  /// aside to `….damaged`, in place of the one before.
   public init(file: URL) {
     self.file = file
-    let saved = try? JSONDecoder().decode(
-      [String: [String: Entry]].self, from: Data(contentsOf: file))
-    entries = saved ?? [:]
+    do {
+      entries = try Self.read(file)
+    } catch CocoaError.fileReadNoSuchFile {
+      // Nothing was saved yet.
+    } catch {
+      // The error may hold a piece of the file, so it is not logged.
+      Self.log.error("the drafts can't be read; their file is moved aside")
+      rename(file.path, file.path + ".damaged")
+    }
+  }
+
+  private static func read(_ file: URL) throws -> [String: [String: Entry]] {
+    typealias Project = Readable<[String: Readable<Entry>]>
+    let projects = try JSONDecoder().decode([String: Project].self, from: Data(contentsOf: file))
+    return projects.compactMapValues { $0.value?.compactMapValues(\.value) }
   }
 
   public subscript(project: String, item: String) -> Draft {
@@ -43,22 +100,31 @@ struct Attempt: Codable, Equatable {
 
   // MARK: answers on their way
 
-  func attempt(_ project: String, _ item: String) -> Attempt? { entries[project]?[item]?.attempt }
+  func attempts(_ project: String, _ item: String) -> [Attempt] {
+    entries[project]?[item]?.attempts ?? []
+  }
 
   /// Written at once: should the app quit before the reply, the next try must
   /// be the same one, or the answer could arrive twice.
   func sending(_ attempt: Attempt, _ project: String, _ item: String) {
-    change(project, item) { $0.attempt = attempt }
+    change(project, item) { entry in
+      guard !entry.attempts.contains(attempt) else { return }
+      entry.attempts = (entry.attempts + [attempt]).suffix(Self.mostAttempts)
+    }
     save()
   }
 
-  /// The last attempt has arrived: only what changed since stays.
-  func arrived(_ project: String, _ item: String) {
+  /// What it said leaves the draft.
+  func arrived(_ attempt: Attempt, _ project: String, _ item: String) {
     change(project, item) { entry in
-      guard let attempt = entry.attempt else { return }
-      entry.draft = entry.draft.left(after: attempt.draft)
-      entry.attempt = nil
+      if let answer = attempt.answer { entry.draft = entry.draft.left(after: answer) }
+      entry.attempts.removeAll { $0 == attempt }
     }
+  }
+
+  /// The hub did not take it, now or on an earlier try.
+  func refused(_ attempt: Attempt, _ project: String, _ item: String) {
+    change(project, item) { $0.attempts.removeAll { $0 == attempt } }
   }
 
   // MARK: cards that leave
@@ -78,7 +144,7 @@ struct Attempt: Codable, Equatable {
     var entry = old
     change(&entry)
     guard entry != old else { return }
-    let isEmpty = entry.draft.isEmpty && entry.attempt == nil
+    let isEmpty = entry.draft.isEmpty && entry.attempts.isEmpty
     entries[project, default: [:]][item] = isEmpty ? nil : entry
     if entries[project]?.isEmpty == true { entries[project] = nil }
     isSaved = false

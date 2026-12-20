@@ -13,10 +13,12 @@ public struct Draft: Codable, Equatable, Sendable {
   public var verdict: Verdict?
   /// Which card the pick was made on: the id of its first message then.
   public var revision: String?
+  /// With `verdict`: the last message (`seq`) the card had then.
+  public var readUpTo: Int?
 
   public init(
     picks: [String] = [], other: String = "", text: String = "", optionsVersion: Int? = nil,
-    verdict: Verdict? = nil, revision: String? = nil
+    verdict: Verdict? = nil, revision: String? = nil, readUpTo: Int? = nil
   ) {
     self.picks = picks
     self.other = other
@@ -24,6 +26,7 @@ public struct Draft: Codable, Equatable, Sendable {
     self.optionsVersion = optionsVersion
     self.verdict = verdict
     self.revision = revision
+    self.readUpTo = readUpTo
   }
 
   public var isEmpty: Bool { picks.isEmpty && other.isEmpty && text.isEmpty && verdict == nil }
@@ -36,17 +39,45 @@ public struct Draft: Codable, Equatable, Sendable {
     optionsVersion = nil
     verdict = nil
     revision = nil
+    readUpTo = nil
   }
 
-  /// What is left once `sent` has arrived: whatever was changed after it was sent.
-  func left(after sent: Draft) -> Draft {
+  /// The pick is still the one that `answer` was sent with.
+  func hasPick(of answer: ReplyInput) -> Bool {
+    let other = picks.contains(Answer.other) ? Answer.filled(self.other) : nil
+    return picks.filter { $0 != Answer.other } == answer.choices ?? []
+      && other == answer.other && verdict == answer.verdict
+  }
+
+  /// What is left once `answer` has arrived: whatever it did not say.
+  func left(after answer: ReplyInput) -> Draft {
     var left = self
-    if hasSamePick(as: sent) && other == sent.other {
-      left.dropPick()
-      left.other = ""
+    if answer.text != nil && answer.text == Answer.filled(text) { left.text = "" }
+    if verdict == answer.verdict { left.verdict = nil }
+    if answer.choices != nil || answer.other != nil {
+      left.picks.removeAll { answer.choices?.contains($0) == true }
+      // Also when both are nil: "Other" was picked and not filled in.
+      if answer.other == Answer.filled(other) {
+        left.picks.removeAll { $0 == Answer.other }
+        left.other = ""
+      }
     }
-    if text == sent.text { left.text = "" }
+    if left.picks.isEmpty && left.verdict == nil { left.dropPick() }
     return left
+  }
+}
+
+extension Draft {
+  /// A draft from an older or later version of the app may lack a field.
+  public init(from decoder: any Decoder) throws {
+    let from = try decoder.container(keyedBy: CodingKeys.self)
+    picks = try from.decodeIfPresent([String].self, forKey: .picks) ?? []
+    other = try from.decodeIfPresent(String.self, forKey: .other) ?? ""
+    text = try from.decodeIfPresent(String.self, forKey: .text) ?? ""
+    optionsVersion = try from.decodeIfPresent(Int.self, forKey: .optionsVersion)
+    verdict = try from.decodeIfPresent(Verdict.self, forKey: .verdict)
+    revision = try from.decodeIfPresent(String.self, forKey: .revision)
+    readUpTo = try from.decodeIfPresent(Int.self, forKey: .readUpTo)
   }
 }
 
@@ -56,6 +87,16 @@ extension Item {
 
   /// Another one means Claude posted the card again.
   fileprivate var revision: String? { thread.first?.id }
+
+  /// Claude changed what the card says after message `seq`, in place. Compared
+  /// with the last message then, not the last change: a cut card may lack that
+  /// one, but always has its first and its last 20 messages.
+  fileprivate func isRewritten(after seq: Int) -> Bool {
+    thread.contains { message in
+      message.seq > seq && message.author == .agent
+        && message.changes?.contains { $0 != "priority" } == true
+    }
+  }
 
   /// False for everything on a brief card, which doesn't name its options.
   fileprivate func offers(_ option: String) -> Bool {
@@ -78,6 +119,7 @@ public enum Answer {
     var current = draft
     if (draft.optionsVersion ?? item.optionsVersion) != item.optionsVersion
       || (draft.revision ?? item.revision) != item.revision
+      || draft.readUpTo.map(item.isRewritten) == true
     {
       current.dropPick()
     } else {
@@ -108,6 +150,7 @@ public enum Answer {
     var next = current(draft, for: item).draft
     next.verdict = next.verdict == verdict ? nil : verdict
     next.revision = next.verdict == nil ? nil : item.revision
+    next.readUpTo = next.verdict == nil ? nil : item.thread.last?.seq
     return next
   }
 
@@ -144,7 +187,7 @@ public enum Answer {
   }
 
   /// Without the space around it; nil when nothing is left.
-  private static func filled(_ text: String) -> String? {
+  fileprivate static func filled(_ text: String) -> String? {
     let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
     return text.isEmpty ? nil : text
   }

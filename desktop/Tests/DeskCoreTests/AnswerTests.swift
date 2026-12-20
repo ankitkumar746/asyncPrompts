@@ -166,6 +166,66 @@ import Testing
     #expect(input(approved, again)?.verdict == nil)
   }
 
+  /// The suggestion after a reply from Claude, which may change the card too.
+  private func replied(_ seq: Int, changes: [String]?, to item: Item? = nil) -> Item {
+    var item = item ?? suggestion
+    item.version += 1
+    item.thread.append(
+      Message(id: "m\(seq)", seq: seq, author: .agent, event: .reply, at: 1, changes: changes))
+    return item
+  }
+
+  @Test func `a suggestion Claude rewrote drops the approval of what it said before`() {
+    let approved = Answer.toggle(.approve, in: Draft(text: "Hm"), for: suggestion)
+    let rewritten = replied(20, changes: ["title", "body"])
+    let now = Answer.current(approved, for: rewritten)
+    #expect(now.draft.verdict == nil)
+    #expect(now.draft.text == "Hm")
+    #expect(now.optionsChanged)
+    #expect(input(approved, rewritten)?.verdict == nil)
+
+    let again = Answer.toggle(.approve, in: approved, for: rewritten)
+    #expect(Answer.current(again, for: rewritten) == (again, false))
+    #expect(
+      Answer.current(again, for: replied(21, changes: ["body"], to: rewritten)).optionsChanged)
+  }
+
+  @Test func `a reply that does not change what the card says keeps the approval`() {
+    let approved = Answer.toggle(.approve, in: Draft(), for: suggestion)
+    for changes in [nil, [], ["priority"]] {
+      let now = Answer.current(approved, for: replied(20, changes: changes))
+      #expect(now == (approved, false))
+    }
+  }
+
+  @Test func `a brief or a cut card does not drop an approval`() throws {
+    let rewritten = replied(20, changes: ["body"])
+    let long = replied(22, changes: nil, to: replied(21, changes: nil, to: rewritten))
+    var cut = long
+    cut.isCut = true
+    cut.thread.remove(at: 1)  // the message that changed the card
+    for (picked, now) in [(long, cut), (cut, long)] {
+      let approved = Answer.toggle(.approve, in: Draft(), for: picked)
+      #expect(Answer.current(approved, for: now) == (approved, false))
+    }
+    let approved = Answer.toggle(.approve, in: Draft(), for: suggestion)
+    #expect(Answer.current(approved, for: try Fixtures.card("brief-open")) == (approved, false))
+  }
+
+  @Test func `a choice posted again drops the picks made on the one before`() {
+    let draft = Answer.toggle("card", in: Draft(), for: one)
+    var again = one
+    again.thread[0].id = "m40"
+    #expect(Answer.current(draft, for: again) == (Draft(), true))
+  }
+
+  @Test func `a press after the options changed does not bring the old picks back`() {
+    let draft = Answer.toggle("in", in: Draft(), for: several)
+    var changed = several
+    changed.optionsVersion = 2
+    #expect(Answer.toggle("de", in: draft, for: changed).picks == ["de"])
+  }
+
   @Test func `Other is dropped when the card no longer takes it`() {
     var draft = Answer.toggle("in", in: Draft(), for: several)
     draft = Answer.toggle(Answer.other, in: draft, for: several)
