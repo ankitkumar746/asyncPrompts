@@ -350,7 +350,8 @@ public struct LinkResult: Decodable, Equatable, Sendable {
 /// A whole message to the hub.
 enum DeskRequest: Encodable {
   case desk(id: Int, version: Int)
-  case open(id: Int, project: String)
+  /// Without a project: follow none.
+  case open(id: Int, project: String?)
   case act(id: Int, project: String, DeskAction)
 
   private enum Key: String, CodingKey {
@@ -366,7 +367,7 @@ enum DeskRequest: Encodable {
     case .open(let id, let project):
       try to.encode("open", forKey: .t)
       try to.encode(id, forKey: .id)
-      try to.encode(project, forKey: .project)
+      try to.encodeIfPresent(project, forKey: .project)
     case .act(let id, let project, let action):
       try to.encode("do", forKey: .t)
       try to.encode(id, forKey: .id)

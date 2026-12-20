@@ -73,11 +73,10 @@ public enum HubState: Equatable, Sendable {
   /// Follow the cards of `project` instead of those before. Remembered: the link
   /// itself sends it each time it goes `.live`, so don't call this again then.
   /// Opening the same one again while live sends its cards afresh. With nil the
-  /// next connection asks for none; this one still tells of changes, as the hub
-  /// has no word for "stop".
+  /// hub stops telling of the last project, and a new connection asks for none.
   public func open(_ project: String?) {
     self.project = project
-    if state == .live, let project { sendOpen(project) }
+    if state == .live { sendOpen(project) }
   }
 
   public func send(_ action: DeskAction, in project: String) async throws -> Data {
@@ -146,7 +145,7 @@ public enum HubState: Equatable, Sendable {
     if let line = try? JSONEncoder().encode(request) { socket?.send(line) }
   }
 
-  private func sendOpen(_ project: String) { request(.open(id: nextId(), project: project)) }
+  private func sendOpen(_ project: String?) { request(.open(id: nextId(), project: project)) }
 
   private func receive(_ arrivals: [HubSocket.Arrival], from connection: Int) {
     for arrival in arrivals {

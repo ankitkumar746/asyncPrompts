@@ -7,8 +7,12 @@ import Foundation
   private(set) var asked: [DeskAction] = []
   var answer: (DeskAction) throws -> String = { _ in throw HubError(code: "gone", message: "") }
 
+  /// Happens between the question and the answer.
+  var whileAsked: () -> Void = {}
+
   func send(_ action: DeskAction, in project: String) async throws -> Data {
     asked.append(action)
+    whileAsked()
     return Data(try answer(action).utf8)
   }
 }
