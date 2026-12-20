@@ -175,7 +175,7 @@ private struct CardFacts: View {
   }
 
   private func markdown(_ source: String) -> some View {
-    MarkdownView(source, onDiagram: openWebPage)
+    MarkdownView(source, onOpenPage: openWebPage)
   }
 
   private func openWebPage() { Task { await window.board.openWebPage(from: item.id) } }

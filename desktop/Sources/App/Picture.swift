@@ -1,9 +1,10 @@
 import SwiftUI
 
-private struct IsPictureKey: EnvironmentKey { static let defaultValue = false }
+nonisolated private struct IsPictureKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
-  /// True while a picture is drawn: text fields, scroll views, menus and glass,
-  /// which no picture can hold, are then replaced by plain drawings.
+  /// True while `ImageRenderer` draws a picture: text fields, scroll views, menus,
+  /// glass and AppKit's own views, which it can't draw, are then replaced by plain
+  /// drawings.
   var isPicture: Bool {
     get { self[IsPictureKey.self] }
     set { self[IsPictureKey.self] = newValue }

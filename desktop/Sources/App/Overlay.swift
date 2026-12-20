@@ -45,6 +45,7 @@ struct Overlay: View {
     }
     .frame(width: size.width, height: size.height)
     .environment(\.colorScheme, .light).buttonStyle(.plain)
+    .linkTips().environment(\.openURL, window.openLink)
     .accessibilityAction(.escape) { window.close() }
   }
 }

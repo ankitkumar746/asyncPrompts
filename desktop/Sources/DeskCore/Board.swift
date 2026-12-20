@@ -204,6 +204,12 @@ import Observation
   /// Why the web page did not open, by the card it was asked from.
   public private(set) var webTrouble: [String: String] = [:]
 
+  /// Opens a link from a card's text: only a plain web address, nothing that could
+  /// start an app or a file.
+  public func openLink(_ link: URL) {
+    if let address = LinkAddress(link) { _ = browse(address.url) }
+  }
+
   /// Opens the project's web page in the browser.
   public func openWebPage(from id: String) async {
     guard let project = desk.current else { return }

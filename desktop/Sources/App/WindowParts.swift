@@ -1,6 +1,7 @@
 import DeskCore
 import Foundation
 import Observation
+import SwiftUI
 
 /// What the views of one window share, besides the desk.
 @Observable final class WindowParts {
@@ -10,6 +11,9 @@ import Observation
   let pictures: Pictures
   /// Closes the window.
   @ObservationIgnored var close: () -> Void = {}
+  /// Opens a link in a card's text. Made once, or every link in sight would be
+  /// drawn again with each key.
+  @ObservationIgnored let openLink: OpenURLAction
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
   /// What the tab knows of the hub.
@@ -26,5 +30,9 @@ import Observation
     self.pictures = pictures
     self.hub = hub
     sight = Sight(board.desk)
+    openLink = OpenURLAction { link in
+      board.openLink(link)
+      return .handled
+    }
   }
 }

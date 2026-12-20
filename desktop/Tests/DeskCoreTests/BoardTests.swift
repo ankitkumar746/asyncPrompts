@@ -400,4 +400,11 @@ import Testing
           title: "One thing needs you",
           note: "asyncPrompts is not running. What you write is kept."))
   }
+
+  @Test func `a link in a card goes to the browser only if it is a plain web address`() throws {
+    for link in ["https://example.com/a", "file:///bin/ls", "x-app:go", "https://a.com@b.com/"] {
+      board.openLink(try #require(URL(string: link)))
+    }
+    #expect(browser.opened.map(\.absoluteString) == ["https://example.com/a"])
+  }
 }
