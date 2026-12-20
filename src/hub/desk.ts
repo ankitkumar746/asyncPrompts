@@ -147,7 +147,8 @@ export class DeskLink {
         break;
       case 'open':
         this.#reply(id, {});
-        this.#follow(message.project);
+        if (message.project === undefined) this.#unfollow();
+        else this.#follow(message.project);
         break;
       case 'do':
         try {

@@ -606,6 +606,9 @@ Two kinds of process:
   | `{t: open, id, project}`       | Follow this project's cards, instead of the last one's                        |
   | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `card`, `image`, `link`               |
 
+  `open` without `project` stops following, for an app that shows no cards now;
+  the project list keeps coming.
+
   Each gets a `reply` with its `id`: `ok` and a `result`, or an `error` with a
   `code` (`not_found`, `conflict`, `invalid`, `invalid_state`, `rate_limited`,
   `version`, `internal`). Results: `reply` gives `{item, duplicate}`, `resolve`

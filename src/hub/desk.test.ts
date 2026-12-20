@@ -307,6 +307,27 @@ describe('what a desk is sent', () => {
     expect(app.cards(first.key)).toHaveLength(before);
   });
 
+  it('"open" without a project stops the cards; the project list keeps coming', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const listeners = countListeners(key);
+    const app = await desk();
+    await app.open(key);
+    expect(listeners()).toBe(3); // the list, the cards, who is live
+    app.events.length = 0;
+    expect(resultOf(await app.ask({ t: 'open' }))).toEqual({});
+    expect(listeners()).toBe(1); // the list only
+    store.humanReply('a', { text: 'unseen' });
+    await until(() => app.events.length > 0);
+    expect(app.events).toMatchObject([{ event: 'projects', data: [{ key, working: 1 }] }]);
+
+    app.events.length = 0;
+    await app.open(key);
+    expect(app.names()).toEqual(['session', 'cards', 'card', 'ready']);
+    expect(app.cards(key)).toMatchObject([{ id: 'a', status: 'awaiting_agent' }]);
+    expect(listeners()).toBe(3);
+  });
+
   it('a removed project sends missing', async () => {
     await serve();
     const { key } = await project(question('a'));
