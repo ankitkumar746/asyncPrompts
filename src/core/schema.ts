@@ -37,6 +37,9 @@ export const slugSchema = z
   )
   .max(LIMITS.idLength);
 
+/** The shape of a project's key (src/hub/persist.ts): anything else is refused before a lookup. */
+export const PROJECT_KEY = /^[A-Za-z0-9_-]{1,64}$/;
+
 export const optionSchema = z.object({
   id: slugSchema,
   label: z.string().trim().min(1).max(LIMITS.optionLabel),
@@ -191,6 +194,11 @@ export const humanReplySchema = z
   });
 export type HumanReplyInput = z.infer<typeof humanReplySchema>;
 
+/** A reply sent from outside the process: with a clientId, so a retry can never post twice. */
+export const humanReplyRequestSchema = humanReplySchema.and(
+  z.object({ clientId: z.string().min(1) }),
+);
+
 export const renameSchema = z.object({
   /** Empty or null: back to Claude's title. */
   title: z.string().max(LIMITS.title).nullable(),
@@ -209,6 +217,11 @@ export const resolutionActionSchema = z.object({
   clientId: z.string().min(1).max(100).optional(),
 });
 export type ResolutionAction = z.infer<typeof resolutionActionSchema>['action'];
+
+/** The same from outside the process: with a clientId, as for a reply. */
+export const resolutionRequestSchema = resolutionActionSchema.extend({
+  clientId: z.string().min(1).max(100),
+});
 
 /** The page asks Claude to summarize a card, with the human's setting for the older messages. */
 export const summarizeRequestSchema = z.object({

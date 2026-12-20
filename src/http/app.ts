@@ -13,18 +13,16 @@ import { getMimeType } from 'hono/utils/mime';
 import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
-  humanReplySchema,
+  humanReplyRequestSchema,
   LIMITS,
+  PROJECT_KEY,
   pinSchema,
   prioritySetSchema,
   renameSchema,
-  resolutionActionSchema,
+  resolutionRequestSchema,
   summarizeRequestSchema,
 } from '../core/schema.js';
-import { type HumanReplyResult, type SessionStore, statusOf } from '../core/store.js';
-import { summaryView } from '../core/summary.js';
-import type { AccountUsage, Item, ItemStatus, SummaryView } from '../core/types.js';
-import type { HubEvent, ProjectSummary } from '../hub/hub.js';
+import { hubFeed, projectFeed, type Write } from './feed.js';
 import {
   fetchMetadataGuard,
   hostGuard,
@@ -34,61 +32,9 @@ import {
   securityHeaders,
   tokenGuard,
 } from './security.js';
+import { type HubView, type ProjectView, replyView, snapshot, viewOf } from './views.js';
 
-export interface ItemView extends Item {
-  status: ItemStatus;
-  /**
-   * The session that asked (the card's owner) is no longer connected: its
-   * answers wait until a session takes the card over or calls get_updates.
-   */
-  ownerGone: boolean;
-  /** The card's summary and whether Summarize can be pressed (src/core/summary.ts). */
-  summaryView: SummaryView;
-}
-
-/** `isLive`: whether a card's owner is connected (absent: one process, always). */
-export const toView = (item: Item, isLive?: (owner?: string) => boolean): ItemView => ({
-  ...item,
-  status: statusOf(item),
-  ownerGone: isLive ? !isLive(item.owner) : false,
-  summaryView: summaryView(item),
-});
-
-/** What the HTTP layer needs of one project. */
-export interface ProjectView {
-  store: SessionStore;
-  /** The human's override when Claude looks stuck busy: push held answers now. */
-  deliverNow(): void;
-  /** Whether a card's owner is connected now (default: always). */
-  isLive?: ((owner?: string) => boolean) | undefined;
-  /** Told when a session attaches or leaves (cards' `ownerGone` may change); returns unsubscribe. */
-  onLiveChange?(listener: () => void): () => void;
-  /**
-   * A message from the page's prompt bar to a connected session (default: the
-   * most recently active). Absent: the bar is not available (404).
-   */
-  prompt?(text: string, session: string | undefined, clientId: string): HumanReplyResult;
-}
-
-const viewOf = (project: ProjectView, item: Item): ItemView => toView(item, project.isLive);
-
-/** What the HTTP layer needs of the hub as a whole (the page's project list). */
-export interface HubView {
-  projects(): ProjectSummary[];
-  onHubEvent(listener: (event: HubEvent) => void): () => void;
-  /** Throws DomainError not_found for an unknown key. */
-  clearResolved(key: string): number;
-  /** Throws DomainError not_found, or invalid_state while a session is connected. */
-  removeProject(key: string): void;
-  /** Throws DomainError not_found, or invalid for a name over 80 characters; blank resets. */
-  renameProject(key: string, name: string): void;
-  /** Throws DomainError not_found. Pinned: to the end of the pinned group; unpinned: top of the others. */
-  pinProject(key: string, pinned: boolean): void;
-  /** One group's new order. Throws not_found, or invalid when pinned and others are mixed. */
-  orderProjects(keys: readonly string[]): void;
-  /** The plan's limits, account-wide, from Claude Code's status line; undefined when unknown. */
-  account?(): AccountUsage | undefined;
-}
+export { type HubView, type ItemView, type ProjectView, toView } from './views.js';
 
 export interface AppOptions {
   /** The project served under `/api/p/:key`, if any. */
@@ -122,12 +68,6 @@ export interface AppHandle {
 
 /** The hub stream's key in `streams` (never a project key: those match PROJECT_KEY). */
 const HUB_STREAM = '*';
-
-/** Coalesce a burst of project-list changes into one event. */
-const PROJECTS_EVERY_MS = 100;
-
-/** Shape of a project key; anything else is 404 before any lookup. */
-const PROJECT_KEY = /^[A-Za-z0-9_-]{1,64}$/;
 
 const DOMAIN_STATUS = { not_found: 404, conflict: 409, invalid: 400, invalid_state: 409 } as const;
 
@@ -212,11 +152,7 @@ export function createApp(options: AppOptions): AppHandle {
    * reading is cut off rather than buffered without bound. `setup` subscribes
    * and returns its cleanup; `close` ends the stream.
    */
-  const openStream = (
-    c: Context,
-    key: string,
-    setup: (write: (event: string, data: unknown) => void) => () => void,
-  ) =>
+  const openStream = (c: Context, key: string, setup: (write: Write) => () => void) =>
     streamSSE(c, async (stream) => {
       let closed = false;
       let backlog = 0;
@@ -315,22 +251,11 @@ export function createApp(options: AppOptions): AppHandle {
     const streamKey = project && key ? key : HUB_STREAM;
     if (streamsOf(streamKey) >= maxStreams) return c.json({ error: 'too_many_streams' }, 429);
     return openStream(c, streamKey, (write) => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const unsubscribe = hub.onHubEvent((e) => {
-        if (e.type === 'notice') return write('notice', e.notice);
-        timer ??= setTimeout(() => {
-          timer = undefined;
-          write('projects', hub.projects());
-          write('usage', hub.account?.() ?? null);
-        }, PROJECTS_EVERY_MS);
-      });
-      write('projects', hub.projects());
-      write('usage', hub.account?.() ?? null);
+      const stopHub = hubFeed(hub, write);
       const stopFeed = project ? projectFeed(project, write) : () => {};
       if (key !== undefined && !project) write('missing', { project: key });
       return () => {
-        clearTimeout(timer);
-        unsubscribe();
+        stopHub();
         stopFeed();
       };
     });
@@ -344,53 +269,6 @@ export function createApp(options: AppOptions): AppHandle {
     c.set('project', project);
     await next();
   });
-
-  const snapshot = (project: ProjectView) => ({
-    session: project.store.session,
-    items: project.store.list().map((item) => viewOf(project, item)),
-  });
-
-  /**
-   * One project's events on a stream: its snapshot first, then each card and
-   * session change. Returns the unsubscribe.
-   */
-  function projectFeed(
-    project: ProjectView,
-    write: (event: string, data: unknown) => void,
-  ): () => void {
-    const { store } = project;
-    // Each card's ownerGone as this tab last got it: when sessions come and
-    // go, the cards whose flag flipped are sent again (same version).
-    const gone = new Map<string, boolean>();
-    const sendItem = (item: Item) => {
-      const view = viewOf(project, item);
-      gone.set(item.id, view.ownerGone);
-      write('item', view);
-    };
-    const sendSnapshot = () => {
-      const snap = snapshot(project);
-      gone.clear();
-      for (const view of snap.items) gone.set(view.id, view.ownerGone);
-      write('snapshot', snap);
-    };
-    const unsubscribe = store.subscribe((e) => {
-      if (e.type === 'item') sendItem(e.item);
-      else if (e.type === 'session') write('session', e.session);
-      // Cards removed for good: the page takes the whole list again.
-      else sendSnapshot();
-    });
-    const unsubscribeLive =
-      project.onLiveChange?.(() => {
-        for (const item of store.list()) {
-          if (viewOf(project, item).ownerGone !== gone.get(item.id)) sendItem(item);
-        }
-      }) ?? (() => {});
-    sendSnapshot();
-    return () => {
-      unsubscribe();
-      unsubscribeLive();
-    };
-  }
 
   app.get('/api/p/:key/state', (c) => c.json(snapshot(c.get('project'))));
 
@@ -409,15 +287,10 @@ export function createApp(options: AppOptions): AppHandle {
 
   app.post('/api/p/:key/items/:id/messages', async (c) => {
     // Over HTTP a clientId is mandatory, so browser retries can never double-post.
-    const input = humanReplySchema
-      .and(z.object({ clientId: z.string().min(1) }))
-      .parse(await readJson(c));
+    const input = humanReplyRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     const result = project.store.humanReply(c.req.param('id'), input);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
@@ -432,10 +305,7 @@ export function createApp(options: AppOptions): AppHandle {
     const project = c.get('project');
     if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
     const result = project.prompt(text, session, clientId);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // The human asks Claude to summarize a card; delivered like an answer.
@@ -443,10 +313,7 @@ export function createApp(options: AppOptions): AppHandle {
     const input = summarizeRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     const result = project.store.requestSummary(c.req.param('id'), input);
-    return c.json(
-      { item: viewOf(project, result.item), duplicate: result.duplicate },
-      result.duplicate ? 200 : 201,
-    );
+    return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 
   // The human deletes what a `delete` summary covers, for good.
@@ -486,9 +353,7 @@ export function createApp(options: AppOptions): AppHandle {
   });
 
   app.post('/api/p/:key/items/:id/resolution', async (c) => {
-    const { action, summary, clientId } = resolutionActionSchema
-      .extend({ clientId: z.string().min(1).max(100) })
-      .parse(await readJson(c));
+    const { action, summary, clientId } = resolutionRequestSchema.parse(await readJson(c));
     const item = c
       .get('project')
       .store.resolve(c.req.param('id'), 'human', action, { summary, clientId });

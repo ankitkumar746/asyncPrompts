@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PNG } from '../test/fixtures.js';
+import { tempDir } from '../test/temp.js';
 import { createFileReader } from './files.js';
 
 describe('attachment file reader', () => {
-  const base = mkdtempSync(join(tmpdir(), 'ap-files-'));
+  const base = tempDir('ap-files-');
   const project = join(base, 'project');
   const outside = join(base, 'outside');
   mkdirSync(project);

@@ -83,27 +83,53 @@ export function tokenGuard(token: string): MiddlewareHandler {
 }
 
 /**
- * Token bucket for writes. A stolen token must not be able to flood the
- * agent's context (each human event becomes an agent turn).
+ * A token bucket: `capacity` writes at once, refilled `refillPerSecond`. A
+ * stolen token must not be able to flood the agent's context (each human event
+ * becomes an agent turn).
  */
+export class TokenBucket {
+  readonly #capacity: number;
+  readonly #refillPerSecond: number;
+  readonly #now: () => number;
+  #tokens: number;
+  #last: number;
+
+  constructor(options: { capacity: number; refillPerSecond: number; now?: () => number }) {
+    this.#capacity = options.capacity;
+    this.#refillPerSecond = options.refillPerSecond;
+    this.#now = options.now ?? Date.now;
+    this.#tokens = options.capacity;
+    this.#last = this.#now();
+  }
+
+  /** 0 when the write may go ahead (it uses one token); else the seconds to wait. */
+  take(): number {
+    const t = this.#now();
+    this.#tokens = Math.min(
+      this.#capacity,
+      this.#tokens + ((t - this.#last) / 1000) * this.#refillPerSecond,
+    );
+    this.#last = t;
+    if (this.#tokens < 1) return Math.ceil((1 - this.#tokens) / this.#refillPerSecond);
+    this.#tokens -= 1;
+    return 0;
+  }
+}
+
+/** Rate limit for writes (reads pass), by a TokenBucket. */
 export function rateLimit(options: {
   capacity: number;
   refillPerSecond: number;
   now?: () => number;
 }): MiddlewareHandler {
-  const now = options.now ?? Date.now;
-  let tokens = options.capacity;
-  let last = now();
+  const bucket = new TokenBucket(options);
   return async (c, next) => {
     if (c.req.method === 'GET' || c.req.method === 'HEAD') return next();
-    const t = now();
-    tokens = Math.min(options.capacity, tokens + ((t - last) / 1000) * options.refillPerSecond);
-    last = t;
-    if (tokens < 1) {
-      c.header('Retry-After', String(Math.ceil((1 - tokens) / options.refillPerSecond)));
+    const wait = bucket.take();
+    if (wait > 0) {
+      c.header('Retry-After', String(wait));
       return c.json({ error: 'rate_limited', message: 'Too many requests; slow down.' }, 429);
     }
-    tokens -= 1;
     await next();
   };
 }

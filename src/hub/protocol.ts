@@ -4,7 +4,9 @@
  *
  * - thin → hub: `hello`, `call`, `cancel`, `pushed`
  * - hook → hub: `activity` (one-shot, no reply)
+ * - desk (the desktop app) → hub: `desk`, `open`, `do`
  * - hub → thin: `reply`, `push`
+ * - hub → desk: `reply`, `event` (their shapes: ./desk.ts)
  *
  * Both sides treat what they read as untrusted: a line that isn't one of
  * these messages closes the connection.
@@ -12,6 +14,7 @@
 import { readFileSync } from 'node:fs';
 import type { Readable, Writable } from 'node:stream';
 import { z } from 'zod';
+import { PROJECT_KEY } from '../core/schema.js';
 import type { Hello } from './hub.js';
 
 /** Bumped only when this protocol changes (the npm version is ignored). 2: summarize (tool, events, item view). */
@@ -76,6 +79,21 @@ export const helloSchema = z.object({
   allowOpen: z.boolean(),
 }) satisfies z.ZodType<Hello>;
 
+/** Checked here, so a key is safe to send back and to look up. */
+const projectKeySchema = z.string().regex(PROJECT_KEY);
+
+/**
+ * The desktop app's messages. `desk` states the version it speaks (DESK_VERSION,
+ * separate from PROTOCOL_VERSION). An action is checked by ./desk.ts: a bad one
+ * is refused, not a reason to hang up.
+ */
+const deskRequests = [
+  z.object({ t: z.literal('desk'), id, desk: z.number().int() }),
+  /** Without a project: none is shown now. */
+  z.object({ t: z.literal('open'), id, project: projectKeySchema.optional() }),
+  z.object({ t: z.literal('do'), id, project: projectKeySchema, action: z.unknown() }),
+] as const;
+
 const thinMessage = z.discriminatedUnion('t', [
   helloMessage,
   z.object({
@@ -99,6 +117,7 @@ const thinMessage = z.discriminatedUnion('t', [
     cwd: z.string(),
     usage: usageReport,
   }),
+  ...deskRequests,
 ]);
 
 const hubMessage = z.union([
@@ -126,6 +145,7 @@ const hubMessage = z.union([
 
 export type ThinMessage = z.infer<typeof thinMessage>;
 export type HubMessage = z.infer<typeof hubMessage>;
+export type DeskRequest = z.infer<(typeof deskRequests)[number]>;
 
 function parse<T>(schema: z.ZodType<T>, line: string): T | undefined {
   let json: unknown;
@@ -138,11 +158,16 @@ function parse<T>(schema: z.ZodType<T>, line: string): T | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** A message from a thin server or a hook, or undefined if the line isn't one. */
+/** A message from a thin server, a hook or a desk, or undefined if the line isn't one. */
 export const parseThinMessage = (line: string): ThinMessage | undefined => parse(thinMessage, line);
 
 /** A message from the hub, or undefined if the line isn't one. */
 export const parseHubMessage = (line: string): HubMessage | undefined => parse(hubMessage, line);
+
+/** Cut text from a client to a length safe to log or send back. */
+export function clip(text: string, max = 50): string {
+  return text.length > max ? `${text.slice(0, max)}…` : text;
+}
 
 /** Thrown when a message would make a line longer than the other side reads. */
 export class LineTooLongError extends Error {

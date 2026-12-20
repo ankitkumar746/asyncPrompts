@@ -26,6 +26,7 @@ import type {
 } from '../core/types.js';
 import { generateToken } from '../http/security.js';
 import { startWebServer, type WebServer } from '../http/server.js';
+import type { HubView, ProjectView } from '../http/views.js';
 import { log } from '../log.js';
 import { createFileReader } from '../mcp/files.js';
 import {
@@ -422,29 +423,8 @@ export class Hub {
   async start(): Promise<{ origin: string }> {
     this.#loadSaved();
     this.#web = await startWebServer({
-      projects: (key) => {
-        const project = this.#projects.get(key);
-        return (
-          project && {
-            store: project.store,
-            deliverNow: () => project.deliverNow(),
-            prompt: (text: string, session: string | undefined, clientId: string) =>
-              project.prompt(text, session, clientId),
-            isLive: (owner?: string) => project.isLive(owner),
-            onLiveChange: (listener: () => void) => project.onLiveChange(listener),
-          }
-        );
-      },
-      hub: {
-        projects: () => this.projects(),
-        onHubEvent: (listener) => this.onHubEvent(listener),
-        clearResolved: (key) => this.clearResolved(key),
-        removeProject: (key) => this.removeProject(key),
-        renameProject: (key, name) => this.renameProject(key, name),
-        pinProject: (key, pinned) => this.pinProject(key, pinned),
-        orderProjects: (keys) => this.orderProjects(keys),
-        account: () => this.account(),
-      },
+      projects: (key) => this.projectView(key),
+      hub: this.view(),
       token: generateToken(),
       port: this.#options.port,
       webRoot: this.#options.webRoot,
@@ -452,6 +432,35 @@ export class Hub {
     log.info(`web UI at ${this.#web.origin}`);
     this.#armIdle();
     return { origin: this.#web.origin };
+  }
+
+  /** What the HTTP layer needs of project `key`; undefined for an unknown key. */
+  projectView(key: string): ProjectView | undefined {
+    const project = this.#projects.get(key);
+    return (
+      project && {
+        store: project.store,
+        deliverNow: () => project.deliverNow(),
+        prompt: (text: string, session: string | undefined, clientId: string) =>
+          project.prompt(text, session, clientId),
+        isLive: (owner?: string) => project.isLive(owner),
+        onLiveChange: (listener: () => void) => project.onLiveChange(listener),
+      }
+    );
+  }
+
+  /** What the HTTP layer needs of the hub as a whole: the project list and its changes. */
+  view(): HubView {
+    return {
+      projects: () => this.projects(),
+      onHubEvent: (listener) => this.onHubEvent(listener),
+      clearResolved: (key) => this.clearResolved(key),
+      removeProject: (key) => this.removeProject(key),
+      renameProject: (key, name) => this.renameProject(key, name),
+      pinProject: (key, pinned) => this.pinProject(key, pinned),
+      orderProjects: (keys) => this.orderProjects(keys),
+      account: () => this.account(),
+    };
   }
 
   /** A newer client asked this hub to go: it takes no new session. */

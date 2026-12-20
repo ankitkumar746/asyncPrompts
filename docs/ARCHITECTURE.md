@@ -386,9 +386,18 @@ prompt-injection vector.
   the lock and `hub.sock` are `0600`. Another local user can't read or answer
   cards. The socket takes no auth beyond that: any process of the same OS user
   can connect.
+- **The desktop app** (a _desk_, §8) uses that socket, not HTTP, so it needs no
+  network permission and no token. Its answers go through the same validation
+  and the same functions as the page's, with a mandatory `clientId` and a
+  token bucket that all desks of a hub share (60 burst, 1/s), so connecting
+  again doesn't start it afresh. Asking for a login link counts; reading cards
+  and images doesn't. It can open the page: the hub gives it a single-use login
+  link that expires after 2 hours, also for a project with no session attached.
 - **Residual risk (accepted):** a process running as the _same OS user_ (for
   example the agent's own shell) can read browser storage, the saved cards,
-  or the hub's memory. No token scheme defends against that.
+  or the hub's memory. No token scheme defends against that. Such a process can
+  also answer cards through the socket, as the desktop app does. That adds no
+  new power: it could already read the cards and take the page's token.
 
 ## 7. Web UI (`web/`)
 
@@ -523,6 +532,7 @@ Two kinds of process:
  Claude Code A --stdio-- thin MCP A --+  unix socket (JSON lines)
  Claude Code B --stdio-- thin MCP B --+-- ~/.asyncPrompts/hub.sock --- hub
  hook.js (command hook) --------------+                                |
+ desktop app (a desk) ----------------+                                |
  browser tab ---- http 127.0.0.1:4545 ---------------------------------+
 ```
 
@@ -556,14 +566,17 @@ Two kinds of process:
     exit it saves every project, then removes `hub.json`, `hub.sock` and the
     lock.
   - **Idle exit:** 30 minutes with no session attached and no browser stream
-    open. The cards stay on disk.
+    open. The cards stay on disk. A connected desk doesn't count: without
+    Claude nobody would read its answers. A retiring hub (below) doesn't wait
+    for it either, but serves it until it goes.
   - One `Project` per folder (key: a hash of the folder's real path) with its
     own store, inbox and attachments. Two sessions in one folder share it.
 - **Socket protocol** (`src/hub/protocol.ts`): one JSON message per line.
   Thin to hub: `hello`, `call`, `cancel`, `pushed` (the push was written);
-  hook to hub: `activity`; hub to thin: `reply`, `push`. A line that is not a
-  known message closes the connection. `PROTOCOL_VERSION` is an integer,
-  bumped only when this protocol changes; the persisted `schema` is separate.
+  hook to hub: `activity`; hub to thin: `reply`, `push`. The
+  desktop app's messages are below. A line that is not a known message closes
+  the connection. `PROTOCOL_VERSION` is an integer, bumped only when this
+  protocol changes; the persisted `schema` is separate.
   - A protocol error names the hub's protocol. A client older than the hub is
     told "asyncPrompts was upgraded: restart this Claude Code session." (final
     for that process).
@@ -582,6 +595,54 @@ Two kinds of process:
     sessions attached now speak the same protocol and reattach to the new hub
     on their next call. The hub reads the page (`dist/web/index.html`) into
     memory at start, so until then it keeps serving the page it started with.
+- **Desk messages** (`src/hub/desk.ts`): the desktop app's side of the same
+  socket, one JSON message per line. A desk is never a session. Its version,
+  `DESK_VERSION`, is separate from `PROTOCOL_VERSION`, so a change to one
+  doesn't touch the other's clients.
+
+  | Desk to hub                    | What it does                                                                  |
+  | ------------------------------ | ----------------------------------------------------------------------------- |
+  | `{t: desk, id, desk}`          | First and once: the version it speaks. Then the project list, on every change |
+  | `{t: open, id, project}`       | Follow this project's cards, instead of the last one's                        |
+  | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `card`, `image`, `link`               |
+
+  `open` without `project` stops following, for an app that shows no cards now;
+  the project list keeps coming.
+
+  Each gets a `reply` with its `id`: `ok` and a `result`, or an `error` with a
+  `code` (`not_found`, `conflict`, `invalid`, `invalid_state`, `rate_limited`,
+  `version`, `internal`). Results: `reply` gives `{item, duplicate}`, `resolve`
+  `{item}`, `card` the card, `image` `{mime, base64}`, `link` `{url}`. An
+  invalid action costs nothing of the rate limit (over HTTP it does).
+  - **Events** come from the page's feed (`src/http/feed.ts`): `projects`; and
+    for the open project `session`, `cards` (every id, in order), one `card`
+    each, `ready`, then `card` and `session` as they change. Cards removed for
+    good send that sequence again. A project that is unknown, or is removed
+    while open, sends `missing`. As on the page, a card with a lower `version`
+    than one already seen is old; one not in `cards` is new and goes last. A
+    `cards` event resets what the app has seen of that project, versions
+    included: after a project is removed and started again, the same card id
+    can come back with a lower version.
+  - Resolved cards are sent `brief` (title, status, priorities, resolution,
+    `ownerGone`); `card` returns the whole one. Open cards are sent whole, but
+    `brief` too while over 16 MB is still unsent to this desk, so a project
+    with many long cards can't pass the limit below. The same goes for the card
+    in a `reply` or `resolve` result. Only `status` says whether a card is
+    resolved, never `brief`. A later change sends an open card whole again.
+  - A brief card replaces what the app holds of that card, also at the same
+    `version`. If the card is on screen, the app asks for it whole again at
+    once.
+  - A card too long for a line (8 MB) is sent with its first message and its
+    last 20, marked `cut`.
+  - Another version gets the error `version` with the hub's own in `desk`, and
+    nothing else. `desk` twice or after `hello`, `open` or `do` before `desk`,
+    and `hello` after `desk` close the connection.
+  - Replies to `card` and `image` wait their turn: each is looked up and sent
+    once the one before has left, so the app can ask for many at once. Past 100
+    waiting, more are refused (`rate_limited`). Other replies and events don't
+    wait, so they can arrive before one asked for earlier.
+  - A desk that leaves over 32 MB unread is disconnected, like any client of
+    the socket.
 - **Persistence** (`src/hub/persist.ts`): `~/.asyncPrompts/projects/<key>/`
   holds `state.json` (items, threads, delivery state) and `blobs/`
   (attachments), made on the first save or image. Directories `0700`, files
