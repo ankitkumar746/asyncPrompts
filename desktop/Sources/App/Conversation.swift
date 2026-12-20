@@ -5,10 +5,10 @@ import SwiftUI
 /// each side, and earlier ones on request.
 struct Conversation: View {
   let item: Item
+  let talk: Talk
   @Environment(WindowParts.self) private var window
 
   var body: some View {
-    let talk = Talk(item, earlier: window.board.earlier(item.id))
     if item.isCut {
       small("This conversation is very long. Some of it is only on the web page.")
     }

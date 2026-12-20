@@ -23,9 +23,16 @@ import Observation
   private var earlier: [String: Int] = [:]
 
   public func isUnfolded(_ item: Item) -> Bool {
-    item.status == .needsHuman || unfolded.contains(item.id)
+    item.status == .needsHuman || unfolded.contains(item.id) || held?.id == item.id
   }
-  public func fold(_ id: String) { unfolded.formSymmetricDifference([id]) }
+  public func fold(_ id: String) {
+    if held?.id == id {
+      held = nil
+      unfolded.remove(id)
+    } else {
+      unfolded.formSymmetricDifference([id])
+    }
+  }
 
   public func hasDetailsOpen(_ id: String) -> Bool { details.contains(id) }
   public func foldDetails(_ id: String) { details.formSymmetricDifference([id]) }
@@ -39,6 +46,7 @@ import Observation
     unfolded = []
     details = []
     earlier = [:]
+    held = nil
     inUse = nil
     webTrouble = [:]
   }
@@ -57,9 +65,65 @@ import Observation
     }
   }
 
+  // MARK: the list
+
+  public struct Section: Equatable {
+    public var title: String
+    public var items: [Item]
+  }
+
+  /// The card with the cursor in it, and where it was when you came to it. In
+  /// another place it would get a new view, and the cursor would be lost.
+  private struct Held {
+    var id: String
+    var section: String
+    /// The cards above it in its section.
+    var above: [String]
+  }
+  private var held: Held?
+
+  /// The cards the filter lets through; sections without any are left out.
+  public var sections: [Section] {
+    var sections = [
+      Section(title: "Needs you", items: desk.needs.filter(desk.shows)),
+      Section(title: "Claude is working", items: desk.working.filter(desk.shows)),
+      Section(title: "Resolved", items: desk.resolved.filter(desk.shows)),
+    ]
+    if let held, let item = sections.flatMap(\.items).first(where: { $0.id == held.id }) {
+      for index in sections.indices {
+        sections[index].items.removeAll { $0.id == held.id }
+        guard sections[index].title == held.section else { continue }
+        let last = sections[index].items.lastIndex { held.above.contains($0.id) }
+        sections[index].items.insert(item, at: last.map { $0 + 1 } ?? 0)
+      }
+    }
+    return sections.filter { !$0.items.isEmpty }
+  }
+
+  /// The cursor is in one of the card's fields now.
+  public func enter(_ id: String) {
+    guard held?.id != id else { return }
+    if let held { leave(held.id) }
+    guard let section = sections.first(where: { $0.items.contains { $0.id == id } }) else { return }
+    let above = section.items.prefix { $0.id != id }.map(\.id)
+    held = Held(id: id, section: section.title, above: above)
+  }
+
+  /// The cursor has left the card: it goes where it belongs.
+  public func leave(_ id: String) {
+    guard held?.id == id else { return }
+    held = nil
+    // Words that aren't sent would vanish in a folded card.
+    if !desk[draft: id].isEmpty { unfolded.insert(id) }
+  }
+
+  /// The window closes.
+  func leaveAll() { if let held { leave(held.id) } }
+
   // MARK: answering
 
-  /// The card the human wrote or picked on last; Command+Return sends it.
+  /// The card the human wrote or picked on last, or clicked into; Command+Return
+  /// sends it. The cursor alone is not enough: macOS may have put it there.
   public private(set) var inUse: String?
   public func use(_ id: String) { if inUse != id { inUse = id } }
 
@@ -77,16 +141,20 @@ import Observation
   public func write(_ text: String, on item: Item) {
     guard text != desk[draft: item.id].text else { return }
     use(item.id)
+    enter(item.id)
     desk[draft: item.id].text = text
   }
-  /// Writing in "Other" picks it, as on the web page.
+  /// Writing in "Other" picks it, as on the web page. Not when Claude changed
+  /// the options since you picked: that would pass for having seen the new ones.
   public func writeOther(_ text: String, on item: Item) {
     guard text != desk[draft: item.id].other else { return }
     use(item.id)
+    enter(item.id)
     desk[draft: item.id].other = text
-    let isPicked = Answer.current(desk[draft: item.id], for: item).draft.picks.contains(
-      Answer.other)
-    if !isPicked, !text.allSatisfy(\.isWhitespace) { pick(Answer.other, on: item) }
+    let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    if !optionsChanged, !draft.picks.contains(Answer.other), !text.allSatisfy(\.isWhitespace) {
+      pick(Answer.other, on: item)
+    }
   }
 
   public func canSend(_ item: Item) -> Bool {
@@ -98,20 +166,34 @@ import Observation
     return Answer.input(draft, for: item, clientId: "") != nil
   }
 
-  public func send(_ id: String) async { await finish(id) { await desk.send(id) } }
+  public func send(_ id: String) async {
+    guard let item = open(id), canSend(item) else { return }
+    await finish(id) { await desk.send(id) }
+  }
   public func agree(_ id: String) async { await finish(id) { await desk.agree(id) } }
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
   private func finish(_ id: String, _ answer: () async -> Void) async {
     await answer()
-    if desk.errors[id] == nil, inUse == id { inUse = nil }
+    guard desk.errors[id] == nil else { return }
+    if inUse == id { inUse = nil }
+    if desk[draft: id].isEmpty { leave(id) }
+  }
+
+  private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
+
+  /// The card to mark as the one Command+Return would send: there is something
+  /// to send, and another card is open that could be meant.
+  public var marked: String? {
+    guard let inUse, let item = open(inUse), canSend(item),
+      sections.flatMap(\.items).count(where: isUnfolded) > 1
+    else { return nil }
+    return inUse
   }
 
   /// Command+Return. Never for a card the human can't see.
   public func sendInUse() async {
-    guard let id = inUse, desk.onScreen.contains(id),
-      let item = (desk.needs + desk.working).first(where: { $0.id == id }), canSend(item)
-    else { return }
+    guard let id = inUse, desk.onScreen.contains(id) else { return }
     await send(id)
   }
 

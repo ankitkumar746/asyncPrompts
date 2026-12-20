@@ -38,6 +38,7 @@ import Observation
   public func close() {
     guard isOpen else { return }
     isOpen = false
+    board.leaveAll()
     desk.drafts.save()
     leaving = Task { [weak self, keep] in
       try? await Task.sleep(for: keep)

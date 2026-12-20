@@ -167,16 +167,20 @@ import Testing
   }
 
   @Test func `letters that are still being chosen keep every key`() {
-    for pressed in [WindowKey.Key.enter, .escape, .arrow] {
+    for pressed in [WindowKey.Key.enter, .escape, .sideways, .scrolling(.lineDown)] {
       #expect(key(pressed, command: true, typing: true, composing: true) == .passedOn)
     }
   }
 
-  @Test func `Escape closes; arrows move only in a text`() {
+  @Test func `Escape closes; other keys move in a text, or scroll the list`() {
     #expect(key(.escape) == .close)
     #expect(key(.escape, typing: true) == .close)
-    #expect(key(.arrow, typing: true) == .passedOn)
-    #expect(key(.arrow) == .ignored)
+    for scroll in [WindowKey.Scroll.lineUp, .lineDown, .pageUp, .pageDown] {
+      #expect(key(.scrolling(scroll), typing: true) == .passedOn)
+      #expect(key(.scrolling(scroll), isRepeat: true) == .scroll(scroll))
+    }
+    #expect(key(.sideways, typing: true) == .passedOn)
+    #expect(key(.sideways) == .ignored)
     #expect(key(.other) == .passedOn)
   }
 }

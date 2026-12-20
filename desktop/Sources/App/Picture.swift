@@ -18,19 +18,55 @@ func picture(_ view: some View, scale: CGFloat) -> CGImage? {
   return renderer.cgImage
 }
 
-/// As tall as its content, up to `most`; then it scrolls.
+/// As tall as its content, up to `most`; then it scrolls, and an edge with more
+/// behind it fades.
 struct Scroller<Content: View>: View {
   let most: CGFloat
+  /// `most` tall whatever is in it.
+  var isFull = false
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
+  private let more = State(initialValue: More())
+
+  private struct More: Equatable {
+    var above = false
+    var below = false
+  }
 
   var body: some View {
     if isPicture {
-      content.fixedSize(horizontal: false, vertical: true)
-        .frame(maxHeight: most, alignment: .top).clipped()
+      ViewThatFits(in: .vertical) {
+        content
+        content.fixedSize(horizontal: false, vertical: true)
+          .frame(height: most, alignment: .top).clipped().mask(fade(More(below: true)))
+      }
+      .frame(maxHeight: most)
     } else {
       ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: More.self) { text in
+          let top = text.contentOffset.y
+          return More(
+            above: top > 1, below: text.contentSize.height - top - text.containerSize.height > 1)
+        } action: {
+          more.wrappedValue = $1
+        }
+        .mask(fade(more.wrappedValue))
+        .frame(height: isFull ? most : nil)
         .frame(maxHeight: most).fixedSize(horizontal: false, vertical: true)
     }
+  }
+
+  private func fade(_ more: More) -> some View {
+    VStack(spacing: 0) {
+      edge(isFaded: more.above)
+      Color.black
+      edge(isFaded: more.below).scaleEffect(y: -1)
+    }
+  }
+  private func edge(isFaded: Bool) -> some View {
+    LinearGradient(
+      colors: [.black.opacity(isFaded ? 0 : 1), .black], startPoint: .top, endPoint: .bottom
+    )
+    .frame(height: 36)
   }
 }

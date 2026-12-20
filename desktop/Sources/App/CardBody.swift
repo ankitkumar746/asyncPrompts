@@ -30,19 +30,13 @@ struct CardBody: View {
       if item.isBrief {
         loading.padding(.top, 8)
       } else {
-        Scroller(most: most) {
-          VStack(alignment: .leading, spacing: 12) {
-            CardFacts(item: item)
-            Conversation(item: item)
-          }
-          .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
-        }
-        .padding(.top, 8)
+        CardText(item: item, most: most)
+          .padding(.top, 8)
         if item.status != .resolved { AnswerArea(desk: desk, item: item).padding(.top, 12) }
       }
     }
     .foregroundStyle(Type.ink).padding(.horizontal, 32).padding(.top, 23).padding(.bottom, 26)
-    .accessibilityElement(children: .contain)
+    .accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: item.shownTitle))
     // A card in a picture is not on screen.
     .onAppear { if !isPicture { window.sight.appeared(item.id, in: project.wrappedValue) } }
     .onDisappear { if !isPicture { window.sight.disappeared(item.id, in: project.wrappedValue) } }
@@ -52,6 +46,12 @@ struct CardBody: View {
     HStack(spacing: 8) {
       Tags(item: item)
       Spacer()
+      if window.board.marked == item.id {
+        Text(verbatim: "⌘ ↵").font(Type.mono(12)).foregroundStyle(Type.ink3)
+          .padding(.horizontal, 6).padding(.vertical, 2)
+          .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Type.rule))
+          .help("⌘ ↵ sends this card").accessibilityLabel("Command Return sends this card")
+      }
       Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
       Button {
         Task { await window.board.openWebPage(from: item.id) }
@@ -80,6 +80,34 @@ struct CardBody: View {
     } else {
       Text("Loading the rest of this card…").font(Type.ui(14)).foregroundStyle(Type.ink3)
     }
+  }
+}
+
+/// What the card says, and the conversation about it.
+private struct CardText: View {
+  let item: Item
+  let most: CGFloat
+  @Environment(WindowParts.self) private var window
+  @Environment(\.isPicture) private var isPicture
+
+  var body: some View {
+    let talk = Talk(item, earlier: window.board.earlier(item.id))
+    // Each message takes memory, so of many only those in sight are built. A
+    // stack that does so doesn't know its height; but so many fill any card.
+    let isLong = talk.shown.count > Talk.step && !isPicture
+    Scroller(most: most, isFull: isLong) {
+      if isLong {
+        LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }.padding(.vertical, 2)
+      } else {
+        VStack(alignment: .leading, spacing: 12) { texts(talk) }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
+      }
+    }
+  }
+
+  @ViewBuilder private func texts(_ talk: Talk) -> some View {
+    CardFacts(item: item)
+    Conversation(item: item, talk: talk)
   }
 }
 

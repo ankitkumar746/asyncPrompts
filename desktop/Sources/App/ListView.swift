@@ -42,25 +42,18 @@ struct ListView: View {
     list.frame(width: width).padding(.top, 14).padding(.bottom, Self.below)
   }
 
-  @ViewBuilder private var sections: some View {
-    section("Needs you", desk.needs)
-    section("Claude is working", desk.working)
-    section("Resolved", desk.resolved)
-  }
-
-  @ViewBuilder private func section(_ title: String, _ items: [Item]) -> some View {
-    let items = items.filter(desk.shows)
-    if !items.isEmpty {
+  private var sections: some View {
+    ForEach(window.board.sections, id: \.title) { section in
       HStack(spacing: 12) {
-        Text(verbatim: title).font(Type.serif(23, 500))
-        Text(verbatim: "\(items.count)").font(Type.ui(13, 600))
+        Text(verbatim: section.title).font(Type.serif(23, 500))
+        Text(verbatim: "\(section.items.count)").font(Type.ui(13, 600))
           .padding(.horizontal, 9).padding(.vertical, 3)
           .background(.black.opacity(0.4), in: .capsule)
         Color.white.opacity(0.4).frame(height: 1)
       }
       .foregroundStyle(.white).shade().padding(.top, 8)
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-      ForEach(items, id: \.id) { item in
+      ForEach(section.items, id: \.id) { item in
         Group {
           if window.board.isUnfolded(item) {
             CardBody(desk: desk, item: item, most: 420)

@@ -157,6 +157,21 @@ import Testing
     #expect(followed.projects == ["a"])
   }
 
+  @Test func `closing leaves the card that was written on`() throws {
+    let visit = visit()
+    visit.apply(.projects([project("a")]))
+    visit.open()
+    for event in TestDesk.events([try TestDesk.card("x")], in: "a") { visit.apply(event) }
+    board.enter("x")
+    var moved = try #require(desk.needs.first)
+    moved.version += 1
+    moved.status = .needsAgent
+    visit.apply(.card(project: "a", moved))
+    #expect(board.sections.map(\.title) == ["Needs you"])
+    visit.close()
+    #expect(board.sections.map(\.title) == ["Claude is working"])
+  }
+
   @Test func `closing saves what was written at once`() throws {
     let visit = visit()
     visit.apply(.projects([project("a")]))
@@ -201,6 +216,32 @@ import Testing
     desk.current = "b"
     sight.appeared("y", in: "b")
     #expect(desk.onScreen == ["y"])
+  }
+
+  @Test func `a card whose new view comes before the old one goes is still on screen`() {
+    let sight = Sight(desk)
+    sight.appeared("x", in: "a")
+    sight.appeared("x", in: "a")
+    sight.disappeared("x", in: "a")
+    #expect(desk.onScreen == ["x"])
+    sight.disappeared("x", in: "a")
+    sight.disappeared("x", in: "a")  // once too often
+    #expect(desk.onScreen.isEmpty)
+    sight.appeared("x", in: "a")
+    #expect(desk.onScreen == ["x"])
+  }
+
+  @Test func `a window that is hidden shows nothing, and the same cards when it is back`() {
+    let sight = Sight(desk)
+    sight.appeared("x", in: "a")
+    sight.appeared("y", in: "a")
+    sight.isHidden = true
+    #expect(desk.onScreen.isEmpty)
+    sight.disappeared("y", in: "a")
+    sight.appeared("z", in: "a")
+    #expect(desk.onScreen.isEmpty)
+    sight.isHidden = false
+    #expect(desk.onScreen == ["x", "z"])
   }
 
   @Test func `a window that has closed says nothing more`() {

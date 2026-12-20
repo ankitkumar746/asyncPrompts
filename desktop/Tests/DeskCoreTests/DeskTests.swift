@@ -865,6 +865,26 @@ private let shop = "shop"
     #expect(desk.working.map(\.isBrief) == [true])
   }
 
+  /// Its reply names no project, and ids repeat across projects.
+  @Test func `a whole card that comes after switching project is dropped`() async throws {
+    load([try card(of: "brief-open", "a", version: 3)])
+    desk.onScreen = ["a"]
+    desk.current = "blog"
+    let other = try card(of: "brief-open", "a", version: 3)
+    load([other], in: "blog")
+    hub.reply(String(decoding: try JSONEncoder().encode(card("a", version: 9)), as: UTF8.self))
+    for _ in 0..<20 { await Task.yield() }
+    #expect(desk.needs + desk.working == [other])
+    // Also when the first project is shown again by then.
+    desk.onScreen = ["a"]
+    desk.current = shop
+    desk.current = "blog"
+    load([other], in: "blog")
+    hub.reply(String(decoding: try JSONEncoder().encode(card("a", version: 9)), as: UTF8.self))
+    for _ in 0..<20 { await Task.yield() }
+    #expect(desk.needs + desk.working == [other])
+  }
+
   @Test func `a card that can't be loaded says so, and is asked for when shown again`()
     async throws
   {
@@ -900,7 +920,7 @@ private let shop = "shop"
     desk.onScreen = ["a"]
     hub.refuse(code)
     try await until { desk.errors["a"] != nil }
-    #expect(desk.errors["a"] == "This card couldn't be loaded. Open it again to try once more.")
+    #expect(desk.errors["a"] == "This card couldn't be loaded.")
   }
 
   @Test func `a failed load is forgotten when the card comes, or all cards come afresh`()

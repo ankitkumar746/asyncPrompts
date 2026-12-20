@@ -227,7 +227,7 @@ extension Item {
 
   /// What went wrong, per card of this project, in plain words.
   public var errors: [String: String] {
-    let loading = "This card couldn't be loaded. Open it again to try once more."
+    let loading = "This card couldn't be loaded."
     var errors = Dictionary(uniqueKeysWithValues: notLoaded.map { ($0, loading) })
     for (key, words) in failed where key.project == current { errors[key.item] = words }
     return errors

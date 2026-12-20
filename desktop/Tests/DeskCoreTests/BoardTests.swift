@@ -79,6 +79,94 @@ import Testing
     #expect(board.inUse == nil)
   }
 
+  // MARK: the list
+
+  private var lists: [String: [String]] {
+    Dictionary(uniqueKeysWithValues: board.sections.map { ($0.title, $0.items.map(\.id)) })
+  }
+
+  @Test func `the list has a section for each side, without empty ones or cards filtered out`()
+    throws
+  {
+    load(
+      try TestDesk.card("a") { $0.humanPriority = 1 },
+      try TestDesk.card("b") { $0.humanPriority = 2 },
+      try TestDesk.card("c") {
+        $0.status = .needsAgent
+        $0.humanPriority = 1
+      })
+    #expect(board.sections.map(\.title) == ["Needs you", "Claude is working"])
+    #expect(lists == ["Needs you": ["a", "b"], "Claude is working": ["c"]])
+    desk.filter = [2]
+    #expect(lists == ["Needs you": ["b"]])
+  }
+
+  @Test func `a card you are writing on stays where it is until you leave it`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"), try TestDesk.card("c"))
+    board.enter("b")
+    try change("b") { $0.status = .needsAgent }
+    try change("a") { $0.status = .needsAgent }
+    #expect(lists == ["Needs you": ["b", "c"], "Claude is working": ["a"]])
+    #expect(board.isUnfolded(try held("b")))
+    // The cursor of a card left behind doesn't let go of this one.
+    board.leave("a")
+    #expect(lists["Needs you"] == ["b", "c"])
+    board.leave("b")
+    #expect(lists == ["Needs you": ["c"], "Claude is working": ["a", "b"]])
+    #expect(!board.isUnfolded(try held("b")))
+  }
+
+  @Test func `writing holds a card too, as it may come before word of the cursor`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card(of: "single_choice", "b"))
+    board.write("Hel", on: try held("a"))
+    try change("a") { $0.status = .needsAgent }
+    #expect(lists == ["Needs you": ["a", "b"]])
+    board.writeOther("Cash", on: try held("b"))
+    try change("b") { $0.status = .needsAgent }
+    #expect(lists == ["Needs you": ["b"], "Claude is working": ["a"]])
+  }
+
+  @Test func `words written after the card moved keep it open when you leave`() throws {
+    load(try TestDesk.card("a"))
+    board.enter("a")
+    try change("a") { $0.status = .needsAgent }
+    board.write("Wait, also", on: try held("a"))
+    board.leave("a")
+    #expect(lists == ["Claude is working": ["a"]])
+    #expect(board.isUnfolded(try held("a")))
+  }
+
+  @Test func `going to another card's field lets the first one go`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    board.enter("a")
+    try change("a") { $0.status = .needsAgent }
+    board.enter("b")
+    board.leave("a")  // said late
+    try change("b") { $0.status = .needsAgent }
+    #expect(lists == ["Needs you": ["b"], "Claude is working": ["a"]])
+  }
+
+  @Test func `a card you sent moves on, unless you are writing more`() async throws {
+    let card = try TestDesk.card("a")
+    load(card)
+    board.enter("a")
+    test.hub.answer = { _ in
+      var sent = card
+      sent.version += 1
+      sent.status = .needsAgent
+      return #"{"item":\#(String(decoding: try JSONEncoder().encode(sent), as: UTF8.self))}"#
+    }
+    board.write("One", on: try held("a"))
+    test.hub.whileAsked = { [board, desk] in
+      if let item = desk.needs.first { board.write("One. Two", on: item) }
+    }
+    await board.send("a")
+    #expect(lists == ["Needs you": ["a"]])
+    test.hub.whileAsked = {}
+    await board.send("a")
+    #expect(lists == ["Claude is working": ["a"]])
+  }
+
   // MARK: answering
 
   @Test func `writing in Other picks it, and clearing it doesn't pick it again`() throws {
@@ -93,6 +181,27 @@ import Testing
     #expect(desk[draft: "a"].picks == ["card"])
     board.writeOther("", on: try held("a"))
     #expect(desk[draft: "a"].picks == ["card"])
+  }
+
+  @Test func `writing in Other after Claude changed the options picks nothing by itself`() throws {
+    load(
+      try TestDesk.card(of: "single_choice", "a") {
+        $0.kind = .multiChoice
+        $0.allowOther = true
+      })
+    board.pick("card", on: try held("a"))
+    board.pick("bank", on: try held("a"))
+    try change("a") { $0.optionsVersion = ($0.optionsVersion ?? 0) + 1 }
+    board.writeOther("C", on: try held("a"))
+    let seen = Answer.current(desk[draft: "a"], for: try held("a"))
+    #expect(seen.optionsChanged)
+    #expect(seen.draft.picks.isEmpty)
+    #expect(seen.draft.other == "C")
+    #expect(!board.canSend(try held("a")))
+    // A real press says that the new options were seen.
+    board.pick(Answer.other, on: try held("a"))
+    #expect(board.canSend(try held("a")))
+    #expect(!Answer.current(desk[draft: "a"], for: try held("a")).optionsChanged)
   }
 
   @Test func `a pick takes away what it was picked against`() throws {
@@ -121,6 +230,39 @@ import Testing
     #expect(!board.canSend(try held("r")))
     board.write("And the other one?", on: try held("r"))
     #expect(board.canSend(try held("r")))
+  }
+
+  @Test func `what can't be sent isn't, whoever asks`() async throws {
+    load(try TestDesk.card(of: "result", "r") { $0.status = .needsAgent }, try TestDesk.card("q"))
+    await board.send("r")
+    await board.send("q")
+    await board.send("nobody")
+    #expect(test.hub.asked.isEmpty)
+  }
+
+  @Test func `a card only the cursor is in is not in use`() async throws {
+    load(try TestDesk.card(of: "result", "r"))
+    desk.onScreen = ["r"]
+    board.enter("r")
+    #expect(board.inUse == nil)
+    await board.sendInUse()
+    #expect(test.hub.asked.isEmpty)
+    board.use("r")  // a click into its field
+    await board.sendInUse()
+    #expect(answers.map(\.verdict) == [.acknowledge])
+  }
+
+  @Test func `marks the card the keys would send, when several are open`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    #expect(board.marked == nil)
+    board.use("a")
+    #expect(board.marked == nil)  // there is nothing to send
+    board.write("One", on: try held("a"))
+    #expect(board.marked == "a")
+    try change("b") { $0.status = .needsAgent }
+    #expect(board.marked == nil)
+    board.fold("b")
+    #expect(board.marked == "a")
   }
 
   @Test func `the keys send the card in use, only while it is on screen`() async throws {

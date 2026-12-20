@@ -6,7 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let tab = Panel(level: NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1))
   let tabView = TabView()
   /// Holds the app's one connection to the hub; the cards use it too.
-  private let model: TabModel
+  let model: TabModel
   let board: Board
   let visit: Visit
   let window: CardsWindow
@@ -25,13 +25,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     board = Board(Desk(hub: link, drafts: Drafts(file: drafts)), hub: link) { page in
       isChecking ? CheckRun.say("browser \(page.absoluteString)") : NSWorkspace.shared.open(page)
     }
-    visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) {
-      link.open($0)
+    visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) { project in
+      link.open(project)
+      if let project { UserDefaults.standard.set(project, forKey: Self.lastProject) }
     }
     let pictures = Pictures(hub: link)
     window = CardsWindow(board, visit: visit, pictures: pictures, isChecking: isChecking)
     super.init()
-    visit.onLeave = { pictures.clear() }
+    visit.onLeave = { [weak window] in
+      window?.takeDown()
+      pictures.clear()
+    }
   }
 
   func applicationDidFinishLaunching(_ notification: Notification) {
@@ -59,7 +63,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   func applicationWillTerminate(_ notification: Notification) {
     window.close()
     board.desk.drafts.save()
-    UserDefaults.standard.set(visit.last, forKey: Self.lastProject)
   }
 
   /// A change in the hub's folder does this too. Asked again on waking and when

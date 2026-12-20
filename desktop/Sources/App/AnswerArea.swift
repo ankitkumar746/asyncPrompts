@@ -6,6 +6,9 @@ struct AnswerArea: View {
   let desk: Desk
   let item: Item
   @Environment(WindowParts.self) private var window
+  @FocusState private var field: Field?
+
+  fileprivate enum Field { case other, note }
 
   private var board: Board { window.board }
   private var hasText: Bool { !desk[draft: item.id].text.allSatisfy(\.isWhitespace) }
@@ -29,18 +32,29 @@ struct AnswerArea: View {
             draft.text
           } set: {
             board.write($0, on: item)
-          },
-          onFocus: { board.use(item.id) }
+          }
         )
+        .focused($field, equals: .note)
         .padding(.horizontal, 14).padding(.vertical, 11)
         .background(Type.field, in: .rect(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
+        .simultaneousGesture(click(into: .note))
         buttons
       }
       .padding(.top, 5)
       if let wait = item.waitNote(desk.session) {
         Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
       }
+    }
+    .onChange(of: field) {
+      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
+    }
+  }
+
+  private func click(into field: Field) -> some Gesture {
+    TapGesture().onEnded {
+      self.field = field
+      board.use(item.id)
     }
   }
 
@@ -83,8 +97,9 @@ struct AnswerArea: View {
           draft.other
         } set: {
           board.writeOther($0, on: item)
-        },
-        onFocus: { board.use(item.id) })
+        }
+      )
+      .focused($field, equals: .other).simultaneousGesture(click(into: .other))
     }
     .modifier(OptionBox(isOn: isOn))
   }
@@ -187,9 +202,7 @@ private struct OptionMark: View {
 private struct AnswerField: View {
   let hint: String
   let text: Binding<String>
-  let onFocus: () -> Void
   @Environment(\.isPicture) private var isPicture
-  @FocusState private var hasFocus: Bool
 
   var body: some View {
     Group {
@@ -200,8 +213,7 @@ private struct AnswerField: View {
           .frame(maxWidth: .infinity, alignment: .leading)
       } else {
         TextField(text: text, axis: .vertical) { Text(verbatim: hint) }
-          .textFieldStyle(.plain).lineLimit(1...5).focused($hasFocus)
-          .onChange(of: hasFocus) { if hasFocus { onFocus() } }
+          .textFieldStyle(.plain).lineLimit(1...5)
       }
     }
     .font(Type.ui(16))
@@ -213,9 +225,23 @@ private struct AnswerButton: View {
   var isMain = false
   var isEnabled = true
   let press: () async -> Void
+  private let rule = State(initialValue: Rule())
+
+  /// Not shown, so a change draws nothing again.
+  private final class Rule { var press = PressRule() }
+
+  /// How often the pointer was clicked for this press; nil when it was not.
+  private var clicks: Int? {
+    guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+      // Else it is an old one, and this press came from VoiceOver.
+      ProcessInfo.processInfo.systemUptime - event.timestamp < 1
+    else { return nil }
+    return event.clickCount
+  }
 
   var body: some View {
     Button {
+      guard rule.wrappedValue.press.accepts(clicks: clicks, at: .now) else { return }
       Task { await press() }
     } label: {
       Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? .white : Type.ink2)
@@ -227,5 +253,10 @@ private struct AnswerButton: View {
         .contentShape(.rect)
     }
     .disabled(!isEnabled)
+    .onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: { _ in
+      rule.wrappedValue.press.moved(at: .now)
+    }
   }
 }
