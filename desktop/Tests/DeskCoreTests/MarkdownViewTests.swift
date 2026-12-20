@@ -71,7 +71,7 @@ private func parts(_ code: String) -> [String] {
 @Test func `twenty thousand signs of code are looked through quickly`() {
   for unit in ["'", "/", "let ", "'a' "] {
     let code = String(repeating: unit, count: 20_000 / unit.count)
-    let took = ContinuousClock().measure { _ = CodeParts.find(in: code, most: .max) }
+    let took = workTime { _ = CodeParts.find(in: code, most: .max) }
     #expect(took < .milliseconds(300), "\(unit) took \(took)")
   }
 }
@@ -91,6 +91,40 @@ private func parts(_ code: String) -> [String] {
   #expect(TableWidths.fit([900, 50, 900], into: 100, gap: 20) == [160, 50, 160])
   #expect(TableWidths.fit([900, 50], into: nil, gap: 20) == [160, 50])
   #expect(TableWidths.fit([], into: 100, gap: 20) == [])
+}
+
+/// A table in which every cell says where it is.
+private func table(rows: Int, columns: Int) -> [[AttributedString]] {
+  (0..<rows).map { row in (0..<columns).map { AttributedString("\(row).\($0)") } }
+}
+
+@Test(arguments: [(1, 1), (133, 3), (20, 20), (400, 1)])
+func `a table of up to 400 cells is drawn whole`(rows: Int, columns: Int) {
+  let all = table(rows: rows, columns: columns)
+  let part = TablePart(of: all)
+  #expect(part.rows == all)
+  #expect(part.missing == nil)
+}
+
+@Test(arguments: [
+  (134, 3, 133, 3, "This table has 1 more row."),
+  (270, 3, 133, 3, "This table has 137 more rows."),
+  (2, 21, 2, 20, "This table has 1 more column."),
+  (20, 30, 20, 20, "This table has 10 more columns."),
+  (41, 30, 20, 20, "This table has 21 more rows and 10 more columns."),
+  (3, 5000, 3, 20, "This table has 4980 more columns."),
+])
+func `of a larger table whole rows are drawn, and it says what is missing`(
+  rows: Int, columns: Int, drawnRows: Int, drawnColumns: Int, words: String
+) {
+  let part = TablePart(of: table(rows: rows, columns: columns))
+  #expect(part.rows == table(rows: drawnRows, columns: drawnColumns))
+  #expect(part.missing == words)
+}
+
+@Test func `a table without cells has nothing missing`() {
+  #expect(TablePart(of: []).missing == nil)
+  #expect(TablePart(of: [[], []]).missing == nil)
 }
 
 // MARK: - The box beside a link

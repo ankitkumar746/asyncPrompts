@@ -89,6 +89,33 @@ public enum CodeParts {
   }
 }
 
+/// What is drawn of a table. Each cell is a view of its own, and a table is drawn as a
+/// whole, so a very large one would take more memory than the rest of the app.
+public struct TablePart {
+  static let mostColumns = 20
+  static let mostCells = 400
+
+  public let rows: [[AttributedString]]
+  private let missingRows: Int
+  private let missingColumns: Int
+
+  /// `all` has the same number of cells in every row.
+  public init(of all: [[AttributedString]]) {
+    let width = all.first?.count ?? 0
+    let columns = min(width, Self.mostColumns)
+    rows = all.prefix(Self.mostCells / max(1, columns)).map { Array($0.prefix(columns)) }
+    missingRows = all.count - rows.count
+    missingColumns = width - columns
+  }
+
+  /// Says what is not drawn; nil when nothing is missing.
+  public var missing: String? {
+    let parts = [(missingRows, "row"), (missingColumns, "column")].filter { $0.0 > 0 }
+      .map { "\($0) more \($1)\($0 == 1 ? "" : "s")" }
+    return parts.isEmpty ? nil : "This table has \(parts.joined(separator: " and "))."
+  }
+}
+
 /// How wide a table's columns are.
 public enum TableWidths {
   /// A column may wrap its words down to this width, not further: the table scrolls instead.
