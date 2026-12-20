@@ -610,11 +610,49 @@ describe("the cards' window", () => {
     await pause(700);
     expect(answered()).toEqual(['7', '8']);
     expect(buttons(await list()).map(({ y }) => y)).toContain(above.y); // no longer dimmed
+    // Nor when it comes into view again.
+    for (const way of ['-500', '500']) {
+      for (let i = 0; i < 4; i++) await driven.tell('wheel', { text: way });
+      await pause(60);
+    }
+    expect(buttons(await list()).map(({ y }) => y)).toContain(above.y);
+    await pause(500);
     await driven.tell('mouse', { mouse: { ...above, click: 1 } });
     await until(() => expect(answered()).toEqual(['6', '7', '8']));
     client.close();
     await show('window');
   }, 30_000);
+
+  it('takes no click on a card that came up because the one above got shorter', async () => {
+    const options = Array.from({ length: 14 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` }));
+    const result = { kind: 'result' };
+    await ask('three', [card('1', result), card('2', result), card('3', result)]);
+    await show('three');
+    await state((now) => expect(now.onScreen).toEqual(['1', '2', '3']));
+    await pause(500);
+    const third = buttons(await list())[2] ?? expect.fail('no button');
+
+    const tall = { kind: 'multi_choice', options };
+    const { client } = await ask('shorter', [
+      card('1', tall),
+      card('2', result),
+      card('3', result),
+    ]);
+    await show('shorter');
+    await state((now) => expect(now.needs).toEqual(['1', '2', '3']));
+    await pause(500);
+    expect((await driven.state()).onScreen).not.toContain('3'); // not built yet
+    await call(client, join(dir, 'shorter'), 'ask', { items: [card('1', result)] });
+    await state((now) => expect(now.onScreen).toContain('3'));
+    await driven.tell('mouse', { mouse: { ...third, click: 1 } });
+    await until(async () => expect(buttons(await list()).map(({ y }) => y)).not.toContain(third.y));
+    await pause(700);
+    expect((await driven.state()).needs).toEqual(['1', '2', '3']);
+    await driven.tell('mouse', { mouse: { ...third, click: 1 } });
+    await state((now) => expect(now.needs).toEqual(['1', '2']));
+    client.close();
+    await show('window');
+  }, 20_000);
 
   it('lets go of a card you wrote on once you scrolled away from it', async () => {
     const names = ['1', '2', '3', '4', '5', '6', '7', '8'];

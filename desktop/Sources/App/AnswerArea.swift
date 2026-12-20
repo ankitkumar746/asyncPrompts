@@ -272,7 +272,7 @@ private struct AnswerButton: View {
   var body: some View {
     Button {
       guard accepts(clicks) else {
-        refused.wrappedValue += 1
+        dim()
         return
       }
       Task { await press() }
@@ -287,11 +287,16 @@ private struct AnswerButton: View {
     }
     .disabled(!isEnabled)
     .opacity(isDimmed.wrappedValue ? 0.35 : 1)
-    .task(id: refused.wrappedValue) {
-      guard refused.wrappedValue > 0 else { return }
-      isDimmed.wrappedValue = true
+  }
+
+  /// From here and not from the view, which comes back each time you scroll to it.
+  private func dim() {
+    refused.wrappedValue += 1
+    isDimmed.wrappedValue = true
+    let count = refused.wrappedValue
+    Task {
       try? await Task.sleep(for: PressRule.pause)
-      if !Task.isCancelled { isDimmed.wrappedValue = false }
+      if refused.wrappedValue == count { isDimmed.wrappedValue = false }
     }
   }
 }
