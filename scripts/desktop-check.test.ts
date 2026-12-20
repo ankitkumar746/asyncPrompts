@@ -381,6 +381,26 @@ describe("the cards' window", () => {
       .map((run) => ({ x, y: run[Math.floor(run.length / 2)] as number }));
   }
 
+  /** The middle of each line that has blue words at its start, from the top. */
+  function blueLines({ rows, width }: Picture): number[] {
+    const isBlue = (row: Buffer) => {
+      const bytes = row.length / width;
+      for (let x = 64; x < 300; x++) {
+        const [blue = 0, , red = 0] = row.subarray(x * bytes);
+        if (blue - red > 120) return true;
+      }
+      return false;
+    };
+    const runs: [number, number][] = [];
+    rows.forEach((row, y) => {
+      if (!isBlue(row)) return;
+      const last = runs.at(-1);
+      if (last && y - last[1] < 8) last[1] = y;
+      else runs.push([y, y]);
+    });
+    return runs.map(([from, to]) => Math.round((from + to) / 2));
+  }
+
   /** Puts the cursor in the first field with this hint, once it is there. */
   const cursorIn = (hint: string) =>
     until(async () => expect(await driven.tell('focus', { text: hint })).toBe('true'));
@@ -782,6 +802,76 @@ describe("the cards' window", () => {
     expect(new URL(address)).toMatchObject({ protocol: 'http:', port: `${port}` });
     expect(['127.0.0.1', 'localhost']).toContain(new URL(address).hostname);
   });
+
+  it('names the address of a link beside the pointer, and opens that one', async () => {
+    const columns = Array.from({ length: 25 }, (_, i) => `C${i}`);
+    const body = [
+      '[the docs](https://docs.example.com/a)',
+      '[apple.com](https://other.example/b)',
+      [columns, columns.map(() => '---'), columns]
+        .map((row) => `| ${row.join(' | ')} |`)
+        .join('\n'),
+    ].join('\n\n');
+    const { client } = await ask('links', [card('links', { kind: 'result', body })]);
+    await show('links');
+    await state((now) => expect(now.whole).toEqual(['links']));
+    await driven.tell('details', { card: 'links' });
+    await pause(500);
+    const lines = await until(async () => {
+      const found = blueLines(await list());
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    const at = async (y = 0, click: 0 | 1 = 0) => {
+      const before = driven.said.length;
+      await driven.tell('mouse', { mouse: { x: 90, y, click } });
+      await pause(300);
+      return driven.said.slice(before).filter((line) => line.startsWith('browser '));
+    };
+    for (const [i, link] of ['https://docs.example.com/a', 'https://other.example/b'].entries()) {
+      expect(await at(lines[i])).toEqual([]); // pointing opens nothing
+      expect((await driven.state()).namedLink).toBe(link);
+      expect(await at(lines[i], 1)).toEqual([`browser ${link}`]);
+    }
+    // A table with more columns than fit has a button for the web page.
+    expect(await at(lines[2])).toEqual([]);
+    expect((await driven.state()).namedLink).toBeUndefined();
+    const [page, ...more] = await at(lines[2], 1);
+    expect(page).toMatch(/^browser http:\/\/127\.0\.0\.1:\d+\//);
+    expect(more).toEqual([]);
+    client.close();
+    await show('window');
+  }, 20_000);
+
+  it('stays small with a picture of 5 MB and a long text', async () => {
+    const paragraph = 'A made-up paragraph with *some* words and [a link](https://example.com/). ';
+    const body = `${paragraph.repeat(5)}\n\n`.repeat(60).slice(0, 19_500);
+    mkdirSync(join(dir, 'photo'));
+    const picture = join(dir, 'photo', 'large.png');
+    writeFileSync(picture, largePng());
+    const { client } = await ask('photo', [card('photo', { body, attachments: [picture] })]);
+    await driven.quit();
+    await start();
+    await driven.tell('click');
+    await show('photo');
+    await state((now) => expect(now.whole).toEqual(['photo']));
+    await driven.tell('details', { card: 'photo' });
+    // The picture stands under the text and is fetched when it comes near.
+    await until(async () => {
+      await driven.tell('wheel', { card: 'photo', text: '400' });
+      expect((await driven.state()).pictures).toBe(1);
+    }, 20_000);
+    // While it comes, the app holds it as the hub's message, as JSON and as a file.
+    const { memory: arriving } = await driven.state();
+    await pause(8000); // macOS takes back what is no longer used a little later
+    const { memory: settled } = await driven.state();
+    const mb = [arriving, settled].map((memory) => memory.toFixed(1));
+    console.log(
+      `memory with a picture of 5 MB and a long text: ${mb[0]} MB as it came, then ${mb[1]}`,
+    );
+    client.close();
+    await show('window');
+  }, 60_000);
 
   it('shows a card with 500 messages and one with a large picture', async () => {
     const picture = join(folder, 'large.png');

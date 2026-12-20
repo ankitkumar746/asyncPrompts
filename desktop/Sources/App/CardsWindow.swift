@@ -112,6 +112,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     let panel = Panel(level: .statusBar)
     panel.hasShadow = false
     panel.title = "asyncPrompts"  // for VoiceOver
+    if isChecking { panel.pointer = NSPoint(x: -1, y: -1) }
     panel.delegate = self
     panel.onKey = { [weak self] in self?.press($0) ?? false }
     panel.setFrame(place.screen, display: false)

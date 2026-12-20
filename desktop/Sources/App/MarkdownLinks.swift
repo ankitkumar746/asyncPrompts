@@ -231,8 +231,9 @@ extension EnvironmentValues {
 extension View {
   /// Shows the real address of the link under the pointer, over everything in this
   /// view. Put it on the whole window's content: without it each `MarkdownView` does
-  /// this for itself, where a scroll view around it can cut the box off.
-  func linkTips() -> some View {
+  /// this for itself, where a scroll view around it can cut the box off. `onChange`
+  /// hears which link the box names.
+  func linkTips(onChange: @escaping (LinkAddress?) -> Void = { _ in }) -> some View {
     environment(\.hasLinkTips, true)
       .overlayPreferenceValue(LinkTip.self) { tip in
         GeometryReader { space in
@@ -241,6 +242,7 @@ extension View {
           }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+        .onChange(of: tip?.link) { onChange($1) }
       }
   }
 }

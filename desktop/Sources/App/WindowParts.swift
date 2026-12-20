@@ -14,6 +14,8 @@ import SwiftUI
   /// Opens a link in a card's text. Made once, or every link in sight would be
   /// drawn again with each key.
   @ObservationIgnored let openLink: OpenURLAction
+  /// The one whose address is shown now.
+  @ObservationIgnored var namedLink: LinkAddress?
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
   /// What the tab knows of the hub.

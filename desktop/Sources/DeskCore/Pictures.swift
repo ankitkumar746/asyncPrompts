@@ -46,7 +46,8 @@ import Observation
   private let hub: any HubSending
   public init(hub: any HubSending) { self.hub = hub }
 
-  var held: Int { full.items.count + small.items.count }
+  /// How many pictures are here, large and small.
+  public var held: Int { full.items.count + small.items.count }
 
   /// Lets go of every picture. For when the cards are closed: a view that is still
   /// there stays empty until it is looked at again.

@@ -28,7 +28,7 @@ final class CheckRun {
   private struct MouseOrder: Decodable {
     var x: CGFloat
     var y: CGFloat
-    /// 2 for the second click of a double-click.
+    /// 0 only points there; 2 is the second click of a double-click.
     var click: Int
   }
 
@@ -38,6 +38,8 @@ final class CheckRun {
 
   /// How often the hub has sent cards.
   private var cardsHeard = 0
+  /// The view under the pointer of the last order.
+  private weak var pointed: NSView?
 
   private init(_ app: AppDelegate) {
     self.app = app
@@ -92,7 +94,8 @@ final class CheckRun {
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
-    case ("wheel", _): return "\(wheel(by: Int32(order.text) ?? 0))"
+    case ("wheel", _):
+      return "\(wheel(by: Int32(order.text) ?? 0, inCard: !order.card.isEmpty))"
     case ("picture", _):
       guard let picture = order.picture, let parts = app.window.parts else { return "none" }
       return picture.draw(parts, in: app.window.panel) ?? "none"
@@ -151,33 +154,47 @@ final class CheckRun {
   }
 
   /// Waits in the app's own queue like a click of the person, whose pointer
-  /// stays where it is.
+  /// stays where it is. A move goes straight to the view there and the one before:
+  /// macOS tells a window only of the real pointer.
   private func press(_ mouse: MouseOrder) -> Bool {
     guard let panel = app.window.panel, let cards = panel.list?.documentView else { return false }
     let scale = panel.backingScaleFactor
     let place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
-    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+    panel.pointer = place
+    let isClick = mouse.click > 0
+    let types: [NSEvent.EventType] = isClick ? [.leftMouseDown, .leftMouseUp] : [.mouseMoved]
+    for type in types {
       guard
         let event = NSEvent.mouseEvent(
           with: type, location: place, modifierFlags: [],
           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
           context: nil, eventNumber: 0, clickCount: mouse.click, pressure: 1)
       else { return false }
-      NSApp.postEvent(event, atStart: false)
+      if isClick { NSApp.postEvent(event, atStart: false) } else { point(with: event, in: panel) }
     }
     return true
   }
 
-  /// Turns the mouse wheel over the list, down by so many points. Only the list
-  /// hears of it.
-  private func wheel(by points: Int32) -> Bool {
-    guard let list = app.window.panel?.list,
+  private func point(with event: NSEvent, in panel: NSPanel) {
+    let content = panel.contentView
+    let before = pointed
+    pointed = content?.hitTest(
+      content?.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow)
+    if before !== pointed { before?.mouseMoved(with: event) }
+    pointed?.mouseMoved(with: event)
+  }
+
+  /// Turns the mouse wheel over the list, or over the text of the first card in
+  /// it, down by so many points. Nothing else hears of it.
+  private func wheel(by points: Int32, inCard: Bool) -> Bool {
+    let list = app.window.panel?.list
+    guard let view = inCard ? list?.documentView.flatMap(Panel.scroller) : list,
       let turn = CGEvent(
         scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -points, wheel2: 0,
         wheel3: 0),
       let event = NSEvent(cgEvent: turn)
     else { return false }
-    list.scrollWheel(with: event)
+    view.scrollWheel(with: event)
     return true
   }
 
@@ -212,6 +229,10 @@ final class CheckRun {
     var cardsHeard: Int
     /// How far down the list is, in points.
     var scrolled: Double
+    /// The address in the box beside the pointer.
+    var namedLink: String?
+    /// How many pictures of the cards the app holds.
+    var pictures: Int
     var needs: [String]
     var working: [String]
     var resolved: [String]
@@ -238,6 +259,8 @@ final class CheckRun {
       marked: board.marked, hasCursor: app.window.panel?.firstResponder is NSTextView,
       cardsHeard: cardsHeard,
       scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
+      namedLink: app.window.parts?.namedLink?.url.absoluteString,
+      pictures: app.window.parts?.pictures.held ?? 0,
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),
       whole: cards.filter { !$0.isBrief }.map(\.id),

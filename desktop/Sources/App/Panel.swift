@@ -6,7 +6,12 @@ final class Panel: NSPanel {
   var takesKeys = false
   /// Looks at each key press first; true when it was meant for the window itself.
   var onKey: ((NSEvent) -> Bool)?
+  /// Where the app's own check says the pointer is, instead of the person's.
+  var pointer: NSPoint?
 
+  override var mouseLocationOutsideOfEventStream: NSPoint {
+    pointer ?? super.mouseLocationOutsideOfEventStream
+  }
   override var canBecomeKey: Bool { takesKeys }
   override var canBecomeMain: Bool { false }
 
@@ -24,11 +29,11 @@ final class Panel: NSPanel {
   }
 
   /// The list of cards: the outermost scroll view.
-  var list: NSScrollView? {
-    func find(in view: NSView) -> NSScrollView? {
-      (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first
-    }
-    return contentView.flatMap(find)
+  var list: NSScrollView? { contentView.flatMap(Self.scroller) }
+
+  /// The first scroll view in a view, or the view itself.
+  static func scroller(in view: NSView) -> NSScrollView? {
+    (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scroller).first
   }
 
   override func sendEvent(_ event: NSEvent) {

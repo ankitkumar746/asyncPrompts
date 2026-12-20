@@ -33,6 +33,10 @@ export interface AppState {
   cardsHeard: number;
   /** How far down the list is, in points. */
   scrolled: number;
+  /** The address in the box beside the pointer. */
+  namedLink?: string;
+  /** How many pictures of the cards the app holds. */
+  pictures: number;
   needs: string[];
   working: string[];
   resolved: string[];
@@ -63,8 +67,8 @@ export interface PictureOrder {
 export interface MouseOrder {
   x: number;
   y: number;
-  /** 2 for the second click of a double-click. */
-  click: 1 | 2;
+  /** 0 only points there; 2 is the second click of a double-click. */
+  click: 0 | 1 | 2;
 }
 
 interface More {
