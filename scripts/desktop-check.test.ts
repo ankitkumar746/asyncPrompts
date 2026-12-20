@@ -34,7 +34,12 @@ import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
 import { stackChecks } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
-import { checkFolderPrefix, removeLeftovers } from './desktop-leftovers.js';
+import {
+  checkFolderPrefix,
+  OTHERS_WAIT_MS,
+  removeLeftovers,
+  waitForOthers,
+} from './desktop-leftovers.js';
 
 const ID = 'io.github.ankitkumar746.asyncprompts.check';
 const SLOW = 300_000;
@@ -184,18 +189,23 @@ beforeAll(async () => {
   if (skipped) return;
   vi.stubEnv('ASYNC_PROMPTS_PORT', '0'); // any free one
   const tmp = realpathSync(tmpdir());
-  await removeLeftovers(tmp, console.warn, forgetApp);
-  dir = mkdtempSync(join(tmp, checkFolderPrefix));
+  const mine = mkdtempSync(join(tmp, checkFolderPrefix));
+  await waitForOthers(mine, console.warn).catch((error) => {
+    rmSync(mine, { recursive: true });
+    throw error;
+  });
+  dir = mine;
+  await removeLeftovers(tmp, console.warn, forgetApp, dir);
   home = join(dir, 'home');
   app = await build({ home, out: join(dir, 'app'), id: ID });
   await startHub();
   const { key } = await ask('shop', [card('a'), card('b')]);
   saved = join(home, 'projects', key, 'state.json');
   await vi.waitFor(() => expect(existsSync(saved)).toBe(true), 10_000);
-}, SLOW);
+}, SLOW + OTHERS_WAIT_MS);
 
 afterAll(async () => {
-  if (skipped) return;
+  if (skipped || !dir) return;
   for (const client of sessions) client.close();
   for (const child of started) await end(child);
   vi.unstubAllEnvs();
@@ -316,6 +326,8 @@ stackChecks({
   call,
   card,
   stopHub: () => end(hub),
+  holdHub: () => void hub.kill('SIGSTOP'),
+  releaseHub: () => void hub.kill('SIGCONT'),
   startHub,
 });
 

@@ -29,6 +29,10 @@ export interface AppState {
   moving: number;
   /** Where the front card lies in the window: left, top, width, height. */
   front: number[];
+  /** The top edges of the cards in the list. */
+  tops: Record<string, number>;
+  /** Where the card began that flies to its icon now. */
+  flightTop?: number;
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
@@ -86,6 +90,8 @@ export interface SwipeOrder {
   y: number;
   /** Points for each step; less than 0 when the fingers move up. */
   by: number;
+  /** The same to the side; less than 0 when they move left. */
+  across: number;
   steps: number;
   /** Steps of the glide after the fingers are lifted. */
   glide: number;
@@ -99,8 +105,18 @@ export interface Frames {
   late: number;
   /** The longest time between two, in milliseconds. */
   worst: number;
-  /** In seconds. */
+  /** In seconds; more when the Mac runs slower to save power. */
   processor: number;
+  /** In millions of instructions, which are the same at any speed. */
+  work: number;
+}
+
+/** The real cards between "watch moves" and "moves", without the pictures. */
+export interface Moves {
+  /** Frames in which something moved. */
+  moved: number;
+  /** For how many seconds something faded. */
+  faded: number;
 }
 
 interface More {

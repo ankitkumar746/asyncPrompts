@@ -4,7 +4,13 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item } from '../src/core/types.js';
 import type { HubClient } from '../src/hub/client.js';
-import { type AppState, DrivenApp, type Frames } from './desktop-driver.js';
+import {
+  type AppState,
+  DrivenApp,
+  type Frames,
+  type Moves,
+  type SwipeOrder,
+} from './desktop-driver.js';
 
 /** What the check has set up by the time a test runs. */
 export interface World {
@@ -22,6 +28,9 @@ export interface World {
   card: (id: string, more?: Record<string, unknown>) => object;
   stopHub: () => Promise<void>;
   startHub: () => Promise<void>;
+  /** The hub answers nothing until it is released. */
+  holdHub: () => void;
+  releaseHub: () => void;
 }
 
 const options = [
@@ -90,11 +99,42 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
     const pressSend = (count: 1 | 2 = 1) => click(60, 47, count);
     const pressLater = () => click(150, 47);
 
-    const swipe = async (by: number, more: { steps?: number; glide?: number; wheel?: boolean }) => {
-      const [x = 0, y = 0, width = 0] = (await driven.state()).front;
-      const order = { x: x + width / 2, y: y + 150, by, steps: 6, glide: 0, wheel: false };
+    const swipe = async (by: number, more: Partial<SwipeOrder> = {}) => {
+      const [x = 0, y = 0, width = 0, height = 0] = (await driven.state()).front;
+      // Over the text of a long card, but not over the field of a short one.
+      const place = { x: x + width / 2, y: y + (height > 400 ? 150 : 30) };
+      const order = { ...place, by, across: 0, steps: 6, glide: 0, wheel: false };
       return driven.tell('swipe', { swipe: { ...order, ...more } });
     };
+
+    /** Puts the cursor in the front card's field. */
+    const putCursor = () =>
+      until(async () => expect(await driven.tell('focus', { text: 'Your answer…' })).toBe('true'));
+
+    /** Writes on a card and sends it. The hub takes the answer only after `meanwhile`. */
+    async function sendSlowly(id: string, meanwhile: () => Promise<unknown>) {
+      await driven.tell('write', { card: id, text: 'Yes.' });
+      world.holdHub();
+      try {
+        await key('command return');
+        await pause(100);
+        expect((await driven.state()).needs).toContain(id);
+        await meanwhile();
+      } finally {
+        world.releaseHub();
+      }
+      // All that moves from now until well after the answer has arrived.
+      const seen: AppState[] = [];
+      let arrived = 0;
+      await until(async () => {
+        const now = await driven.state();
+        seen.push(now);
+        if (now.working.includes(id)) arrived++;
+        expect(arrived).toBeGreaterThan(10);
+      });
+      return seen;
+    }
+    const mostMoving = (seen: AppState[]) => Math.max(...seen.map(({ moving }) => moving));
 
     beforeAll(async () => {
       if (world.skipped) return;
@@ -105,7 +145,11 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
     afterAll(async () => {
       if (!world.skipped) await driven?.quit();
     });
-    beforeEach(({ skip }) => skip(Boolean(world.skipped), world.skipped || undefined));
+    beforeEach(async ({ skip }) => {
+      skip(Boolean(world.skipped), world.skipped || undefined);
+      await driven.tell('arrange', { text: 'stack' }); // whatever a failed test left
+      await driven.tell('calm', { text: 'off' });
+    });
 
     it('is what the window opens as, with the first card in front', async () => {
       const first = { priority: 'P1' };
@@ -137,7 +181,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await front('b');
       await swipe(-12, { glide: 20 }); // one card, however far it glides
       await front('c');
-      await swipe(12, {});
+      await swipe(12);
       await front('b');
       await swipe(-3, { steps: 1, wheel: true });
       await front('c');
@@ -172,9 +216,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
 
     it('leaves the card you write on where it is, whatever the hub says', async () => {
       const { tell } = await show('stack writing', [card('a'), card('b')]);
-      await until(async () =>
-        expect(await driven.tell('focus', { text: 'Your answer…' })).toBe('true'),
-      );
+      await putCursor();
       for (const letter of ['x', '1', 'left', '2']) await key(letter);
       const before = await driven.state();
       expect(before.drafts.a?.text).toBe('x21'); // keys of the text, not of the stack
@@ -296,7 +338,6 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       expect(now).toMatchObject({ isMoving: false, moving: 1 });
       expect(now.stack[0]).toBe('b front');
       await front('b');
-      await driven.tell('calm', { text: 'off' });
     });
 
     it('is read by VoiceOver as the front card, and how many more there are', async () => {
@@ -334,67 +375,286 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await front('b');
     });
 
-    it('turns smoothly, takes little memory, and does nothing while nothing moves', async () => {
+    /** As much text as fills any window, with its details open. */
+    const paragraphs = Array.from(
+      { length: 20 },
+      (_, i) =>
+        `Paragraph ${i}. ${'It says a little more about what was found, and why that matters for the choice. '.repeat(4)}`,
+    ).join('\n\n');
+    const choice = (id: string, more: Record<string, unknown> = {}) =>
+      card(id, { priority: 'P1', kind: 'single_choice', options, ...more });
+    const openDetails = async (...ids: string[]) => {
+      for (const id of ids) await driven.tell('details', { card: id });
+    };
+    const sendFront = async () => {
+      const id = (await driven.state()).stack[0]?.split(' ')[0] ?? '';
+      await driven.tell('pick', { card: id, text: 'one' });
+      await driven.tell('send', { card: id });
+    };
+    const mb = (memory: number) => `${memory.toFixed(1)} MB`;
+
+    it('turns smoothly, also with long cards', { timeout: 180_000 }, async () => {
+      // A new app, as one that VoiceOver has read does more from then on.
       await driven.quit();
       await start();
-      const rest = (await driven.state()).memory;
       await driven.tell('click');
-      await show('stack smooth', [
-        ...['a', 'b', 'c', 'd'].map((id) =>
-          card(id, { priority: 'P1', kind: 'single_choice', options }),
-        ),
-        ...['e', 'f', 'g', 'h'].map((id) => card(id)),
-      ]);
-      const open = (await driven.state()).memory;
-      const runs: Frames[] = [];
-      let during = 0;
-      for (let run = 0; run < 3; run++) {
-        await pause(500);
+      const ids = [...'abcdefghijkl'];
+      const long = ids.filter((_, i) => i % 3 === 1);
+      await show(
+        'stack smooth',
+        ids.map((id) => choice(id, long.includes(id) ? { body: paragraphs } : {})),
+      );
+      await openDetails(...long);
+      // The Mac does other things too, so one count says little: again until
+      // few frames were late in one, and one took little work.
+      const counts: Frames[] = [];
+      const least = (what: 'late' | 'processor' | 'work') =>
+        Math.min(...counts.map((count) => count[what]));
+      while (counts.length < 8 && !(least('late') <= 3 && least('processor') < 0.35)) {
+        await pause(counts.length ? 3000 : 1000);
         await driven.tell('count frames');
         for (let i = 0; i < 4; i++) {
           await driven.tell('flip');
           await pause(600);
         }
-        const id = (await driven.state()).stack[0]?.split(' ')[0] ?? '';
-        await driven.tell('write', { card: id, text: 'Yes.' });
-        await driven.tell('send', { card: id });
+        await sendFront();
         await pause(600);
-        runs.push(JSON.parse(await driven.tell('frames')));
+        counts.push(JSON.parse(await driven.tell('frames')));
       }
-      await driven.tell('flip');
-      await state((now) => {
-        expect(now.moving).toBeGreaterThan(0);
-        during = now.memory;
-      });
-      await pause(700);
-      const after = await driven.state();
-      await pause(5000);
-      const later = await driven.state();
-      const used = later.processor - after.processor;
-      const mb = (memory: number) => `${memory.toFixed(1)} MB`;
       console.log(
-        [
-          ...runs.map(
-            (run) => `four flips and a send (aim: at most 3 late): ${JSON.stringify(run)}`,
-          ),
-          `memory: ${mb(rest)} never opened, ${mb(open)} open, ${mb(during)} in a flip, ${mb(after.memory)} after it, ${mb(later.memory)} later`,
-          `processor over 5 s in which nothing moves: ${used.toFixed(3)} s`,
-        ].join('\n'),
+        `four flips and a send: ${counts.filter(({ late }) => late <= 3).length} of ${counts.length} counts had at most 3 late frames\n`,
+        counts.map((count) => JSON.stringify(count)).join('\n'),
       );
-      expect(Math.max(open, during, after.memory, later.memory)).toBeLessThan(50);
-      expect(used).toBeLessThan(0.05);
-      // How many are late depends on what else the Mac does, so this only notices
-      // when it gets far worse. Read the numbers: the aim is 3, with nothing else running.
-      expect(Math.min(...runs.map(({ late }) => late))).toBeLessThanOrEqual(10);
+      expect(least('late')).toBeLessThanOrEqual(3);
+      expect(least('work')).toBeLessThan(1700);
+      expect(least('processor')).toBeLessThan(0.35);
+    });
+
+    it('takes little memory, also for long cards in a tall window, and none while still', {
+      timeout: 180_000,
+    }, async () => {
+      const ids = [...'abcdefghij'];
+      await show(
+        'stack tall',
+        ids.map((id) => choice(id, { body: paragraphs })),
+      );
+      const most: Record<string, number> = {};
+      const still: Record<string, number> = {};
+      for (const height of ['', '800', '1117', '1506', '1692', '2160']) {
+        await driven.quit();
+        await start();
+        const rest = (await driven.state()).memory;
+        await driven.tell('arrange', { text: 'stack' });
+        await driven.tell('resize', { text: height });
+        await driven.tell('click');
+        await until(async () => {
+          await driven.tell('show', { text: 'stack tall' });
+          const now = await driven.state();
+          expect(now).toMatchObject({ project: 'stack tall' });
+          expect(now.onScreen).not.toEqual([]);
+        });
+        await openDetails(...ids);
+        await pause(700);
+        const open = await driven.state();
+        let during = 0;
+        const stopped = async () => {
+          for (let isMoving = true; isMoving; ) {
+            const now = await driven.state();
+            during = Math.max(during, now.memory);
+            isMoving = now.isMoving || now.moving > 0;
+          }
+        };
+        for (let i = 0; i < 4; i++) {
+          await driven.tell('flip');
+          await stopped();
+        }
+        await pause(450); // sooner, no press on "Send" counts
+        await sendFront();
+        await stopped();
+        await pause(700);
+        const after = await driven.state();
+        await pause(4000);
+        const later = await driven.state();
+        const used = later.processor - after.processor;
+        const name = `${height || 'this screen'}, card ${Math.round(open.front[3] ?? 0)} high`;
+        console.log(
+          `memory in a window ${name}: ${mb(rest)} never opened, ${mb(open.memory)} open, ${mb(during)} in a flip or a send, ${mb(after.memory)} after it, ${mb(later.memory)} later; processor while still ${used.toFixed(3)} s`,
+        );
+        most[name] = Math.max(open.memory, during, after.memory, later.memory);
+        still[name] = used;
+      }
+      await driven.tell('resize', { text: '' });
+      for (let i = 0; i < 2; i++) await driven.tell('click'); // a new window
+      for (const [name, memory] of Object.entries(most)) expect(memory, name).toBeLessThan(50);
+      for (const [name, used] of Object.entries(still)) expect(used, name).toBeLessThan(0.05);
+    });
+
+    it('flies no card over the one you write on, however slow the hub is', async () => {
+      await show(
+        'stack slow',
+        ['a', 'b', 'c'].map((id) => card(id)),
+      );
+      const seen = await sendSlowly('a', async () => {
+        await driven.tell('flip');
+        await front('b');
+        await putCursor();
+        await key('x');
+      });
+      expect(mostMoving(seen)).toBe(0);
+      expect(seen.every(({ hasCursor, stack }) => hasCursor && stack[0] === 'b front')).toBe(true);
+      expect((await driven.state()).drafts.b?.text).toBe('x');
+    });
+
+    it('flies a card of the list from where it lies now, if you can see it', async () => {
+      await show(
+        'stack list',
+        ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => card(id)),
+      );
+      await driven.tell('arrange', { text: 'all' });
+      await state((now) => expect(now.onScreen).toContain('b'));
+      await pause(450);
+      let top = 0;
+      const flown = await sendSlowly('b', async () => {
+        const before = (await driven.state()).tops.b ?? 0;
+        await driven.tell('wheel', { text: '70' });
+        await state((now) => {
+          top = now.tops.b ?? 0;
+          expect(top).toBeLessThan(before - 50);
+        });
+      });
+      const flight = flown.find(({ flightTop }) => flightTop !== undefined)?.flightTop;
+      expect(flight).toBeCloseTo(top, 0);
+      await state((now) => expect(now.moving).toBe(0));
+      // Not over a card you write on, nor from out of sight.
+      const overText = await sendSlowly('c', () =>
+        driven.tell('write', { card: 'd', text: 'Half a tho' }),
+      );
+      expect(mostMoving(overText)).toBe(0);
+      const unseen = await sendSlowly('d', async () => {
+        await driven.tell('wheel', { text: '900' });
+        // Above the list, or so far away that the list has let go of it.
+        await state(({ tops, onScreen }) =>
+          expect(!onScreen.includes('d') || (tops.d ?? 0) < -300).toBe(true),
+        );
+      });
+      expect(mostMoving(unseen)).toBe(0);
+    });
+
+    it('keeps the cursor when no other card can come forward, and shows no "Later"', async () => {
+      const { tell } = await show('stack alone', [card('a')]);
+      const spoken = async () => (await driven.tell('spoken')).split(' | ');
+      await driven.tell('listen');
+      await until(async () => expect(await spoken()).toContain('Send'));
+      expect(await spoken()).not.toContain('Later');
+      await putCursor();
+      await key('x');
+      await swipe(-3, { steps: 1, wheel: true });
+      await swipe(-12);
+      expect((await driven.state()).hasCursor).toBe(true);
+      for (const letter of ['1', 'x']) await key(letter);
+      expect((await driven.state()).drafts.a?.text).toBe('x1x');
+      await tell('ask', { items: [card('b')] });
+      await until(async () => expect(await spoken()).toContain('Later'));
+    });
+
+    it('takes the cursor off a card the moment it is sent', async () => {
+      await show('stack cursor', [card('a'), card('b')]);
+      await putCursor();
+      await key('x');
+      await key('command return');
+      let now = await driven.state();
+      while (now.stack[0] !== 'b front') now = await driven.state();
+      expect(now.hasCursor).toBe(false);
+      await key('x');
+      await front('b');
+      expect((await driven.state()).drafts).toEqual({});
+    });
+
+    it('closes for a click beside the card, but not for the second one of a double-click', async () => {
+      await show('stack beside', [card('a'), card('b')]);
+      const [x = 0, y = 0, , height = 0] = (await driven.state()).front;
+      const beside = { x: x + 50, y: y + height + 60, inWindow: true };
+      await driven.tell('mouse', { mouse: { ...beside, click: 2 } });
+      await pause(200);
+      expect((await driven.state()).isOpen).toBe(true);
+      await driven.tell('mouse', { mouse: { ...beside, click: 1 } });
+      await state((now) => expect(now.isOpen).toBe(false));
+      await driven.tell('click');
+      await state((now) => expect(now.isOpen).toBe(true));
+    });
+
+    it('lets a flip play on when a card comes that it does not move', async () => {
+      const { tell } = await show(
+        'stack calmly',
+        ['a', 'b', 'c'].map((id) => card(id, { priority: 'P1' })),
+      );
+      await driven.tell('flip');
+      await state((now) => expect(now.moving).toBeGreaterThan(0));
+      const began = Date.now();
+      await tell('ask', { items: [card('z')] });
+      const now = await driven.state();
+      expect(now.stack).toContain('z edge');
+      expect(Date.now() - began).toBeLessThan(300); // else it may just have ended
+      expect(now.isMoving).toBe(true);
+      expect(now.moving).toBeGreaterThan(0);
+      await front('b');
+    });
+
+    it('leaves a sideways swipe to what lies in the card', async () => {
+      await show('stack sideways', [card('a'), card('b')]);
+      await swipe(-10, { across: -14, glide: 5 });
+      await pause(100);
+      expect((await driven.state()).stack[0]).toBe('a front');
+      await swipe(-10, { across: -4 });
+      await front('b');
+    });
+
+    it('takes no answer on a card whose rest has only just come', async () => {
+      const { answered } = await show('stack late', [card('a', { kind: 'result' }), card('b')]);
+      await driven.tell('load late', { card: 'a' });
+      let now = await driven.state();
+      expect(now.whole).not.toContain('a');
+      while (!now.whole.includes('a')) now = await driven.state();
+      await until(async () => expect((await driven.state()).front[3]).toBeGreaterThan(200));
+      await pressSend();
+      await pause(600);
+      expect(answered()).toEqual([]);
+      await pressSend();
+      await until(() => expect(answered()).toEqual(['a']));
+    });
+
+    it('moves no card behind with "Reduce motion", where else it would', async () => {
+      const { tell } = await show(
+        'stack still',
+        ['a', 'b', 'c', 'd', 'e'].map((id) => card(id, { priority: 'P1' })),
+      );
+      const watch = async (change: () => Promise<unknown>): Promise<Moves> => {
+        await driven.tell('watch moves');
+        await change();
+        await pause(800);
+        return JSON.parse(await driven.tell('moves'));
+      };
+      const leaves = (id: string) => () =>
+        tell('reply', { item_id: id, text: 'On it.', status: 'working' });
+      expect((await watch(leaves('b'))).moved).toBeGreaterThan(8);
+      await driven.tell('calm', { text: 'on' });
+      const goes = await watch(leaves('c'));
+      const comes = await watch(() => tell('reply', { item_id: 'c', text: 'And this?' }));
+      console.log('cards behind, with "Reduce motion":', JSON.stringify({ goes, comes }));
+      for (const { moved, faded } of [goes, comes]) {
+        expect(moved).toBeLessThanOrEqual(3);
+        expect(faded).toBeLessThan(0.2);
+      }
     });
 
     it('remembers that you chose "All cards"', async () => {
       await driven.tell('arrange', { text: 'all' });
+      const { project } = await driven.state();
       await driven.quit();
       await start();
       await driven.tell('click');
       await state((now) => {
-        expect(now).toMatchObject({ arrangement: 'all', project: 'stack smooth' });
+        expect(now).toMatchObject({ arrangement: 'all', project });
         expect(now.onScreen.length).toBeGreaterThan(0);
       });
     });
