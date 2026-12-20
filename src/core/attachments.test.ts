@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PNG } from '../test/fixtures.js';
+import { tempDir } from '../test/temp.js';
 import { AttachmentStore, sniffImageType } from './attachments.js';
 import { SessionStore } from './store.js';
 
@@ -40,7 +40,7 @@ describe('attachments', () => {
   });
 
   describe('with a dir', () => {
-    const tmp = () => mkdtempSync(join(tmpdir(), 'ap-att-'));
+    const tmp = () => tempDir('ap-att-');
 
     it('writes blobs 0600 to dir and reads them back', async () => {
       const dir = join(tmp(), 'blobs');

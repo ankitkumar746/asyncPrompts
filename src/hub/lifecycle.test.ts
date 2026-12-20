@@ -17,9 +17,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tempDir } from '../test/temp.js';
 import { HubClient } from './client.js';
 import { acquireLock, STALE_MS } from './lock.js';
 import { PROTOCOL_VERSION } from './protocol.js';
@@ -33,7 +33,7 @@ let home: string;
 let children: ChildProcess[];
 
 beforeEach(() => {
-  home = join(mkdtempSync(join(tmpdir(), 'ap-life-')), 'home');
+  home = join(tempDir('ap-life-'), 'home');
   children = [];
   vi.stubEnv('ASYNC_PROMPTS_PORT', '0');
 });

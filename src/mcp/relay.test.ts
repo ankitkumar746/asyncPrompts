@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -16,6 +15,7 @@ import { projectKey } from '../hub/persist.js';
 import { PROTOCOL_VERSION } from '../hub/protocol.js';
 import { serveHub } from '../hub/socket-server.js';
 import { log } from '../log.js';
+import { tempDir } from '../test/temp.js';
 import { createRelayServer, HUB_LOST_MESSAGE, UPGRADED_MESSAGE } from './relay.js';
 import { CHANNEL_METHOD } from './server.js';
 import { TOOL_DEFS } from './tools.js';
@@ -41,8 +41,8 @@ let hubStarts = 0;
 const cleanup: (() => Promise<void> | void)[] = [];
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'ap-relay-home-'));
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'ap-relay-proj-')));
+  home = tempDir('ap-relay-home-');
+  folder = realpathSync(tempDir('ap-relay-proj-'));
   sock = join(home, 'hub.sock');
   hubStarts = 0;
   onRetire = undefined;
@@ -232,7 +232,7 @@ describe('relay server', () => {
   });
 
   it("roots: the client's roots go with each call, refreshed on roots/list_changed", async () => {
-    const other = realpathSync(mkdtempSync(join(tmpdir(), 'ap-relay-other-')));
+    const other = realpathSync(tempDir('ap-relay-other-'));
     const calls = vi.spyOn(HubClient.prototype, 'call');
     const { call, setRoots } = await setup({ roots: [folder] });
     await call('list_items');
