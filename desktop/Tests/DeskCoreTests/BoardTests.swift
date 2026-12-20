@@ -1,0 +1,248 @@
+import Foundation
+import Testing
+
+@testable import DeskCore
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct BoardTests {
+  private let test: TestDesk
+  private var desk: Desk { test.desk }
+  private let board: Board
+  private final class Browser {
+    var opened: [URL] = []
+    var works = true
+  }
+  private let browser = Browser()
+
+  init() throws {
+    test = try TestDesk()
+    board = Board(test.desk, hub: test.hub) { [browser] in
+      browser.opened.append($0)
+      return browser.works
+    }
+    desk.current = TestDesk.project
+  }
+
+  private func load(_ items: Item...) {
+    for event in TestDesk.events(items) { board.apply(event) }
+  }
+  private func held(_ id: String) throws -> Item {
+    try #require((desk.needs + desk.working + desk.resolved).first { $0.id == id })
+  }
+  private func change(_ id: String, _ change: (inout Item) -> Void) throws {
+    var item = try held(id)
+    item.version += 1
+    change(&item)
+    board.apply(.card(project: TestDesk.project, item))
+  }
+  /// The answers that were sent.
+  private var answers: [ReplyInput] {
+    test.hub.asked.compactMap { if case .reply(_, let input) = $0 { input } else { nil } }
+  }
+
+  // MARK: folding
+
+  @Test func `cards that wait for you are open, the others a line until you open them`() throws {
+    load(
+      try TestDesk.card("a"), try TestDesk.card("b") { $0.status = .needsAgent },
+      try TestDesk.card(of: "brief", "c"))
+    #expect(try ["a", "b", "c"].map { board.isUnfolded(try held($0)) } == [true, false, false])
+    board.fold("b")
+    #expect(board.isUnfolded(try held("b")))
+    board.fold("b")
+    #expect(!board.isUnfolded(try held("b")))
+  }
+
+  @Test func `a card Claude starts on while you write stays open, with your words`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    board.write("Wait, also", on: try held("a"))
+    try change("a") { $0.status = .needsAgent }
+    try change("b") { $0.status = .needsAgent }
+    #expect(board.isUnfolded(try held("a")))
+    #expect(!board.isUnfolded(try held("b")))
+    // Folded by you, it stays folded when something else about it changes.
+    board.fold("a")
+    try change("a") { $0.title = "Another" }
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
+  @Test func `earlier messages come in steps, and all is folded again after forget`() throws {
+    load(try TestDesk.card("a"))
+    board.foldDetails("a")
+    board.showEarlier("a")
+    board.showEarlier("a")
+    #expect(board.hasDetailsOpen("a"))
+    #expect(board.earlier("a") == 2 * Talk.step)
+    board.use("a")
+    board.forget()
+    #expect(!board.hasDetailsOpen("a"))
+    #expect(board.earlier("a") == 0)
+    #expect(board.inUse == nil)
+  }
+
+  // MARK: answering
+
+  @Test func `writing in Other picks it, and clearing it doesn't pick it again`() throws {
+    load(try TestDesk.card(of: "single_choice", "a"))
+    board.pick("card", on: try held("a"))
+    board.writeOther("Cash", on: try held("a"))
+    #expect(desk[draft: "a"].picks == [Answer.other])
+    #expect(desk[draft: "a"].other == "Cash")
+    board.pick("card", on: try held("a"))
+    // A field says once more what it holds: that is not typing.
+    board.writeOther("Cash", on: try held("a"))
+    #expect(desk[draft: "a"].picks == ["card"])
+    board.writeOther("", on: try held("a"))
+    #expect(desk[draft: "a"].picks == ["card"])
+  }
+
+  @Test func `a pick takes away what it was picked against`() throws {
+    load(try TestDesk.card(of: "suggestion", "a"))
+    board.pick(.approve, on: try held("a"))
+    #expect(desk[draft: "a"].verdict == .approve)
+    board.pick(.approve, on: try held("a"))
+    #expect(desk[draft: "a"].verdict == nil)
+  }
+
+  @Test func `send is offered only when there is something to send`() throws {
+    load(
+      try TestDesk.card("q"), try TestDesk.card(of: "single_choice", "c"),
+      try TestDesk.card(of: "result", "r"), try TestDesk.card(of: "brief-open", "b"))
+    #expect(
+      try ["q", "c", "r", "b"].map { board.canSend(try held($0)) } == [false, false, true, false])
+    board.write("  \n", on: try held("q"))
+    #expect(!board.canSend(try held("q")))
+    board.write("Yes", on: try held("q"))
+    board.pick("bank", on: try held("c"))
+    #expect(try ["q", "c"].map { board.canSend(try held($0)) } == [true, true])
+  }
+
+  @Test func `a result Claude is working on again isn't said OK to twice`() throws {
+    load(try TestDesk.card(of: "result", "r") { $0.status = .needsAgent })
+    #expect(!board.canSend(try held("r")))
+    board.write("And the other one?", on: try held("r"))
+    #expect(board.canSend(try held("r")))
+  }
+
+  @Test func `the keys send the card in use, only while it is on screen`() async throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    await board.sendInUse()
+    board.write("One", on: try held("a"))
+    board.write("Two", on: try held("b"))
+    #expect(board.inUse == "b")
+    await board.sendInUse()
+    #expect(answers.isEmpty)
+    desk.onScreen = ["a", "b"]
+    await board.sendInUse()
+    #expect(answers.map(\.text) == ["Two"])
+  }
+
+  @Test func `the keys never say OK to a result nobody touched, nor close a card`() async throws {
+    load(
+      try TestDesk.card(of: "result", "r"),
+      try TestDesk.card("p") {
+        $0.resolution = Resolution(state: .proposed, by: .agent, summary: "Done")
+      })
+    desk.onScreen = ["r", "p"]
+    await board.sendInUse()
+    board.use("p")
+    await board.sendInUse()
+    #expect(test.hub.asked.isEmpty)
+    board.write("Not yet", on: try held("p"))
+    await board.sendInUse()
+    #expect(answers.map(\.text) == ["Not yet"])
+  }
+
+  @Test func `after an answer has arrived no card is in use`() async throws {
+    let card = try TestDesk.card("a")
+    load(card)
+    desk.onScreen = ["a"]
+    board.write("One", on: try held("a"))
+    await board.sendInUse()
+    // It did not arrive, so the same keys try again.
+    #expect(board.inUse == "a")
+    test.hub.answer = { _ in
+      var sent = card
+      sent.version += 1
+      sent.status = .needsAgent
+      return #"{"item":\#(String(decoding: try JSONEncoder().encode(sent), as: UTF8.self))}"#
+    }
+    await board.sendInUse()
+    #expect(board.inUse == nil)
+    #expect(answers.count == 2)
+  }
+
+  // MARK: the web page
+
+  @Test func `the web page opens only at an address on this Mac`() async throws {
+    load(try TestDesk.card("a"))
+    test.hub.answer = { _ in #"{"url":"http://127.0.0.1:4000/login?code=1"}"# }
+    await board.openWebPage(from: "a")
+    #expect(browser.opened.map(\.absoluteString) == ["http://127.0.0.1:4000/login?code=1"])
+    #expect(board.webTrouble.isEmpty)
+    test.hub.answer = { _ in #"{"url":"https://example.com/"}"# }
+    await board.openWebPage(from: "a")
+    #expect(browser.opened.count == 1)
+    #expect(board.webTrouble["a"] != nil)
+  }
+
+  @Test func `says why the web page did not open, until it does`() async throws {
+    load(try TestDesk.card("a"))
+    await board.openWebPage(from: "a")
+    #expect(board.webTrouble["a"] == "asyncPrompts can't be reached. Try again.")
+    test.hub.answer = { _ in #"{"url":"http://localhost:4000/"}"# }
+    browser.works = false
+    await board.openWebPage(from: "a")
+    #expect(board.webTrouble["a"] == "Your browser could not be opened.")
+    browser.works = true
+    await board.openWebPage(from: "a")
+    #expect(board.webTrouble.isEmpty)
+  }
+
+  // MARK: the headline
+
+  private func headline(_ hub: TabStatus.Hub = .live, isLoaded: Bool = true) -> Headline {
+    Headline(desk, hub: hub, isLoaded: isLoaded)
+  }
+  private func projects(needs: Int, _ change: (inout ProjectSummary) -> Void = { _ in }) {
+    desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: needs, change)]))
+  }
+
+  @Test(arguments: [
+    (0, "Nothing needs you"), (1, "One thing needs you"), (2, "Two things need you"),
+    (7, "Seven things need you"), (8, "8 things need you"),
+  ])
+  func `says how many cards wait in this project`(needs: Int, title: String) throws {
+    projects(needs: needs)
+    load(try TestDesk.card("a"))
+    #expect(headline() == Headline(title: title))
+  }
+
+  @Test func `says why there are no cards`() throws {
+    #expect(headline().instead == "Claude's cards will show up here.")
+    projects(needs: 0)
+    #expect(headline(isLoaded: false).instead == "Loading the cards…")
+    #expect(headline().instead == "No cards here yet.")
+    projects(needs: 0) { $0.unreadable = true }
+    #expect(headline().instead == "The saved cards of this project can't be read.")
+    load(try TestDesk.card("a") { $0.humanPriority = 1 })
+    projects(needs: 1)
+    #expect(headline().instead == nil)
+    desk.filter = [2]
+    #expect(headline().instead == "No cards with this priority.")
+  }
+
+  @Test func `without a hub it says so, and keeps showing the cards it has`() throws {
+    projects(needs: 1)
+    #expect(
+      headline(.asleep)
+        == Headline(
+          title: "asyncPrompts is not running", instead: "Starts with your next Claude Code session"
+        ))
+    #expect(headline(.appTooOld).title == "asyncPrompts needs an update")
+    load(try TestDesk.card("a"))
+    #expect(
+      headline(.asleep)
+        == Headline(
+          title: "One thing needs you", note: "Starts with your next Claude Code session"))
+  }
+}

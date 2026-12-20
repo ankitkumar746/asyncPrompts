@@ -72,10 +72,12 @@ public enum HubState: Equatable, Sendable {
 
   /// Follow the cards of `project` instead of those before. Remembered: the link
   /// itself sends it each time it goes `.live`, so don't call this again then.
-  /// Opening the same one again while live sends its cards afresh.
-  public func open(_ project: String) {
+  /// Opening the same one again while live sends its cards afresh. With nil the
+  /// next connection asks for none; this one still tells of changes, as the hub
+  /// has no word for "stop".
+  public func open(_ project: String?) {
     self.project = project
-    if state == .live { sendOpen(project) }
+    if state == .live, let project { sendOpen(project) }
   }
 
   public func send(_ action: DeskAction, in project: String) async throws -> Data {

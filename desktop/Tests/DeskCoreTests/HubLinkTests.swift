@@ -250,6 +250,22 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
     #expect(probe.link.state == .live)
   }
 
+  @Test func `with no project to follow, a new connection asks for no cards`() async throws {
+    let probe = try Probe()
+    let first = try TestHub(probe.socket)
+    let app = try await probe.live(with: first)
+    probe.link.open("p")
+    #expect(try await app.asked().project == "p")
+    probe.link.open(nil)
+    first.stop()
+    app.hangUp()
+    try await probe.until(.asleep)
+    let again = try await TestHub(probe.socket).welcomed()
+    try await probe.until(.live)
+    _ = Task { try await probe.link.send(.link, in: "p") }
+    #expect(try await again.asked().t == "do")  // The first thing it asks.
+  }
+
   @Test func `a new hub that is there before the old one lets go is found`() async throws {
     let probe = try Probe()
     let old = try TestHub(probe.socket)
