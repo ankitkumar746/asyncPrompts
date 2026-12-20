@@ -47,7 +47,7 @@ export interface Check {
 }
 
 /** Is `version` at least `min`? Both "a.b.c", compared as numbers. */
-function atLeast(version: string, min: string): boolean {
+export function atLeast(version: string, min: string): boolean {
   const a = version.split('.').map(Number);
   const b = min.split('.').map(Number);
   for (const [i, want] of b.entries()) {

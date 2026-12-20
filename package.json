@@ -34,6 +34,8 @@
     "test:e2e": "playwright test",
     "media": "tsx scripts/media.ts",
     "media:publish": "tsx scripts/publish-media.ts",
+    "desktop": "tsx scripts/desktop.ts",
+    "desktop:remove": "tsx scripts/desktop.ts --remove",
     "doctor": "tsx scripts/doctor.ts",
     "hooks:install": "tsx scripts/install-hooks.ts",
     "statusline:install": "tsx scripts/install-statusline.ts"
