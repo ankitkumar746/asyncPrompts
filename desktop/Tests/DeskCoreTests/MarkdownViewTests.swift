@@ -98,8 +98,8 @@ private func table(rows: Int, columns: Int) -> [[AttributedString]] {
   (0..<rows).map { row in (0..<columns).map { AttributedString("\(row).\($0)") } }
 }
 
-@Test(arguments: [(1, 1), (133, 3), (20, 20), (400, 1)])
-func `a table of up to 400 cells is drawn whole`(rows: Int, columns: Int) {
+@Test(arguments: [(1, 1), (66, 3), (10, 20), (200, 1)])
+func `a table of up to 200 cells is drawn whole`(rows: Int, columns: Int) {
   let all = table(rows: rows, columns: columns)
   let part = TablePart(of: all)
   #expect(part.rows == all)
@@ -107,11 +107,11 @@ func `a table of up to 400 cells is drawn whole`(rows: Int, columns: Int) {
 }
 
 @Test(arguments: [
-  (134, 3, 133, 3, "This table has 1 more row."),
-  (270, 3, 133, 3, "This table has 137 more rows."),
+  (67, 3, 66, 3, "This table has 1 more row."),
+  (270, 3, 66, 3, "This table has 204 more rows."),
   (2, 21, 2, 20, "This table has 1 more column."),
-  (20, 30, 20, 20, "This table has 10 more columns."),
-  (41, 30, 20, 20, "This table has 21 more rows and 10 more columns."),
+  (10, 30, 10, 20, "This table has 10 more columns."),
+  (41, 30, 10, 20, "This table has 31 more rows and 10 more columns."),
   (3, 5000, 3, 20, "This table has 4980 more columns."),
 ])
 func `of a larger table whole rows are drawn, and it says what is missing`(

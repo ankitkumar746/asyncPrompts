@@ -303,14 +303,24 @@ private func read(_ file: Data, scale: CGFloat = 2) async throws -> Picture {
     #expect(width("a") == 1000)
   }
 
-  @Test func `a small picture stays when the large one can't be loaded`() async throws {
+  @Test func `a small picture stays when the large one can't be loaded, until it is looked at again`()
+    async throws
+  {
     open("a", "b", "c")
     for id in ["a", "b", "c"] { try await send(id) }
+    for times in 1...2 {
+      pictures.look(at: key("a"), scale: 2)
+      try await until { asked.count == 3 + times }
+      hub.refuse("gone")
+      // Never by itself: that could go on for ever.
+      try await Task.sleep(for: .milliseconds(50))
+      #expect(asked.count == 3 + times)
+      #expect(width("a") == Pictures.smallSide)
+    }
     pictures.look(at: key("a"), scale: 2)
-    try await until { asked.count == 4 }
-    hub.refuse("gone")
-    try await Task.sleep(for: .milliseconds(50))
-    #expect(width("a") == Pictures.smallSide)
+    try await until { asked.count == 6 }
+    hub.reply(reply(try file(.png, 1000, 600)))
+    try await until { width("a") == 1000 }
   }
 
   @Test func `a failure is forgotten when its view goes`() async throws {

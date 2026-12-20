@@ -60,7 +60,6 @@ import Observation
   // MARK: what views say and see
 
   public func shown(_ key: Key) -> Shown {
-    // Before any problem: a small one stays when the large one can't be loaded.
     if let image = full[key] ?? small[key], let size = sizes[key] {
       return .picture(image, size: size)
     }
@@ -116,7 +115,9 @@ import Observation
         wanted.remove(at: place)
         switch result {
         case .success(let picture): keep(picture, for: key)
-        case .failure(let problem): problems[key] = problem
+        case .failure(let problem):
+          // A small one stays, and the large one is asked for when it is looked at again.
+          if small[key] == nil { problems[key] = problem }
         }
       }
       isAsking = false

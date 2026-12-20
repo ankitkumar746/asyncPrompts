@@ -93,7 +93,7 @@ public enum CodeParts {
 /// whole, so a very large one would take more memory than the rest of the app.
 public struct TablePart {
   static let mostColumns = 20
-  static let mostCells = 400
+  static let mostCells = 200
 
   public let rows: [[AttributedString]]
   private let missingRows: Int

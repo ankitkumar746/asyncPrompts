@@ -113,9 +113,12 @@ private struct LinkPointer: NSViewRepresentable {
   let onClick: (LinkAddress) -> Void
 
   final class Tracker: NSView {
+    /// All are asked together: a text that comes, goes or fades can cover another one.
+    private static let all = NSHashTable<Tracker>.weakObjects()
+    private static var isLooking = false
+
     private var state = PointedLink()
     private var pointed: PointedLink.Area?
-    private var isLooking = false
     private var hiding: NSKeyValueObservation?
     var onPoint: ((PointedLink.Area?) -> Void)?
     var onClick: ((LinkAddress) -> Void)?
@@ -133,7 +136,7 @@ private struct LinkPointer: NSViewRepresentable {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with event: NSEvent) {
       state.press(at: convert(event.locationInWindow, from: nil))
-      look(at: event.locationInWindow)
+      lookAgain()
     }
     override func mouseUp(with event: NSEvent) {
       if let link = state.release(at: convert(event.locationInWindow, from: nil)) { onClick?(link) }
@@ -156,6 +159,7 @@ private struct LinkPointer: NSViewRepresentable {
 
     override func viewDidMoveToWindow() {
       super.viewDidMoveToWindow()
+      Self.all.add(self)
       // The pointer may be elsewhere when a hidden window comes back.
       hiding = window?.observe(\.isVisible) { [weak self] _, _ in
         MainActor.assumeIsolated { self?.lookAgain() }
@@ -166,22 +170,29 @@ private struct LinkPointer: NSViewRepresentable {
     /// For when something else than the pointer moved: no event tells of that. A moment
     /// later, when all views are in their places and may change again.
     private func lookAgain() {
-      guard !isLooking else { return }
-      isLooking = true
-      DispatchQueue.main.async { [weak self] in
-        guard let self else { return }
-        isLooking = false
-        look(at: window.flatMap { $0.isVisible ? $0.mouseLocationOutsideOfEventStream : nil })
+      guard !Self.isLooking else { return }
+      Self.isLooking = true
+      DispatchQueue.main.async {
+        Self.isLooking = false
+        for tracker in Self.all.allObjects {
+          let window = tracker.window.flatMap { $0.isVisible ? $0 : nil }
+          tracker.look(at: window?.mouseLocationOutsideOfEventStream)
+        }
       }
     }
 
     /// `place` is in the window; nil when the pointer is elsewhere.
     private func look(at place: NSPoint?) {
-      let point = place.map { convert($0, from: nil) }
-      let area = point.flatMap { visibleRect.contains($0) ? state.area(at: $0) : nil }
+      let area = place.flatMap { isOnTop(at: $0) ? state.area(at: convert($0, from: nil)) : nil }
       guard area != pointed else { return }
       pointed = area
       onPoint?(area)
+    }
+
+    /// Whether a click there comes here, and not to a text that lies over this one.
+    private func isOnTop(at place: NSPoint) -> Bool {
+      guard let content = window?.contentView else { return false }
+      return content.hitTest(content.superview?.convert(place, from: nil) ?? place) === self
     }
   }
 
