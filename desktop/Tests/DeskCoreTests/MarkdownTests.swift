@@ -158,6 +158,9 @@ func `web links keep their link`(address: String) {
   "http://%20/",
   "https://apple.com@evil.com/",
   "https://user:secret@evil.com/",
+  "http://a%E2%80%AEb.com",
+  "http://a%E2%80%8Bb.com/",
+  "http://a%C2%ADb.com/",
 ])
 func `only http and https links can be opened`(address: String) {
   let blocks = MarkdownBlocks.parse("see [the page](\(address)) now")
@@ -257,6 +260,37 @@ func `only http and https links can be opened`(address: String) {
   let inItem = MarkdownBlocks.parse("- Read [the migration\n  guide](https://x.com/g) first.")
   #expect(allWords(inItem) == ["Read the migration\nguide first."])
   #expect(links(in: inItem).count == 1)
+}
+
+@Test(arguments: [
+  "- Read [the migration\nguide](https://x.com/g)",
+  "- Read [the migration\n      guide](https://x.com/g)",
+  "> - Read [the migration\n> guide](https://x.com/g)",
+  "Read [the migration \nguide](https://x.com/g)",
+  "Read [the migration  \nguide](https://x.com/g)",
+  "Read [the migration\\\nguide](https://x.com/g)",
+  "Read [the **migration\nguide**](https://x.com/g)",
+  "Read [_the_ ~~migration~~\nguide](https://x.com/g)",
+])
+func `link text keeps its line break, however the line ends and the next one starts`(source: String) {
+  let blocks = MarkdownBlocks.parse(source)
+  #expect(allWords(blocks) == ["Read the migration\nguide"])
+  #expect(links(in: blocks).count == 1)
+}
+
+@Test(arguments: [
+  ("[R&amp;D\nguide &copy; me\nand you](https://x.com/g)", "R&D\nguide © me\nand you"),
+  ("[`&amp;` R&D; a\nb](https://x.com/g)", "&amp; R&D; a\nb"),
+  ("[2 \\* 3\n\\> 4](https://x.com/g)", "2 * 3\n> 4"),
+  ("[a <b>x\ny</b>](https://x.com/g)", "a <b>x\ny</b>"),
+  // In code a line break is a space, as on the web page.
+  ("[`a b\nc` d\ne](https://x.com/g)", "a b c d\ne"),
+  ("![R&amp;D **a\nb**](https://i.example/x.png)", "R&D a\nb"),
+])
+func `link and image text with signs or styling keeps its line breaks and shows no marks`(
+  source: String, shown: String
+) {
+  #expect(allWords(MarkdownBlocks.parse(source)) == [shown])
 }
 
 @Test func `a line that wraps inside image text keeps its break`() {

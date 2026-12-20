@@ -38,16 +38,6 @@ public enum MarkdownBlocks {
     return builder.finish()
   }
 
-  /// Only web pages can be opened from a card, and only plain ones: no user name or
-  /// password (`https://apple.com@evil.com`), no blank or control characters in the host.
-  private static func isWebLink(_ url: URL) -> Bool {
-    guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-      url.user() == nil, url.password() == nil,
-      let host = url.host(percentEncoded: false), !host.isEmpty
-    else { return false }
-    return host.unicodeScalars.allSatisfy { !$0.properties.isWhitespace && $0.properties.generalCategory != .control }
-  }
-
   /// New words for one run, with the run's own styling.
   private struct Rewrite {
     let range: Range<AttributedString.Index>
@@ -56,8 +46,8 @@ public enum MarkdownBlocks {
   }
 
   /// The words with their styling, minus block structure, images and unsafe links.
-  /// Link and image runs that Foundation shows without a recoverable address (a linked
-  /// image with no text, an empty link) have no run at all, so they cannot be shown.
+  /// Foundation leaves out a link with no words in it (`[](address)`, or around an image
+  /// with no text), so that one is missing here too.
   private static func safeText(_ slice: AttributedSubstring, source: String) -> AttributedString {
     var part = AttributedString(slice)
     // Look first, change after: never change text while walking its runs.
@@ -67,7 +57,7 @@ public enum MarkdownBlocks {
       var attributes = run.attributes
       let words = String(part[run.range].characters)
       var newWords: String?
-      if let link = run.link, !isWebLink(link) {
+      if let link = run.link, LinkAddress(link) == nil {
         unsafeLinks.append(run.range)
         attributes.link = nil
       }
@@ -75,10 +65,8 @@ public enum MarkdownBlocks {
         newWords = "\n"  // the web page shows a single newline as a line break
       } else if let image = run.imageURL, isPlaceholder(words) {
         newWords = image.absoluteString  // no alternative text: show the address
-      } else if run.link != nil || run.imageURL != nil, let position = run.markdownSourcePosition,
-        let range = Range(position, in: source)
-      {
-        newWords = withLineBreaks(source[range], matching: words)
+      } else if run.link != nil || run.imageURL != nil, let start = start(of: run, in: source) {
+        newWords = withLineBreaks(source[start...], matching: words)
       }
       if let newWords {
         attributes.presentationIntent = nil
@@ -104,16 +92,45 @@ public enum MarkdownBlocks {
     words.allSatisfy { $0 == "\u{FFFC}" || $0.isWhitespace }
   }
 
-  /// Foundation drops a line break inside link or image text ("the migration\nguide" gives
-  /// "the migrationguide"). The source line break is put back, without the `> ` of a quote
-  /// or the indent of a list item. Only when that matches Foundation's words apart from the
-  /// breaks, so styling marks in the source never show.
+  /// Where a run begins in the source. Where Foundation says it ends can be wrong.
+  private static func start(of run: AttributedString.Runs.Run, in source: String) -> String.Index? {
+    guard let at = run.markdownSourcePosition else { return nil }
+    let first = AttributedString.MarkdownSourcePosition(
+      startLine: at.startLine, startColumn: at.startColumn,
+      endLine: at.startLine, endColumn: at.startColumn)
+    return Range(first, in: source)?.lowerBound
+  }
+
+  /// Foundation drops the line breaks inside link and image text: "the migration\nguide"
+  /// comes as "the migrationguide". This reads the source beside those words and gives them
+  /// back with the breaks. nil when there are none, or when the two don't fit together.
   private static func withLineBreaks(_ source: Substring, matching words: String) -> String? {
-    let lines = source.split(whereSeparator: \.isNewline)
-    guard lines.count > 1 else { return nil }
-    let rest = lines.dropFirst().map { $0.drop { $0.isWhitespace || $0 == ">" } }
-    let joined = ([lines[0]] + rest).joined(separator: "\n")
-    return joined.filter { !$0.isNewline } == words ? joined : nil
+    var (source, left) = (source, words[...])
+    var out = ""
+    var hasBreak = false
+    while let word = left.first {
+      guard let sign = source.first else { return nil }
+      if sign.isNewline {
+        // The next line can start with the indent of a list and the `>` of a quote.
+        source = source.drop { $0.isWhitespace || $0 == ">" }
+        // In code the line break is there already, as a space.
+        if word == " " { left.removeFirst() } else { hasBreak = true }
+        out.append(word == " " ? " " : "\n")
+      } else if sign == "&", let entity = source.prefixMatch(of: /&#?\w{1,32};/)?.output,
+        !left.hasPrefix(entity)
+      {
+        source.removeFirst(entity.count)
+        out.append(left.removeFirst())
+      } else if sign == word {
+        source.removeFirst()
+        out.append(left.removeFirst())
+      } else if sign.isWhitespace || "*_`~\\".contains(sign) {
+        source.removeFirst()  // before a line break, or a styling mark
+      } else {
+        return nil
+      }
+    }
+    return hasBreak ? out : nil
   }
 
   /// Builds the text again with some runs replaced; the rest is copied in whole stretches.
