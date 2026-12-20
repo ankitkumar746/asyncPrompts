@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/dist", "!**/*.min.*"]
+    "includes": ["**", "!**/dist", "!**/*.min.*", "!desktop/Tests/fixtures"]
   },
   "formatter": {
     "enabled": true,

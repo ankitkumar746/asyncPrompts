@@ -244,6 +244,26 @@ describe('what a desk is sent', () => {
     expect(app.events.at(-1)).toMatchObject({ data: [{ key, needs: 2, working: 1 }] });
   });
 
+  it('half an emoji arrives as a replacement character: Swift refuses the half', async () => {
+    const half = (text: string) => `${text} 👍`.slice(0, -1);
+    const repaired = (text: string) => `${text} \ufffd`;
+    await serve();
+    const { key, store } = await project({
+      ...question('a'),
+      title: half('Title'),
+      otherFacts: [half('Fact'), 'Whole 👍'],
+    });
+    hub.renameProject(key, half('Shop'));
+    const app = await desk();
+    await app.open(key);
+    expect(app.events[0]).toMatchObject({ event: 'projects', data: [{ name: repaired('Shop') }] });
+    expect(app.events[1]).toMatchObject({ event: 'session', data: { name: repaired('Shop') } });
+    const card = { title: repaired('Title'), otherFacts: [repaired('Fact'), 'Whole 👍'] };
+    expect(app.cards(key)).toMatchObject([card]);
+    expect(resultOf(await app.act(key, { do: 'card', item: 'a' }))).toMatchObject(card);
+    expect(store.get('a')?.title).toBe(half('Title')); // what others get is as it was
+  });
+
   it('resolved cards are brief; "card" returns the whole one', async () => {
     await serve();
     const { key, store } = await project({ ...question('a'), body: 'The evidence.' });

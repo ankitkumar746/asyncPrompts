@@ -1,0 +1,47 @@
+import Foundation
+import Testing
+
+@testable import DeskCore
+
+@Suite struct LineBufferTests {
+  private func add(_ text: String, to lines: inout LineBuffer) throws -> [String] {
+    try add(Data(text.utf8), to: &lines).map { String(decoding: $0, as: UTF8.self) }
+  }
+  private func add(_ data: Data, to lines: inout LineBuffer) throws -> [Data] {
+    try data.withUnsafeBytes { try lines.add($0) }
+  }
+
+  @Test func `lines come out whole however they were cut`() throws {
+    var lines = LineBuffer(limit: 100)
+    #expect(try add("one\ntw", to: &lines) == ["one"])
+    #expect(try add("", to: &lines) == [])
+    #expect(try add("o", to: &lines) == [])
+    #expect(try add("\n\nthree\nfour\nfi", to: &lines) == ["two", "three", "four"])
+    #expect(try add("ve\n", to: &lines) == ["five"])
+  }
+
+  @Test func `a character cut in two survives`() throws {
+    var lines = LineBuffer(limit: 100)
+    let bytes = Data("é\n".utf8)
+    #expect(try add(bytes.prefix(1), to: &lines) == [])
+    #expect(try add(bytes.dropFirst(), to: &lines) == [Data("é".utf8)])
+  }
+
+  @Test func `a line at the limit is read and a longer one refused, ended or not`() throws {
+    var lines = LineBuffer(limit: 5)
+    #expect(try add("12345\n", to: &lines) == ["12345"])
+    #expect(try add("123", to: &lines) == [])
+    #expect(throws: LineBuffer.TooLong.self) { try add("456\n", to: &lines) }
+    lines = LineBuffer(limit: 5)
+    #expect(throws: LineBuffer.TooLong.self) { try add("123456", to: &lines) }
+  }
+
+  /// Looking through the whole buffer again for every chunk would be 16 GB of work.
+  @Test(.timeLimit(.minutes(1)))
+  func `the longest line in small pieces takes no time to speak of`() throws {
+    var lines = LineBuffer(limit: maxLineBytes)
+    let piece = Data(repeating: 0x61, count: 2048)
+    for _ in 0..<(maxLineBytes / piece.count) { #expect(try add(piece, to: &lines).isEmpty) }
+    #expect(try add(Data("\n".utf8), to: &lines).map(\.count) == [maxLineBytes])
+  }
+}

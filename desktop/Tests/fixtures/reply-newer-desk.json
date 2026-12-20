@@ -1,0 +1,10 @@
+{
+  "t": "reply",
+  "id": 1,
+  "ok": false,
+  "error": {
+    "code": "version",
+    "message": "The hub speaks desk version 1.",
+    "desk": 1
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "brief": true,
+    "id": "old-result",
+    "kind": "result",
+    "title": "The first build works",
+    "status": "resolved",
+    "ownerGone": true,
+    "resolution": {
+      "state": "resolved",
+      "summary": "It works.",
+      "at": 1750000000000
+    },
+    "updatedAt": 1750000000000,
+    "version": 3
+  }
+}

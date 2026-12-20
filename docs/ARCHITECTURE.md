@@ -632,6 +632,8 @@ Two kinds of process:
   - A brief card replaces what the app holds of that card, also at the same
     `version`. If the card is on screen, the app asks for it whole again at
     once.
+  - Half an emoji, which JavaScript can leave when it cuts a text, is sent as
+    U+FFFD: Swift refuses a whole line that holds one.
   - A card too long for a line (8 MB) is sent with its first message and its
     last 20, marked `cut`.
   - Another version gets the error `version` with the hub's own in `desk`, and

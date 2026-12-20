@@ -12,3 +12,7 @@ playwright-report/
 # Local scratch output (demo videos, probes)
 out/
 .media/
+
+# The Mac app
+desktop/.build/
+desktop/build/

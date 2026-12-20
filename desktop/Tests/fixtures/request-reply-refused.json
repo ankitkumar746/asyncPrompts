@@ -1,0 +1,16 @@
+{
+  "t": "do",
+  "project": "0e274ce4f91e7158",
+  "action": {
+    "do": "reply",
+    "item": "payment",
+    "input": {
+      "clientId": "b4",
+      "choices": [
+        "card"
+      ],
+      "optionsVersion": 9
+    }
+  },
+  "id": 7
+}

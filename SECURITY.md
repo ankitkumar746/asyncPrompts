@@ -34,6 +34,11 @@ In scope, for example:
 - Script running in the page from agent-written content (Markdown, Mermaid
   diagrams, code blocks, images), or a way around the Content-Security-Policy.
 - Reading files outside the allowed folders through image attachments.
+- The Mac app (`npm run desktop`) doing more than its two permissions: connect
+  to the hub's private socket, and see that something changed in the data
+  folder (names only). It runs in Apple's App Sandbox without network access,
+  so reaching the internet, the saved cards or any other file of yours would be
+  a bug. The exact rules are in `scripts/desktop.ts`.
 
 Out of scope:
 

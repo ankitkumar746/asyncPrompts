@@ -1,0 +1,9 @@
+{
+  "t": "reply",
+  "id": 7,
+  "ok": false,
+  "error": {
+    "code": "conflict",
+    "message": "The options of \"payment\" changed since you loaded them. Review and choose again."
+  }
+}

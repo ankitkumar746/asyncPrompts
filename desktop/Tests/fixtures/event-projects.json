@@ -1,0 +1,23 @@
+{
+  "t": "event",
+  "event": "projects",
+  "data": [
+    {
+      "key": "0e274ce4f91e7158",
+      "name": "shop",
+      "path": "/demo/shop",
+      "session": {
+        "delivery": "poll",
+        "listening": false,
+        "activity": "unknown",
+        "ended": true
+      },
+      "needs": 3,
+      "working": 2,
+      "resolved": 1,
+      "unreadable": false,
+      "pinned": false,
+      "sessions": []
+    }
+  ]
+}
