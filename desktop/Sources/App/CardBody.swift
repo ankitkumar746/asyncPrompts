@@ -98,7 +98,8 @@ private struct CardText: View {
     let isLong = talk.shown.count > Talk.step && !isPicture
     Scroller(most: most, isFull: isLong) {
       if isLong {
-        LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }.padding(.vertical, 2)
+        LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }
+          .environment(\.isInLazyStack, true).padding(.vertical, 2)
       } else {
         VStack(alignment: .leading, spacing: 12) { texts(talk) }
           .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)

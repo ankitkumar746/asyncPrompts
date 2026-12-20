@@ -13,6 +13,7 @@ struct MarkdownView: View {
   @Environment(\.hasLinkTips) private var hasLinkTips
   @Environment(\.isPicture) private var isPicture
   @Environment(\.accessibilityEnabled) private var hasScreenReader
+  @Environment(\.isInLazyStack) private var isInLazyStack
 
   init(_ source: String, onOpenPage: @escaping () -> Void) {
     self.source = source
@@ -20,16 +21,36 @@ struct MarkdownView: View {
   }
 
   var body: some View {
-    if hasLinkTips { blocks } else { blocks.linkTips() }
+    Group {
+      if Self.isSpread(source, isInLazyStack: isInLazyStack, hasScreenReader: hasScreenReader) {
+        all
+      } else if hasLinkTips {
+        stack
+      } else {
+        stack.linkTips()
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)  // never cut short
+    .font(MarkdownFonts.text).lineSpacing(4).textSelection(.enabled)
   }
 
-  private var blocks: some View {
+  /// Whether each block stands in the lazy stack around this view by itself. Another lazy
+  /// stack in there would make the text jump: its height is first guessed, then right.
+  /// So all blocks are made at once, but not for a very long text: that took 60 to 70 MB.
+  static func isSpread(_ source: String, isInLazyStack: Bool, hasScreenReader: Bool) -> Bool {
+    isInLazyStack && !hasScreenReader && source.utf8.count > 4000
+  }
+
+  private var all: some View {
     let blocks = parsed.wrappedValue.blocks(of: source)
-    let all = ForEach(blocks.indices, id: \.self) { view(of: blocks[$0]) }
-    return Group {
+    return ForEach(blocks.indices, id: \.self) { view(of: blocks[$0]) }
+  }
+
+  private var stack: some View {
+    Group {
       // A lazy stack makes only the blocks in sight. A screen reader finds no others, and
       // where nothing scrolls it can leave out the last ones for good.
-      if isPicture || hasScreenReader || !scrolls.wrappedValue {
+      if isPicture || hasScreenReader || isInLazyStack || !scrolls.wrappedValue {
         VStack(alignment: .leading, spacing: 11) { all }
       } else {
         LazyVStack(alignment: .leading, spacing: 11) { all }
@@ -38,8 +59,6 @@ struct MarkdownView: View {
     .onGeometryChange(for: Bool.self) { $0.bounds(of: .scrollView(axis: .vertical)) != nil } action: {
       scrolls.wrappedValue = $0
     }
-    .fixedSize(horizontal: false, vertical: true)  // never cut short
-    .font(MarkdownFonts.text).lineSpacing(4).textSelection(.enabled)
   }
 
   @ViewBuilder private func view(of block: Block) -> some View {
@@ -63,6 +82,15 @@ struct MarkdownView: View {
     case .table(let rows): MarkdownTable(rows: rows, onOpenPage: onOpenPage)
     case .rule: Type.rule.frame(height: 1)
     }
+  }
+}
+
+nonisolated private struct IsInLazyStackKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+  /// Set it on what a lazy stack holds, for the `MarkdownView`s in there.
+  var isInLazyStack: Bool {
+    get { self[IsInLazyStackKey.self] }
+    set { self[IsInLazyStackKey.self] = newValue }
   }
 }
 
