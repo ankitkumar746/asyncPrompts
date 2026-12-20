@@ -33,12 +33,8 @@ afterEach(() => {
   if (tmp) rmSync(tmp, { recursive: true, force: true });
 });
 
-const clean = () =>
-  removeLeftovers(
-    tmp,
-    (line) => said.push(line),
-    async () => {},
-  );
+const clean = (forgetApp = async (_dir: string) => {}) =>
+  removeLeftovers(tmp, (line) => said.push(line), forgetApp);
 
 /** The folder of a check run by `owner`, whose hub.json names `hub`. */
 function left(owner: number, hub?: number): string {
@@ -63,6 +59,24 @@ describe('what an interrupted desktop:check left', () => {
     left(NOBODY, NOBODY);
     left(NOBODY - 1);
     await clean();
+    expect(readdirSync(tmp)).toEqual([]);
+  });
+
+  it('stays, and is named, when its app could not be removed', async () => {
+    const dir = left(NOBODY);
+    await clean(() => Promise.reject(new Error('it is still open')));
+    expect(existsSync(dir)).toBe(true);
+    expect(said).toEqual([`Left alone, as its app was not removed (it is still open): ${dir}`]);
+  });
+
+  it('may disappear by itself meanwhile', async () => {
+    const dirs = [left(NOBODY), left(NOBODY - 1)];
+    const forgotten: string[] = [];
+    await clean(async (dir) => {
+      forgotten.push(dir);
+      for (const other of dirs) if (other !== dir) rmSync(other, { recursive: true });
+    });
+    expect(forgotten).toHaveLength(1);
     expect(readdirSync(tmp)).toEqual([]);
   });
 

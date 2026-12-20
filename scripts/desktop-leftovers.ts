@@ -44,8 +44,8 @@ export async function removeLeftovers(
     const owner = /^ap-check-(\d+)-/.exec(name)?.[1];
     if (!owner) continue;
     const dir = join(tmp, name);
-    const info = lstatSync(dir);
-    if (!info.isDirectory() || info.uid !== process.getuid?.()) continue;
+    const info = lstatSync(dir, { throwIfNoEntry: false }); // It may be gone by now.
+    if (!info?.isDirectory() || info.uid !== process.getuid?.()) continue;
     if (isAlive(Number(owner))) {
       say(`Left alone, its check still runs: ${dir}`);
       continue;
@@ -63,7 +63,12 @@ export async function removeLeftovers(
       say(`Left alone, as its hub (process ${hub}) does not stop: ${dir}`);
       continue;
     }
-    await forgetApp(dir);
+    try {
+      await forgetApp(dir);
+    } catch (error) {
+      say(`Left alone, as its app was not removed (${(error as Error).message}): ${dir}`);
+      continue;
+    }
     rmSync(dir, { recursive: true, force: true });
     say(`Removed what an interrupted check left: ${dir}`);
   }

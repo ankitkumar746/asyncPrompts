@@ -23,6 +23,7 @@ import {
   infoPlist,
   install,
   makeWay,
+  openAgain,
   options,
   pack,
   remove,
@@ -297,12 +298,65 @@ describe('the packed app', () => {
   it('does not replace an app that changed hands during the build', async () => {
     const app = join(dir, 'Applications', APP);
     const target = { binary: '/usr/bin/true', home: dir, out: join(dir, 'Applications'), id: ID };
-    const taken = pack(target, async () => void fakeApp('com.example.other'));
+    const taken = pack(target, async () => {
+      fakeApp('com.example.other');
+      return async () => {};
+    });
     await expect(taken).rejects.toThrow(/com\.example\.other/);
     expect(readFileSync(join(app, 'Contents', 'Info.plist'), 'utf8')).toContain(
       'com.example.other',
     );
     expect(readdirSync(join(dir, 'Applications'))).toEqual([APP]);
+  });
+});
+
+describe('an update that fails half way', () => {
+  beforeEach(needsMac);
+  const folder = () => join(dir, 'Applications');
+  const update = (beforeSwap: () => void, undo: () => Promise<void>) =>
+    pack({ binary: '/usr/bin/true', home: dir, out: folder(), id: ID }, async () => {
+      beforeSwap();
+      return undo;
+    });
+
+  it('undoes what was done for the swap, and says why the swap failed', async () => {
+    fakeApp(ID);
+    let undone = 0;
+    const made = update(
+      () => chmodSync(folder(), 0o500),
+      async () => void undone++,
+    );
+    const error = await made.catch((e: Error) => e);
+    chmodSync(folder(), 0o700);
+    expect(String(error)).toMatch(/EACCES.*rename/);
+    expect(undone).toBe(1);
+  });
+
+  it('undoes nothing when only deleting the old copy failed: the new one is there', async () => {
+    const contents = join(fakeApp(ID), 'Contents');
+    let undone = 0;
+    const made = update(
+      () => chmodSync(contents, 0o500),
+      async () => void undone++,
+    );
+    const error = await made.catch((e: Error) => e);
+    execFileSync('chmod', ['-R', 'u+w', folder()]);
+    expect(String(error)).toMatch(/\.asyncPrompts-/);
+    expect(undone).toBe(0);
+    expect(existsSync(join(contents, 'MacOS', 'asyncPrompts'))).toBe(true);
+  });
+
+  it('says whether the old copy could be opened again, and never fails itself', async () => {
+    const app = fakeApp(ID);
+    const said: string[] = [];
+    const say = (line: string) => void said.push(line);
+    await openAgain(app, say, async () => '');
+    await openAgain(app, say, () => Promise.reject(new Error('no such luck')));
+    await openAgain(join(dir, 'gone.app'), say, async () => '');
+    expect(said).toHaveLength(2);
+    expect(said[0]).toContain('the old one is open again');
+    expect(said[1]).toContain('no such luck');
+    expect(said[1]).not.toContain('is open again');
   });
 });
 

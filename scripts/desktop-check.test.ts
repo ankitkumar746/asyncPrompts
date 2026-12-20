@@ -134,9 +134,17 @@ function selfTest(
   });
 }
 
-/** Removes the app in a check's folder, and the storage macOS made when it ran. */
+/** Where the last test installs; macOS opens that copy, so it outlives an interrupted check. */
+const installFolder = (dir: string) => join(dir, 'Installed');
+
+/** Quits and removes the apps in a check's folder, and the storage macOS made when they ran. */
 async function forgetApp(dir: string): Promise<void> {
-  await remove({ id: ID, folder: join(dir, 'app') }, () => {}).catch(console.warn);
+  const installed = installFolder(dir);
+  if (existsSync(installed)) {
+    chmodSync(installed, 0o700); // The last test takes this away for a moment.
+    await remove({ id: ID, folder: installed }, () => {});
+  }
+  await remove({ id: ID, folder: join(dir, 'app') }, () => {});
   if (existsSync(scripts)) rmdirSync(scripts);
 }
 
@@ -159,8 +167,8 @@ afterAll(async () => {
   for (const client of sessions) client.close();
   for (const child of started) await end(child);
   vi.unstubAllEnvs();
-  await forgetApp(dir);
-  rmSync(dir, { recursive: true, force: true });
+  // If that fails the folder stays, for the next check to try again.
+  await forgetApp(dir).then(() => rmSync(dir, { recursive: true, force: true }), console.warn);
 }, SLOW);
 
 describe('the built Mac app', () => {
@@ -225,7 +233,7 @@ describe('the built Mac app', () => {
   it("opens the old copy again when the new one can't be put in place", {
     timeout: SLOW,
   }, async () => {
-    const folder = join(dir, 'Installed');
+    const folder = installFolder(dir);
     const place = { id: ID, folder, home };
     const installed = await install(place, () => {});
     const said: string[] = [];

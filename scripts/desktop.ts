@@ -207,10 +207,13 @@ async function sign(app: string, permissions: string): Promise<void> {
   }
 }
 
+/** Runs right before the old app makes place. What it returns runs if the swap then fails. */
+type BeforeSwap = () => Promise<() => Promise<void>>;
+
 /** Makes a signed app around `binary`, as `<out>/asyncPrompts.app`. `home` is spelled as macOS does. */
 export async function pack(
   o: { binary: string; home: string; out: string; id: string },
-  beforeSwap = async () => {},
+  beforeSwap: BeforeSwap = async () => async () => {},
 ): Promise<string> {
   const app = join(resolve(o.out), APP);
   const sock = join(o.home, 'hub.sock');
@@ -218,6 +221,10 @@ export async function pack(
   const stage = mkdtempSync(join(dirname(app), '.asyncPrompts-'));
   const fresh = join(stage, APP);
   const old = join(stage, 'old.app');
+  const cleanUp = () => {
+    // Unless the old app could not be put back: then this is the only copy.
+    if (existsSync(app) || !existsSync(old)) rmSync(stage, { recursive: true, force: true });
+  };
   try {
     const contents = join(fresh, 'Contents');
     mkdirSync(join(contents, 'MacOS'), { recursive: true });
@@ -228,20 +235,28 @@ export async function pack(
     const info = infoPlist({ id: o.id, sock, build: await buildNumber() });
     writeFileSync(join(contents, 'Info.plist'), info);
     await sign(fresh, entitlements(sock, o.home));
-    await beforeSwap();
+    const undo = await beforeSwap();
     await isOurs(app, o.id); // Asked again: building took a while.
-    swap(fresh, app, old);
-  } finally {
-    // Unless the old app could not be put back: then this is the only copy.
-    if (existsSync(app) || !existsSync(old)) rmSync(stage, { recursive: true, force: true });
+    try {
+      swap(fresh, app, old);
+    } catch (error) {
+      await undo();
+      throw error;
+    }
+  } catch (error) {
+    try {
+      cleanUp();
+    } catch {} // The first error says what went wrong.
+    throw error;
   }
+  cleanUp();
   return app;
 }
 
 /** Builds the app for the data folder `home`, as `<out>/asyncPrompts.app`. */
 export async function build(
   o: { home: string; out: string; id?: string },
-  beforeSwap?: () => Promise<void>,
+  beforeSwap?: BeforeSwap,
 ): Promise<string> {
   const { id = ID } = o;
   const app = join(resolve(o.out), APP);
@@ -321,22 +336,26 @@ export async function makeWay(app: string, id: string, say: Say): Promise<boolea
 /** Opens the app behind your work: -g keeps the app you work in in front. */
 const openBehind = (app: string) => run('open', ['-g', app]);
 
+/** After a failed swap: opens the old copy, if it is back in its place. Only says so if it can't. */
+export async function openAgain(app: string, say: Say, open = openBehind): Promise<void> {
+  if (!existsSync(app)) return;
+  const failed = 'The new copy could not be put in place';
+  await open(app).then(
+    () => say(`${failed}, so the old one is open again.`),
+    (error: Error) => say(`${failed}. The old one is back, but did not open: ${error.message}`),
+  );
+}
+
 /** Builds the app, swaps it with the installed copy and opens it behind your work. */
 export async function install(o: Place & { home: string }, say: Say): Promise<string> {
   const { id = ID, folder = APPLICATIONS } = o;
-  const app = join(resolve(folder), APP);
-  let closed = false;
-  try {
-    await build({ home: o.home, out: folder, id }, async () => {
-      closed = await makeWay(app, id, say);
-    });
-  } catch (error) {
-    if (closed && existsSync(app)) {
-      await openBehind(app);
-      say('The new copy could not be put in place, so the old one is open again.');
-    }
-    throw error;
-  }
+  const target = join(resolve(folder), APP);
+  const app = await build({ home: o.home, out: folder, id }, async () => {
+    const closed = await makeWay(target, id, say);
+    return async () => {
+      if (closed) await openAgain(target, say);
+    };
+  });
   await openBehind(app);
   return app;
 }
