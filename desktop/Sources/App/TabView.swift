@@ -1,4 +1,5 @@
 import AppKit
+import DeskCore
 
 /// The one thing on screen at rest. Plain drawing and no timers, so it costs nothing.
 final class TabView: NSView {
@@ -10,6 +11,7 @@ final class TabView: NSView {
     }
   }
   var onResize: (() -> Void)?
+  var onMenu: (() -> Void)?
 
   private var text: NSAttributedString? {
     status.number.map {
@@ -28,6 +30,7 @@ final class TabView: NSView {
 
   /// Made on each right-click, so its first line is never out of date.
   override func menu(for event: NSEvent) -> NSMenu? {
+    onMenu?()
     let menu = NSMenu()
     if let note = status.note {
       menu.addItem(withTitle: note, action: nil, keyEquivalent: "")

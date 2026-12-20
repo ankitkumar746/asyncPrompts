@@ -48,3 +48,5 @@ jobs:
       - run: npm run desktop -- --out "$RUNNER_TEMP/desktop"
         env:
           ASYNC_PROMPTS_HOME: ${{ runner.temp }}/home
+      # The built app against a real hub: its permissions, and the tab's number.
+      - run: npm run desktop:check

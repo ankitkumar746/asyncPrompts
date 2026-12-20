@@ -35,6 +35,7 @@
     "media": "tsx scripts/media.ts",
     "media:publish": "tsx scripts/publish-media.ts",
     "desktop": "tsx scripts/desktop.ts",
+    "desktop:check": "DESKTOP_CHECK=1 vitest run scripts/desktop-check.test.ts --reporter=verbose",
     "desktop:remove": "tsx scripts/desktop.ts --remove",
     "doctor": "tsx scripts/doctor.ts",
     "hooks:install": "tsx scripts/install-hooks.ts",
