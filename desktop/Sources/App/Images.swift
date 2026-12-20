@@ -18,13 +18,21 @@ private struct PictureOnCard: View {
   let pictures: Pictures
   let key: Pictures.Key
   let name: String
+  private let isInSight = State(initialValue: false)
   @Environment(\.displayScale) private var scale
+
+  init(pictures: Pictures, key: Pictures.Key, name: String) {
+    self.pictures = pictures
+    self.key = key
+    self.name = name
+  }
 
   var body: some View {
     let shown = pictures.shown(key)
     VStack(alignment: .leading, spacing: 6) {
       content(shown)
         .onGeometryChange(for: Bool.self) { $0.isInSight() } action: {
+          isInSight.wrappedValue = $0
           if $0 { look() } else { pictures.lookAway(from: key) }
         }
         .onHover { if $0 { look() } }
@@ -32,7 +40,11 @@ private struct PictureOnCard: View {
         .lineLimit(1).truncationMode(.middle)
         .accessibilityHidden(shown.isPicture)  // the picture has the name
     }
-    .onAppear { pictures.appeared(key) }
+    .onAppear {
+      pictures.appeared(key)
+      // A lazy stack brings it back where it was, and then nothing new is said about that.
+      if isInSight.wrappedValue { look() }
+    }
     .onDisappear { pictures.disappeared(key) }
   }
 

@@ -60,10 +60,11 @@ import Observation
   // MARK: what views say and see
 
   public func shown(_ key: Key) -> Shown {
-    if let problem = problems[key] { return .failed(problem) }
+    // Before any problem: a small one stays when the large one can't be loaded.
     if let image = full[key] ?? small[key], let size = sizes[key] {
       return .picture(image, size: size)
     }
+    if let problem = problems[key] { return .failed(problem) }
     return .loading(sizes[key])
   }
 

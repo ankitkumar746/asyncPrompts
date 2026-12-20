@@ -45,8 +45,8 @@ enum PictureFile {
     guard let file = (try? JSONDecoder().decode(ImageResult.self, from: reply))?.data else {
       throw PictureProblem.unreadable
     }
-    // Asked before macOS looks at the file: it would read many more types.
-    guard let type = type(of: file),
+    // Asked before macOS looks at the file, which then has to agree.
+    guard readsOnlyAllowedTypes, let type = type(of: file),
       let source = CGImageSourceCreateWithData(file as CFData, uncached),
       CGImageSourceGetType(source) as String? == type.identifier,
       let about = CGImageSourceCopyPropertiesAtIndex(source, 0, uncached) as? [CFString: Any],
@@ -74,6 +74,13 @@ enum PictureFile {
     else { throw PictureProblem.unreadable }
     return Picture(image: image.drawn(side: nil), size: size)
   }
+
+  /// macOS can read many more types, each with its own code for a bad file to attack.
+  /// This holds for the whole app and as long as it runs, and can be said only once.
+  private static let readsOnlyAllowedTypes: Bool = {
+    let types = [UTType.png, .jpeg, .gif, .webP].map(\.identifier)
+    return CGImageSourceSetAllowableTypes(types as CFArray) == noErr
+  }()
 
   private static var uncached: CFDictionary { [kCGImageSourceShouldCache: false] as CFDictionary }
 

@@ -65,6 +65,15 @@ private func read(_ file: Data, scale: CGFloat = 2) async throws -> Picture {
     await #expect(throws: PictureProblem.unreadable) { try await read(file) }
   }
 
+  /// Not only refused by us: macOS must not even start on them.
+  @Test func `once a picture was read, macOS reads no other types in this app`() async throws {
+    _ = try await read(file(.png, 40, 20))
+    for type in [UTType.tiff, .bmp, .heic] {
+      let source = CGImageSourceCreateWithData(try file(type, 40, 20) as CFData, nil)
+      #expect(source.flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) } == nil, "\(type)")
+    }
+  }
+
   @Test(arguments: ["", "%PDF-1.4", "<svg xmlns='http://www.w3.org/2000/svg'/>", "\u{89}PNG"])
   func `what is no picture is refused`(text: String) async throws {
     await #expect(throws: PictureProblem.unreadable) { try await read(Data(text.utf8)) }
@@ -292,6 +301,16 @@ private func read(_ file: Data, scale: CGFloat = 2) async throws -> Picture {
     pictures.retry(key("a"), scale: 2)
     try await send("a")
     #expect(width("a") == 1000)
+  }
+
+  @Test func `a small picture stays when the large one can't be loaded`() async throws {
+    open("a", "b", "c")
+    for id in ["a", "b", "c"] { try await send(id) }
+    pictures.look(at: key("a"), scale: 2)
+    try await until { asked.count == 4 }
+    hub.refuse("gone")
+    try await Task.sleep(for: .milliseconds(50))
+    #expect(width("a") == Pictures.smallSide)
   }
 
   @Test func `a failure is forgotten when its view goes`() async throws {
