@@ -3,7 +3,7 @@ import Foundation
 /// Where a link in a card really leads; its words can say something else. There
 /// is none for a link that must not be opened: only web pages can be, and only
 /// plain ones.
-public struct LinkAddress: Equatable, Sendable {
+public struct LinkAddress: Hashable, Sendable {
   public let url: URL
   /// `before`, `host` and `after` together are the whole address.
   public let before: String
