@@ -10,6 +10,25 @@ struct ListView: View {
 
   /// Room below the last card, so it can be scrolled out of the dark.
   private static let below: CGFloat = 90
+  /// The name of the coordinates that lie on the cards and scroll with them.
+  nonisolated static let space = "cards"
+
+  /// What decides where the cards lie, apart from what is written on them.
+  private struct Place: Equatable {
+    var section: String
+    var id: String
+    var isUnfolded: Bool
+    var isBrief: Bool
+  }
+  private var places: [Place] {
+    window.board.sections.flatMap { section in
+      section.items.map {
+        Place(
+          section: section.title, id: $0.id, isUnfolded: window.board.isUnfolded($0),
+          isBrief: $0.isBrief)
+      }
+    }
+  }
 
   var body: some View {
     if isPicture {
@@ -32,6 +51,14 @@ struct ListView: View {
         } action: {
           window.under = $1
         }
+        .onScrollGeometryChange(for: ListMoves.Reach.self) { list in
+          .init(
+            offset: list.contentOffset.y,
+            end: max(0, list.contentSize.height - list.containerSize.height))
+        } action: {
+          window.moves.reaches($1, after: $0, at: .now)
+        }
+        .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
         // Another project's card with the same id is another card, and its
         // list starts at the top.
         .id(desk.current)
@@ -40,6 +67,7 @@ struct ListView: View {
 
   private func padded(_ list: some View) -> some View {
     list.frame(width: width).padding(.top, 14).padding(.bottom, Self.below)
+      .coordinateSpace(.named(Self.space))
   }
 
   private var sections: some View {

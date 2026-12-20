@@ -10,6 +10,8 @@ import Observation
   let pictures: Pictures
   /// Closes the window.
   @ObservationIgnored var close: () -> Void = {}
+  /// Not shown, so a change draws nothing again.
+  @ObservationIgnored var moves = ListMoves()
   /// What the tab knows of the hub.
   var hub: TabStatus.Hub
 

@@ -563,6 +563,83 @@ describe("the cards' window", () => {
     await driven.tell('show', { text: 'window' });
   }, 30_000);
 
+  it('takes a click right after scrolling, but none when the list moved by itself', async () => {
+    const names = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    const { key, client } = await ask(
+      'glide',
+      names.map((id) => card(id, { kind: 'result' })),
+    );
+    const there = join(home, 'projects', key, 'state.json');
+    const answered = () =>
+      JSON.parse(readFileSync(there, 'utf8'))
+        .items.filter((item: Item) => item.thread.some(({ author }) => author === 'human'))
+        .map((item: Item) => item.id);
+    // The list learns how long it is only on the way.
+    const toTheEnd = async () => {
+      let before = -1;
+      for (let now = 0; now > before; now = (await driven.state()).scrolled) {
+        before = now;
+        for (let i = 0; i < 4; i++) await driven.tell('wheel', { text: '500' });
+        await pause(40);
+      }
+    };
+    await show('glide');
+    await state((now) => expect(now.onScreen).toContain('1'));
+    await pause(500);
+    const [first, second] = buttons(await list());
+    if (!first || !second) return expect.fail('no buttons');
+    // All are as tall. The last one is built only when the list gets there.
+    const last = { ...first, y: first.y + 7 * (second.y - first.y) };
+    await toTheEnd();
+    await driven.tell('mouse', { mouse: { ...last, click: 1 } });
+    await until(() => expect(answered()).toEqual(['8']));
+
+    // Now the list is shorter than it was, and has to scroll back.
+    await pause(500);
+    await toTheEnd();
+    await pause(500);
+    const { scrolled } = await driven.state();
+    const above = buttons(await list()).at(-2) ?? expect.fail('no button');
+    await driven.tell('send', { card: '7' });
+    await state((now) => {
+      expect(now.working).toContain('7');
+      expect(now.scrolled).toBeLessThan(scrolled);
+    });
+    await driven.tell('mouse', { mouse: { ...above, click: 1 } });
+    await until(async () => expect(buttons(await list()).map(({ y }) => y)).not.toContain(above.y));
+    await pause(700);
+    expect(answered()).toEqual(['7', '8']);
+    expect(buttons(await list()).map(({ y }) => y)).toContain(above.y); // no longer dimmed
+    await driven.tell('mouse', { mouse: { ...above, click: 1 } });
+    await until(() => expect(answered()).toEqual(['6', '7', '8']));
+    client.close();
+    await show('window');
+  }, 30_000);
+
+  it('lets go of a card you wrote on once you scrolled away from it', async () => {
+    const names = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    const { client } = await ask(
+      'away',
+      names.map((id) => card(id)),
+    );
+    await show('away');
+    await state((now) => expect(now.onScreen).toContain('1'));
+    await cursorIn('Your answer…');
+    await driven.tell('key', { text: 'x' });
+    await state((now) => expect(now.drafts['1']?.text).toBe('x'));
+    for (let i = 0; i < 9; i++) await driven.tell('wheel', { text: '500' });
+    await state((now) => expect(now.onScreen).not.toContain('1'));
+    await call(client, join(dir, 'away'), 'reply', {
+      item_id: '1',
+      text: 'On it.',
+      status: 'working',
+    });
+    await state((now) => expect(now.sections['Claude is working']).toEqual(['1']));
+    expect((await driven.state()).drafts['1']?.text).toBe('x');
+    client.close();
+    await show('window');
+  }, 20_000);
+
   it('sends with Command+Return only a card you chose, by a click into its field', async () => {
     const kind = { kind: 'result' };
     const { key, client } = await ask('chosen', [card('first', kind), card('second', kind)]);

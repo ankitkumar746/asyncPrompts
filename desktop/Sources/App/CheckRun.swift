@@ -92,6 +92,7 @@ final class CheckRun {
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
+    case ("wheel", _): return "\(wheel(by: Int32(order.text) ?? 0))"
     case ("picture", _):
       guard let picture = order.picture, let parts = app.window.parts else { return "none" }
       return picture.draw(parts, in: app.window.panel) ?? "none"
@@ -164,6 +165,19 @@ final class CheckRun {
       else { return false }
       NSApp.postEvent(event, atStart: false)
     }
+    return true
+  }
+
+  /// Turns the mouse wheel over the list, down by so many points. Only the list
+  /// hears of it.
+  private func wheel(by points: Int32) -> Bool {
+    guard let list = app.window.panel?.list,
+      let turn = CGEvent(
+        scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -points, wheel2: 0,
+        wheel3: 0),
+      let event = NSEvent(cgEvent: turn)
+    else { return false }
+    list.scrollWheel(with: event)
     return true
   }
 

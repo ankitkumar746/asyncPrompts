@@ -63,6 +63,8 @@ import Observation
     } else {
       desk.apply(event)
     }
+    // Nothing is left to write on.
+    if let held, desk.resolved.contains(where: { $0.id == held.id }) { self.held = nil }
   }
 
   // MARK: the list

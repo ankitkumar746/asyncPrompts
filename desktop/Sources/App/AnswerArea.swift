@@ -6,9 +6,14 @@ struct AnswerArea: View {
   let desk: Desk
   let item: Item
   @Environment(WindowParts.self) private var window
+  @Environment(\.isPicture) private var isPicture
   @FocusState private var field: Field?
+  private let rule = State(initialValue: Rule())
 
   fileprivate enum Field { case other, note }
+  /// Not shown, so a change draws nothing again.
+  private final class Rule { var press = PressRule() }
+  private enum Buttons { case send, keepOpen, agree }
 
   private var board: Board { window.board }
   private var hasText: Bool { !desk[draft: item.id].text.allSatisfy(\.isWhitespace) }
@@ -39,7 +44,15 @@ struct AnswerArea: View {
         .background(Type.field, in: .rect(cornerRadius: 11))
         .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
         .simultaneousGesture(click(into: .note))
-        buttons
+        HStack(alignment: .bottom, spacing: 10) { buttons }
+          .onGeometryChange(for: CGPoint.self) {
+            // The corner that stays when "OK" becomes "Send".
+            let frame = $0.frame(in: .named(ListView.space))
+            return CGPoint(x: frame.maxX.rounded(), y: frame.maxY.rounded())
+          } action: {
+            rule.wrappedValue.press.lies(at: $0, since: .now)
+          }
+          .onChange(of: shown) { rule.wrappedValue.press.changed(at: .now) }
       }
       .padding(.top, 5)
       if let wait = item.waitNote(desk.session) {
@@ -49,6 +62,8 @@ struct AnswerArea: View {
     .onChange(of: field) {
       if field == nil { board.leave(item.id) } else { board.enter(item.id) }
     }
+    // Resolved by someone else, or scrolled away: the cursor went with it.
+    .onDisappear { if !isPicture { board.leave(item.id) } }
   }
 
   private func click(into field: Field) -> some Gesture {
@@ -117,22 +132,36 @@ struct AnswerArea: View {
 
   // MARK: buttons
 
+  private var shown: Buttons {
+    if !item.proposesToClose { return .send }
+    // Agreeing would throw away what is written here.
+    return hasText || desk.isSending(item.id) ? .keepOpen : .agree
+  }
+
   @ViewBuilder private var buttons: some View {
     let isSending = desk.isSending(item.id)
-    if !item.proposesToClose {
+    switch shown {
+    case .send:
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
-        label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item)
+        label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),
+        accepts: accepts
       ) { await board.send(item.id) }
-    } else if hasText || isSending {
-      // Agreeing would throw away what is written here.
+    case .keepOpen:
       AnswerButton(
-        label: isSending ? "Sending…" : "Send and keep open", isMain: true, isEnabled: !isSending
+        label: isSending ? "Sending…" : "Send and keep open", isMain: true, isEnabled: !isSending,
+        accepts: accepts
       ) { await board.keepOpen(item.id) }
-    } else {
-      AnswerButton(label: "Keep open") { await board.keepOpen(item.id) }
-      AnswerButton(label: "Agree & resolve", isMain: true) { await board.agree(item.id) }
+    case .agree:
+      AnswerButton(label: "Keep open", accepts: accepts) { await board.keepOpen(item.id) }
+      AnswerButton(label: "Agree & resolve", isMain: true, accepts: accepts) {
+        await board.agree(item.id)
+      }
     }
+  }
+
+  private func accepts(clicks: Int?) -> Bool {
+    rule.wrappedValue.press.accepts(clicks: clicks, at: .now, in: window.moves)
   }
 }
 
@@ -224,11 +253,12 @@ private struct AnswerButton: View {
   let label: String
   var isMain = false
   var isEnabled = true
+  /// See `PressRule`.
+  let accepts: (_ clicks: Int?) -> Bool
   let press: () async -> Void
-  private let rule = State(initialValue: Rule())
-
-  /// Not shown, so a change draws nothing again.
-  private final class Rule { var press = PressRule() }
+  /// The clicks that were refused; the button is dimmed for a moment after each.
+  private let refused = State(initialValue: 0)
+  private let isDimmed = State(initialValue: false)
 
   /// How often the pointer was clicked for this press; nil when it was not.
   private var clicks: Int? {
@@ -241,7 +271,10 @@ private struct AnswerButton: View {
 
   var body: some View {
     Button {
-      guard rule.wrappedValue.press.accepts(clicks: clicks, at: .now) else { return }
+      guard accepts(clicks) else {
+        refused.wrappedValue += 1
+        return
+      }
       Task { await press() }
     } label: {
       Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? .white : Type.ink2)
@@ -253,10 +286,12 @@ private struct AnswerButton: View {
         .contentShape(.rect)
     }
     .disabled(!isEnabled)
-    .onGeometryChange(for: CGRect.self) {
-      $0.frame(in: .global)
-    } action: { _ in
-      rule.wrappedValue.press.moved(at: .now)
+    .opacity(isDimmed.wrappedValue ? 0.35 : 1)
+    .task(id: refused.wrappedValue) {
+      guard refused.wrappedValue > 0 else { return }
+      isDimmed.wrappedValue = true
+      try? await Task.sleep(for: PressRule.pause)
+      if !Task.isCancelled { isDimmed.wrappedValue = false }
     }
   }
 }

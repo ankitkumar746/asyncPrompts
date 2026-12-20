@@ -116,6 +116,18 @@ import Testing
     #expect(!board.isUnfolded(try held("b")))
   }
 
+  @Test func `a card that is resolved while you write on it is let go`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    board.enter("a")
+    board.write("Hel", on: try held("a"))
+    try change("a") { $0.status = .resolved }
+    #expect(board.sections.map(\.title) == ["Needs you", "Resolved"])
+    #expect(!board.isUnfolded(try held("a")))
+    // Its answer area goes only now.
+    board.leave("a")
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
   @Test func `writing holds a card too, as it may come before word of the cursor`() throws {
     load(try TestDesk.card("a"), try TestDesk.card(of: "single_choice", "b"))
     board.write("Hel", on: try held("a"))
