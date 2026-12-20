@@ -195,6 +195,14 @@ import Testing
     #expect(desk.onScreen == ["x"])
   }
 
+  @Test func `a card of the project before doesn't count as seen in the next one`() {
+    let sight = Sight(desk)
+    sight.appeared("x", in: "a")
+    desk.current = "b"
+    sight.appeared("y", in: "b")
+    #expect(desk.onScreen == ["y"])
+  }
+
   @Test func `a window that has closed says nothing more`() {
     let old = Sight(desk)
     old.appeared("x", in: "a")

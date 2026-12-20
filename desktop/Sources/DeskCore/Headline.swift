@@ -14,12 +14,13 @@ public struct Headline: Equatable, Sendable {
 
   @MainActor public init(_ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool) {
     let cards = desk.needs + desk.working + desk.resolved
-    let note = TabStatus(hub: hub).note
+    var note = TabStatus(hub: hub).note
     if cards.isEmpty, let note {
       let title = hub == .asleep ? "asyncPrompts is not running" : "asyncPrompts needs an update"
       self.init(title: title, instead: note)
       return
     }
+    if hub == .asleep { note = "asyncPrompts is not running. What you write is kept." }
     let project = desk.projects.first { $0.key == desk.current }
     // The hub's own count, so it is right before the cards are there, and the
     // same as on the tab.

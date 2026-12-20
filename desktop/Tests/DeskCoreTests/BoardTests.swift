@@ -243,6 +243,7 @@ import Testing
     #expect(
       headline(.asleep)
         == Headline(
-          title: "One thing needs you", note: "Starts with your next Claude Code session"))
+          title: "One thing needs you",
+          note: "asyncPrompts is not running. What you write is kept."))
   }
 }

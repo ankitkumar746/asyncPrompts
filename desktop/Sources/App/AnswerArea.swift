@@ -1,0 +1,231 @@
+import DeskCore
+import SwiftUI
+
+/// Where a card is answered: the options, the text field and the buttons.
+struct AnswerArea: View {
+  let desk: Desk
+  let item: Item
+  @Environment(WindowParts.self) private var window
+
+  private var board: Board { window.board }
+  private var hasText: Bool { !desk[draft: item.id].text.allSatisfy(\.isWhitespace) }
+
+  var body: some View {
+    let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    VStack(alignment: .leading, spacing: 12) {
+      if item.proposesToClose {
+        proposal
+      } else {
+        options(draft)
+      }
+      if optionsChanged {
+        Trouble(words: "Claude changed this card since you picked. Check it and pick again.")
+      }
+      if let trouble = desk.errors[item.id] { Trouble(words: trouble) }
+      HStack(alignment: .bottom, spacing: 10) {
+        AnswerField(
+          hint: item.fieldHint,
+          text: Binding {
+            draft.text
+          } set: {
+            board.write($0, on: item)
+          },
+          onFocus: { board.use(item.id) }
+        )
+        .padding(.horizontal, 14).padding(.vertical, 11)
+        .background(Type.field, in: .rect(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
+        buttons
+      }
+      .padding(.top, 5)
+      if let wait = item.waitNote(desk.session) {
+        Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
+      }
+    }
+  }
+
+  // MARK: options
+
+  @ViewBuilder private func options(_ draft: Draft) -> some View {
+    if item.kind == .suggestion {
+      OptionRow(label: "Approve", isOn: draft.verdict == .approve) {
+        board.pick(.approve, on: item)
+      }
+      OptionRow(label: "Reject", isOn: draft.verdict == .reject) { board.pick(.reject, on: item) }
+    } else {
+      let picksMany = item.kind == .multiChoice
+      ForEach(item.options ?? [], id: \.id) { option in
+        OptionRow(
+          label: option.label, hint: option.description, isOn: draft.picks.contains(option.id),
+          picksMany: picksMany
+        ) { board.pick(option.id, on: item) }
+      }
+      if item.allowOther == true { other(draft, picksMany: picksMany) }
+    }
+  }
+
+  private func other(_ draft: Draft, picksMany: Bool) -> some View {
+    let isOn = draft.picks.contains(Answer.other)
+    return HStack(alignment: .firstTextBaseline, spacing: 12) {
+      Button {
+        board.pick(Answer.other, on: item)
+      } label: {
+        HStack(spacing: 12) {
+          OptionMark(isOn: isOn, picksMany: picksMany)
+          Text("Other").font(Type.ui(16.5))
+        }
+        .contentShape(.rect)
+      }
+      .accessibilityAddTraits(isOn ? .isSelected : [])
+      AnswerField(
+        hint: "Something else…",
+        text: Binding {
+          draft.other
+        } set: {
+          board.writeOther($0, on: item)
+        },
+        onFocus: { board.use(item.id) })
+    }
+    .modifier(OptionBox(isOn: isOn))
+  }
+
+  // MARK: closing
+
+  @ViewBuilder private var proposal: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text("Claude thinks this is done").font(Type.ui(13.5, 500)).foregroundStyle(Type.ink3)
+      if let summary = item.resolution.summary {
+        MarkdownView(summary) { Task { await board.openWebPage(from: item.id) } }
+      }
+    }
+  }
+
+  // MARK: buttons
+
+  @ViewBuilder private var buttons: some View {
+    let isSending = desk.isSending(item.id)
+    if !item.proposesToClose {
+      let label = item.kind == .result && !hasText ? "OK" : "Send"
+      AnswerButton(
+        label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item)
+      ) { await board.send(item.id) }
+    } else if hasText || isSending {
+      // Agreeing would throw away what is written here.
+      AnswerButton(
+        label: isSending ? "Sending…" : "Send and keep open", isMain: true, isEnabled: !isSending
+      ) { await board.keepOpen(item.id) }
+    } else {
+      AnswerButton(label: "Keep open") { await board.keepOpen(item.id) }
+      AnswerButton(label: "Agree & resolve", isMain: true) { await board.agree(item.id) }
+    }
+  }
+}
+
+/// An option you can press.
+private struct OptionRow: View {
+  let label: String
+  var hint: String?
+  let isOn: Bool
+  var picksMany = false
+  let press: () -> Void
+
+  var body: some View {
+    Button(action: press) {
+      HStack(spacing: 12) {
+        OptionMark(isOn: isOn, picksMany: picksMany)
+        VStack(alignment: .leading, spacing: 1) {
+          Text(verbatim: label).font(Type.ui(16.5))
+          if let hint { Text(verbatim: hint).font(Type.ui(14)).foregroundStyle(Type.ink2) }
+        }
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+        Spacer(minLength: 0)
+      }
+      .modifier(OptionBox(isOn: isOn)).contentShape(.rect)
+    }
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+}
+
+/// The paper an option lies on.
+private struct OptionBox: ViewModifier {
+  let isOn: Bool
+  func body(content: Content) -> some View {
+    content.padding(.horizontal, 16).padding(.vertical, 10)
+      .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+      .background(isOn ? Type.tint : Type.paper, in: .rect(cornerRadius: 11))
+      .overlay(
+        RoundedRectangle(cornerRadius: 11).strokeBorder(isOn ? Type.blue : Type.rule))
+  }
+}
+
+/// Round to pick one, square to pick several.
+private struct OptionMark: View {
+  let isOn: Bool
+  let picksMany: Bool
+  var body: some View {
+    Group {
+      if picksMany {
+        RoundedRectangle(cornerRadius: 5)
+          .fill(isOn ? Type.blue : .clear).strokeBorder(
+            isOn ? Type.blue : Type.strong, lineWidth: 1.5
+          )
+          .overlay {
+            if isOn {
+              Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+            }
+          }
+      } else {
+        Circle().strokeBorder(isOn ? Type.blue : Type.strong, lineWidth: isOn ? 5 : 1.5)
+      }
+    }
+    .frame(width: 17, height: 17).accessibilityHidden(true)
+  }
+}
+
+/// A text field that grows with its text. Return makes a new line (`WindowKey`).
+private struct AnswerField: View {
+  let hint: String
+  let text: Binding<String>
+  let onFocus: () -> Void
+  @Environment(\.isPicture) private var isPicture
+  @FocusState private var hasFocus: Bool
+
+  var body: some View {
+    Group {
+      if isPicture {
+        let words = text.wrappedValue
+        Text(verbatim: words.isEmpty ? hint : words)
+          .foregroundStyle(words.isEmpty ? Type.ink3 : Type.ink).lineLimit(5)
+          .frame(maxWidth: .infinity, alignment: .leading)
+      } else {
+        TextField(text: text, axis: .vertical) { Text(verbatim: hint) }
+          .textFieldStyle(.plain).lineLimit(1...5).focused($hasFocus)
+          .onChange(of: hasFocus) { if hasFocus { onFocus() } }
+      }
+    }
+    .font(Type.ui(16))
+  }
+}
+
+private struct AnswerButton: View {
+  let label: String
+  var isMain = false
+  var isEnabled = true
+  let press: () async -> Void
+
+  var body: some View {
+    Button {
+      Task { await press() }
+    } label: {
+      Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? .white : Type.ink2)
+        .padding(.horizontal, isMain ? 18 : 17).frame(height: 43).fixedSize()
+        .background(
+          isMain ? Type.blue.opacity(isEnabled ? 1 : 0.45) : .clear, in: .rect(cornerRadius: 11)
+        )
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(isMain ? .clear : Type.strong))
+        .contentShape(.rect)
+    }
+    .disabled(!isEnabled)
+  }
+}
