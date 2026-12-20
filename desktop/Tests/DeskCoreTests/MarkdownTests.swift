@@ -368,12 +368,19 @@ func `source that gives no blocks is shown as one plain text block`(source: Stri
   }
 }
 
+/// How long the processor worked on this. The other tests run at the same time, so a
+/// clock would count their work too.
+func workTime(_ work: () -> Void) -> Duration {
+  let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+  work()
+  return .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+}
+
 @Test func `twenty thousand characters parse in well under 100 ms`() {
   let paragraph = "Hello **world** and `code` with a [link](https://example.com) here.\n\n"
   let source = String(String(repeating: paragraph, count: 300).prefix(20_000))
-  let clock = ContinuousClock()
   var blocks: [Block] = []
-  let took = clock.measure { blocks = MarkdownBlocks.parse(source) }
+  let took = workTime { blocks = MarkdownBlocks.parse(source) }
   #expect(blocks.count >= 250)
   #expect(took < .milliseconds(100), "took \(took)")
 }
@@ -382,7 +389,6 @@ func `source that gives no blocks is shown as one plain text block`(source: Stri
 // it only has to catch work that grows faster than the text.
 @Test func `twenty thousand characters of dense styling do not slow down badly`() {
   let source = String(String(repeating: "**a** *b* `c` ", count: 2000).prefix(20_000))
-  let clock = ContinuousClock()
-  let took = clock.measure { _ = MarkdownBlocks.parse(source) }
+  let took = workTime { _ = MarkdownBlocks.parse(source) }
   #expect(took < .milliseconds(300), "took \(took)")
 }
