@@ -401,9 +401,19 @@ import Testing
           note: "asyncPrompts is not running. What you write is kept."))
   }
 
+  @Test func `a link that the browser doesn't open says so on its card`() throws {
+    let link = try #require(URL(string: "https://example.com/a"))
+    browser.works = false
+    board.openLink(link, from: "a")
+    #expect(board.webTrouble == ["a": "Your browser could not be opened."])
+    browser.works = true
+    board.openLink(link, from: "a")
+    #expect(board.webTrouble.isEmpty)
+  }
+
   @Test func `a link in a card goes to the browser only if it is a plain web address`() throws {
     for link in ["https://example.com/a", "file:///bin/ls", "x-app:go", "https://a.com@b.com/"] {
-      board.openLink(try #require(URL(string: link)))
+      board.openLink(try #require(URL(string: link)), from: "a")
     }
     #expect(browser.opened.map(\.absoluteString) == ["https://example.com/a"])
   }

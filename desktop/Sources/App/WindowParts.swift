@@ -11,9 +11,9 @@ import SwiftUI
   let pictures: Pictures
   /// Closes the window.
   @ObservationIgnored var close: () -> Void = {}
-  /// Opens a link in a card's text. Made once, or every link in sight would be
-  /// drawn again with each key.
-  @ObservationIgnored let openLink: OpenURLAction
+  /// Open the links in each card's text. Each made once, or every link in sight
+  /// would be drawn again with each key.
+  @ObservationIgnored private var openLinks: [String: OpenURLAction] = [:]
   /// The one whose address is shown now.
   @ObservationIgnored var namedLink: LinkAddress?
   /// Not shown, so a change draws nothing again.
@@ -32,9 +32,16 @@ import SwiftUI
     self.pictures = pictures
     self.hub = hub
     sight = Sight(board.desk)
-    openLink = OpenURLAction { link in
-      board.openLink(link)
+  }
+
+  /// For a card by its id, also one of another project: the board knows which is shown.
+  func openLink(from id: String) -> OpenURLAction {
+    if let made = openLinks[id] { return made }
+    let action = OpenURLAction { [board] link in
+      board.openLink(link, from: id)
       return .handled
     }
+    openLinks[id] = action
+    return action
   }
 }

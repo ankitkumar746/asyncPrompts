@@ -205,9 +205,9 @@ import Observation
   public private(set) var webTrouble: [String: String] = [:]
 
   /// Opens a link from a card's text: only a plain web address, nothing that could
-  /// start an app or a file.
-  public func openLink(_ link: URL) {
-    if let address = LinkAddress(link) { _ = browse(address.url) }
+  /// start an app or a file. If that fails the card says so.
+  public func openLink(_ link: URL, from id: String) {
+    if let address = LinkAddress(link) { webTrouble[id] = trouble(opening: address.url) }
   }
 
   /// Opens the project's web page in the browser.
@@ -218,12 +218,17 @@ import Observation
     if project == desk.current { webTrouble[id] = trouble }
   }
 
+  /// Opens an address in the browser; says why that did not work, or nil.
+  private func trouble(opening page: URL) -> String? {
+    browse(page) ? nil : "Your browser could not be opened."
+  }
+
   private func openPage(of project: String) async -> String? {
     do {
       let reply = try await hub.send(.link, in: project)
       let address = try? JSONDecoder().decode(LinkResult.self, from: reply).url
       guard let page = address.flatMap(localPage) else { throw HubError.unreadable }
-      return browse(page) ? nil : "Your browser could not be opened."
+      return trouble(opening: page)
     } catch {
       let error = error as? HubError ?? .unreadable
       return error.code == "gone"

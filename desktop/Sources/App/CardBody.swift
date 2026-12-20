@@ -36,6 +36,7 @@ struct CardBody: View {
       }
     }
     .foregroundStyle(Type.ink).padding(.horizontal, 32).padding(.top, 23).padding(.bottom, 26)
+    .environment(\.openURL, window.openLink(from: item.id))
     .accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: item.shownTitle))
     // A card in a picture is not on screen.
     .onAppear { if !isPicture { window.sight.appeared(item.id, in: project.wrappedValue) } }
