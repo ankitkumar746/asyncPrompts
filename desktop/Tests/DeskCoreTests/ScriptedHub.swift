@@ -41,6 +41,16 @@ import Foundation
     return item
   }
 
+  /// A question nobody has answered yet; `card` gives one Claude has replied on.
+  static func fresh(_ id: String, _ change: (inout Item) -> Void = { _ in }) throws -> Item {
+    try card(id) {
+      $0.thread = [$0.thread[0]]
+      $0.agentPriority = nil
+      $0.resolution = Resolution(state: .open)
+      change(&$0)
+    }
+  }
+
   static func events(_ items: [Item], in project: String = project) -> [HubEvent] {
     [.cards(project: project, ids: items.map(\.id))]
       + items.map { .card(project: project, $0) } + [.ready(project: project)]

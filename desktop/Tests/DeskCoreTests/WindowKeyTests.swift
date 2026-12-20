@@ -1,0 +1,70 @@
+import Testing
+
+@testable import DeskCore
+
+@Suite struct WindowKeyTests {
+  private static let moving: [WindowKey.Key] = [
+    .up, .down, .left, .right, .pageUp, .pageDown,
+  ]
+
+  private func key(
+    _ key: WindowKey.Key, in arrangement: Arrangement, command: Bool = false,
+    isRepeat: Bool = false, typing: Bool = false, composing: Bool = false
+  ) -> WindowKey {
+    WindowKey(
+      key, in: arrangement, command: command, isRepeat: isRepeat, typing: typing,
+      composing: composing)
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `Return writes a new line and only Command+Return sends, once`(in cards: Arrangement) {
+    #expect(key(.enter, in: cards, typing: true) == .newLine)
+    #expect(key(.enter, in: cards) == .passedOn)
+    #expect(key(.enter, in: cards, command: true, typing: true) == .send)
+    #expect(key(.enter, in: cards, command: true) == .send)
+    #expect(key(.enter, in: cards, command: true, isRepeat: true, typing: true) == .ignored)
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `letters that are still being chosen keep every key`(in cards: Arrangement) {
+    for pressed in Self.moving + [.enter, .escape, .digit(1)] {
+      #expect(key(pressed, in: cards, command: true, typing: true, composing: true) == .passedOn)
+    }
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `Escape closes; in a text every other key is for the text`(in cards: Arrangement) {
+    #expect(key(.escape, in: cards) == .close)
+    #expect(key(.escape, in: cards, typing: true) == .close)
+    for pressed in Self.moving + [.digit(1), .other] {
+      #expect(key(pressed, in: cards, typing: true) == .passedOn)
+    }
+    #expect(key(.other, in: cards) == .passedOn)
+  }
+
+  @Test func `in the list, arrows and page keys scroll it`() {
+    let scrolls: [(WindowKey.Key, WindowKey.Scroll)] = [
+      (.up, .lineUp), (.down, .lineDown), (.pageUp, .pageUp), (.pageDown, .pageDown),
+    ]
+    for (pressed, scroll) in scrolls {
+      #expect(key(pressed, in: .all, isRepeat: true) == .scroll(scroll))
+    }
+    #expect(key(.left, in: .all) == .ignored)
+    #expect(key(.right, in: .all) == .ignored)
+    #expect(key(.digit(1), in: .all) == .passedOn)
+  }
+
+  @Test func `in the stack, arrows flip and page keys scroll the front card`() {
+    for next in [WindowKey.Key.down, .right] { #expect(key(next, in: .stack) == .flip(next: true)) }
+    for last in [WindowKey.Key.up, .left] { #expect(key(last, in: .stack) == .flip(next: false)) }
+    #expect(key(.pageDown, in: .stack) == .scroll(.pageDown))
+    #expect(key(.pageUp, in: .stack) == .scroll(.pageUp))
+  }
+
+  @Test func `in the stack, a digit picks an option, once`() {
+    #expect(key(.digit(2), in: .stack) == .pick(2))
+    #expect(key(.digit(2), in: .stack, isRepeat: true) == .ignored)
+    #expect(key(.digit(2), in: .stack, command: true) == .passedOn)
+    #expect(key(.digit(0), in: .stack) == .passedOn)
+  }
+}

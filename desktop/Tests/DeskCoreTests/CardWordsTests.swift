@@ -129,7 +129,7 @@ import Testing
     #expect(try talk(messages, earlier: 9).shown.map(\.seq) == [1, 2, 3, 4])
   }
 
-  // MARK: addresses and keys
+  // MARK: addresses
 
   @Test(arguments: [
     "http://127.0.0.1:4545/x?code=1", "http://localhost:1/", "HTTP://LOCALHOST/",
@@ -149,39 +149,6 @@ import Testing
     #expect(!isTemporary(socket: "/Users/me/.asyncPrompts/hub.sock"))
     #expect(!isTemporary(socket: "/private/tmp/../../Users/me/.asyncPrompts/hub.sock"))
     #expect(!isTemporary(socket: ""))
-  }
-
-  private func key(
-    _ key: WindowKey.Key, command: Bool = false, isRepeat: Bool = false, typing: Bool = false,
-    composing: Bool = false
-  ) -> WindowKey {
-    WindowKey(key, command: command, isRepeat: isRepeat, typing: typing, composing: composing)
-  }
-
-  @Test func `Return writes a new line and only Command+Return sends, once`() {
-    #expect(key(.enter, typing: true) == .newLine)
-    #expect(key(.enter) == .passedOn)
-    #expect(key(.enter, command: true, typing: true) == .send)
-    #expect(key(.enter, command: true) == .send)
-    #expect(key(.enter, command: true, isRepeat: true, typing: true) == .ignored)
-  }
-
-  @Test func `letters that are still being chosen keep every key`() {
-    for pressed in [WindowKey.Key.enter, .escape, .sideways, .scrolling(.lineDown)] {
-      #expect(key(pressed, command: true, typing: true, composing: true) == .passedOn)
-    }
-  }
-
-  @Test func `Escape closes; other keys move in a text, or scroll the list`() {
-    #expect(key(.escape) == .close)
-    #expect(key(.escape, typing: true) == .close)
-    for scroll in [WindowKey.Scroll.lineUp, .lineDown, .pageUp, .pageDown] {
-      #expect(key(.scrolling(scroll), typing: true) == .passedOn)
-      #expect(key(.scrolling(scroll), isRepeat: true) == .scroll(scroll))
-    }
-    #expect(key(.sideways, typing: true) == .passedOn)
-    #expect(key(.sideways) == .ignored)
-    #expect(key(.other) == .passedOn)
   }
 }
 

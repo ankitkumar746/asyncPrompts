@@ -12,7 +12,10 @@ public struct Headline: Equatable, Sendable {
     self.instead = instead
   }
 
-  @MainActor public init(_ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool) {
+  /// `isStackEmpty`: nil when the list is shown.
+  @MainActor public init(
+    _ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool, isStackEmpty: Bool? = nil
+  ) {
     let cards = desk.needs + desk.working + desk.resolved
     var note = TabStatus(hub: hub).note
     if cards.isEmpty, let note {
@@ -32,6 +35,12 @@ public struct Headline: Equatable, Sendable {
         project?.unreadable == true
         ? "The saved cards of this project can't be read."
         : isLoaded ? "No cards here yet." : "Loading the cards…"
+    } else if let isStackEmpty {
+      guard isStackEmpty else { return }
+      instead =
+        !isLoaded
+        ? "Loading the cards…"
+        : desk.needs.isEmpty ? "You are all caught up." : "No cards with this priority."
     } else if !cards.contains(where: desk.shows) {
       instead = "No cards with this priority."
     }

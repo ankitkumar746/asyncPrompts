@@ -22,7 +22,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let link = model.link
     // In the sandbox this is the app's own private folder.
     let drafts = URL.applicationSupportDirectory.appending(path: "asyncPrompts/drafts.json")
-    board = Board(Desk(hub: link, drafts: Drafts(file: drafts)), hub: link) { page in
+    let desk = Desk(hub: link, drafts: Drafts(file: drafts))
+    board = Board(desk, hub: link, arrangement: .all) { page in
       isChecking ? CheckRun.say("browser \(page.absoluteString)") : NSWorkspace.shared.open(page)
     }
     visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) { project in

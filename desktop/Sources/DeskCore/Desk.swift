@@ -56,6 +56,9 @@ extension Item {
     return all(.resolved).sorted { closedAt($0) > closedAt($1) }
   }
 
+  /// Nil when there is no such card.
+  func status(of id: String) -> Item.Status? { cards[id]?.status }
+
   private func all(_ status: Item.Status) -> [Item] {
     order.compactMap { cards[$0] }.filter { $0.status == status }
   }

@@ -1,0 +1,383 @@
+import Foundation
+import Testing
+
+@testable import DeskCore
+
+/// Keeps what the window would have to show.
+@MainActor private final class TestStage: Stage {
+  private(set) var said: [String] = []
+  var moves: [StackMove] = []
+  func willSend(_ id: String) { said.append("sends " + id) }
+  func stays(_ id: String) { said.append(id + " stays") }
+  func cleared() { said.append("cleared") }
+  func moved(_ move: StackMove) {
+    moves.append(move)
+    let order = move.after.map(\.item.id).joined()
+    switch move.cause {
+    case .flip(let next): said.append((next ? "next " : "last ") + order)
+    case .bring: said.append("brought " + order)
+    case .sent(let id, let status): said.append("\(id) \(status) \(order)")
+    case .event: said.append("event " + order)
+    case .left: said.append("left " + order)
+    }
+  }
+}
+
+@MainActor @Suite(.timeLimit(.minutes(1))) struct BoardStackTests {
+  private let test: TestDesk
+  private var desk: Desk { test.desk }
+  private let board: Board
+  private let stage = TestStage()
+
+  init() throws {
+    test = try TestDesk()
+    board = Board(test.desk, hub: test.hub) { _ in true }
+    board.stage = stage
+    desk.current = TestDesk.project
+  }
+
+  // MARK: helpers
+
+  private func load(_ items: [Item], in project: String = TestDesk.project) {
+    for event in TestDesk.events(items, in: project) { board.apply(event) }
+  }
+  private func load(_ letters: String, in project: String = TestDesk.project) throws {
+    load(try letters.map { try TestDesk.fresh("\($0)") }, in: project)
+  }
+  private var order: String { board.slots.map(\.item.id).joined() }
+  private func held(_ id: String) throws -> Item {
+    try #require((desk.needs + desk.working + desk.resolved).first { $0.id == id })
+  }
+  private func changed(_ id: String, _ change: (inout Item) -> Void) throws -> Item {
+    var item = try held(id)
+    item.version += 1
+    change(&item)
+    return item
+  }
+  private func change(_ id: String, _ change: (inout Item) -> Void) throws {
+    board.apply(.card(project: TestDesk.project, try changed(id, change)))
+  }
+  private func reply(_ item: Item) throws -> String {
+    #"{"item":\#(String(decoding: try JSONEncoder().encode(item), as: UTF8.self))}"#
+  }
+  /// The hub takes the next answer on this card.
+  private func takeAnswer(on id: String, as status: Item.Status = .needsAgent) throws {
+    let reply = try reply(try changed(id) { $0.status = status })
+    test.hub.answer = { _ in reply }
+  }
+  private var answers: [String?] {
+    test.hub.asked.compactMap { if case .reply(_, let input) = $0 { input.text } else { nil } }
+  }
+
+  // MARK: the order
+
+  @Test func `the cards show once all have come, pinned ones first`() throws {
+    for event in TestDesk.events(
+      [try TestDesk.fresh("a"), try TestDesk.fresh("b") { $0.pinned = true }])
+    {
+      #expect(board.slots.isEmpty)
+      board.apply(event)
+    }
+    #expect(order == "ba")
+  }
+
+  @Test func `the hub's cards coming afresh keep your order`() throws {
+    try load("abc")
+    board.flip(next: true)
+    board.apply(.cards(project: TestDesk.project, ids: ["a", "b", "c", "d"]))
+    #expect(order == "bca")
+    for id in ["a", "c", "b", "d"] {
+      board.apply(.card(project: TestDesk.project, try TestDesk.fresh(id)))
+    }
+    board.apply(.ready(project: TestDesk.project))
+    #expect(order == "bcad")
+  }
+
+  @Test func `each project keeps its order while another one is shown`() throws {
+    try load("abc")
+    board.flip(next: true)
+    board.forget()
+    desk.current = "other"
+    #expect(board.slots.isEmpty)
+    try load("xy", in: "other")
+    #expect(order == "xy")
+    board.forget()
+    desk.current = TestDesk.project
+    #expect(board.slots.isEmpty)
+    try load("abc")
+    #expect(order == "bca")
+  }
+
+  @Test func `the front card leaves while open: an unsent draft stays with its own card`() throws {
+    try load("abc")
+    board.write("For a", on: try held("a"))
+    board.leave("a")
+    try change("a") { $0.status = .needsAgent }
+    #expect(order == "bc")
+    #expect(desk[draft: "a"].text == "For a")
+    #expect(desk[draft: "b"].isEmpty)
+    #expect(board.isUnfolded(try held("a")))
+  }
+
+  @Test func `a card stays in the stack when Claude changes its priority under a filter`() throws {
+    load([try TestDesk.fresh("a") { $0.humanPriority = 1 }, try TestDesk.fresh("b")])
+    desk.filter = [1]
+    #expect(order == "a")
+    try change("a") { $0.humanPriority = 3 }
+    #expect(order == "a")
+  }
+
+  // MARK: writing
+
+  @Test func `the card you are writing on stays in front, whatever the hub says`() throws {
+    try load("abc")
+    board.enter("a")
+    board.write("Wait", on: try held("a"))
+    try change("a") { $0.status = .needsAgent }
+    try change("b") { $0.status = .needsAgent }
+    board.apply(.card(project: TestDesk.project, try TestDesk.fresh("d")))
+    board.apply(.card(project: TestDesk.project, try TestDesk.card("e")))  // a reply
+    #expect(order == "aecd")
+    board.leave("a")
+    #expect(order == "ecd")
+    #expect(desk[draft: "a"].text == "Wait")
+  }
+
+  @Test(arguments: [(true, "bc"), (false, "cb")])
+  func `turning away from a card that waits no more lets it go, and skips no other`(
+    next: Bool, left: String
+  ) throws {
+    try load("abc")
+    board.enter("a")
+    try change("a") { $0.status = .needsAgent }
+    board.flip(next: next)
+    #expect(order == left)
+  }
+
+  @Test func `a card closed while you write makes room, and takes no key meant for the one before`()
+    throws
+  {
+    try load("ab")
+    board.enter("a")
+    board.write("Give the", on: try held("a"))
+    try change("a") { $0.status = .resolved }
+    #expect(order == "b")
+    let now = ContinuousClock.now
+    #expect(!board.accepts(.other, at: now))
+    #expect(!board.accepts(.flip, at: now + .milliseconds(300)))
+    #expect(board.accepts(.answer, at: now + .seconds(1)))
+  }
+
+  @Test func `a card that comes by itself is not answered by keys at once`() throws {
+    try load("abc")
+    try change("a") { $0.status = .needsAgent }
+    #expect(!board.accepts(.answer))
+    #expect(board.accepts(.flip))
+    #expect(board.accepts(.answer, at: .now + .seconds(1)))
+    // One behind is no reason to wait, nor is one you turned to.
+    try change("c") { $0.status = .needsAgent }
+    #expect(board.accepts(.answer))
+    board.flip(next: true)
+    #expect(board.accepts(.answer))
+  }
+
+  // MARK: picking and sending
+
+  @Test func `a digit picks the front card's option with that number`() throws {
+    load([
+      try TestDesk.card(of: "single_choice", "a"), try TestDesk.card(of: "suggestion", "b"),
+      try TestDesk.fresh("c"),
+    ])
+    let options = try #require(try held("a").options).map(\.id)
+    #expect(board.pick(number: 2) == options[1])
+    #expect(desk[draft: "a"].picks == [options[1]])
+    #expect(board.pick(number: options.count + 1) == nil)
+    #expect(board.pick(number: 0) == nil)
+    #expect(desk[draft: "a"].picks == [options[1]])
+    board.flip(next: true)
+    board.pick(number: 2)
+    #expect(desk[draft: "b"].verdict == .reject)
+    board.flip(next: true)
+    board.pick(number: 1)
+    #expect(desk[draft: "c"].isEmpty)
+  }
+
+  @Test func `a digit picks nothing while Claude asks whether to close, or in the list`() throws {
+    load([
+      try TestDesk.card(of: "single_choice", "a") {
+        $0.resolution = Resolution(state: .proposed, by: .agent, summary: "Done")
+      }, try TestDesk.card(of: "single_choice", "b"),
+    ])
+    board.pick(number: 1)
+    board.flip(next: true)
+    board.show(.all)
+    board.pick(number: 1)
+    #expect(desk.drafts[TestDesk.project, "a"].isEmpty)
+    #expect(desk.drafts[TestDesk.project, "b"].isEmpty)
+  }
+
+  @Test func `Command+Return sends the front card, once you chose something on it`() async throws {
+    try load("ab")
+    desk.onScreen = ["a", "b"]
+    board.write("One", on: try held("a"))
+    board.flip(next: true)
+    await board.sendInUse()  // b is in front, and untouched
+    #expect(answers.isEmpty)
+    board.write("Two", on: try held("b"))
+    board.flip(next: false)
+    await board.sendInUse()
+    #expect(answers == ["One"])
+    desk.onScreen = []
+    board.flip(next: true)
+    await board.sendInUse()
+    #expect(answers == ["One"])
+  }
+
+  @Test func `what was chosen before the cards were let go has to be touched again`() async throws {
+    try load("a")
+    desk.onScreen = ["a"]
+    board.write("One", on: try held("a"))
+    board.forget()
+    try load("a")
+    await board.sendInUse()
+    #expect(answers.isEmpty)
+  }
+
+  // MARK: what the window shows
+
+  @Test func `each turn is shown, with the cards before and after`() throws {
+    try load("abc")
+    stage.moves = []
+    board.flip(next: true)
+    board.flip(next: false)
+    board.bring("c")
+    #expect(stage.said.suffix(3) == ["next bca", "last abc", "brought cab"])
+    #expect(stage.moves.first?.before.map(\.item.id) == ["a", "b", "c"])
+  }
+
+  @Test func `a card that comes or goes is shown, one that only changes is not`() throws {
+    try load("ab")
+    let before = stage.said.count
+    try change("a") { $0.title = "Another" }
+    #expect(stage.said.count == before)
+    board.apply(.card(project: TestDesk.project, try TestDesk.fresh("c")))
+    try change("a") { $0.status = .needsAgent }
+    #expect(stage.said.suffix(2) == ["event abc", "event bc"])
+  }
+
+  @Test func `an answer is shown going to Claude only once the hub has taken it`() async throws {
+    try load("ab")
+    try takeAnswer(on: "a")
+    test.hub.whileAsked = { [stage, board] in
+      #expect(stage.said.last == "sends a")
+      #expect(board.slots.map(\.item.id) == ["a", "b"])
+    }
+    board.write("Yes", on: try held("a"))
+    await board.send("a")
+    #expect(stage.said.last == "a needsAgent b")
+    #expect(!board.accepts(.answer))
+  }
+
+  @Test func `a closed card is shown going to the closed ones`() async throws {
+    load([
+      try TestDesk.fresh("a") {
+        $0.resolution = Resolution(state: .proposed, by: .agent, summary: "Done")
+      }, try TestDesk.fresh("b"),
+    ])
+    try takeAnswer(on: "a", as: .resolved)
+    await board.agree("a")
+    #expect(stage.said.last == "a resolved b")
+  }
+
+  @Test func `a refused answer leaves the card where it is, with its error`() async throws {
+    try load("ab")
+    board.write("Yes", on: try held("a"))
+    await board.send("a")
+    #expect(stage.said.suffix(2) == ["sends a", "a stays"])
+    #expect(order == "ab")
+    #expect(desk.errors["a"] != nil)
+    #expect(desk[draft: "a"].text == "Yes")
+  }
+
+  @Test func `word of the change may come before the hub's reply: it is shown once`() async throws {
+    try load("ab")
+    try takeAnswer(on: "a")
+    let sent = try changed("a") { $0.status = .needsAgent }
+    test.hub.whileAsked = { [board] in
+      board.apply(.card(project: TestDesk.project, sent))
+      #expect(board.slots.map(\.item.id) == ["a", "b"])
+    }
+    board.write("Yes", on: try held("a"))
+    let before = stage.said.count
+    await board.send("a")
+    #expect(stage.said.dropFirst(before) == ["sends a", "a needsAgent b"])
+  }
+
+  @Test func `a card you write on while it is sent stays, with the new words`() async throws {
+    try load("ab")
+    try takeAnswer(on: "a")
+    test.hub.whileAsked = { [board, desk] in
+      if let item = desk.needs.first { board.write("Yes. And", on: item) }
+    }
+    board.enter("a")
+    board.write("Yes", on: try held("a"))
+    await board.send("a")
+    #expect(order == "ab")
+    #expect(desk[draft: "a"].text == "Yes. And")
+    #expect(stage.said.last == "a stays")
+  }
+
+  @Test func `another project shown while a card is on its way: nothing is shown there`()
+    async throws
+  {
+    try load("ab")
+    try takeAnswer(on: "a")
+    test.hub.whileAsked = { [board, desk] in
+      board.forget()
+      desk.current = "other"
+      for event in TestDesk.events([], in: "other") { board.apply(event) }
+    }
+    board.write("Yes", on: try held("a"))
+    await board.send("a")
+    #expect(stage.said.suffix(2) == ["sends a", "cleared"])
+    #expect(board.leaving.isEmpty)
+  }
+
+  @Test func `in the list nothing turns, but a sent card is shown going`() async throws {
+    board.show(.all)
+    try load("ab")
+    let before = stage.said.count
+    board.flip(next: true)
+    try change("b") { $0.status = .needsAgent }
+    #expect(stage.said.count == before)
+    try takeAnswer(on: "a")
+    board.write("Yes", on: try held("a"))
+    await board.send("a")
+    #expect(stage.said.last?.hasPrefix("a needsAgent") == true)
+  }
+
+  // MARK: the headline
+
+  @Test func `says why the stack is empty`() throws {
+    func words(isLoaded: Bool = true) -> String? {
+      Headline(desk, hub: .live, isLoaded: isLoaded, isStackEmpty: board.slots.isEmpty).instead
+    }
+    desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 1)]))
+    board.apply(.cards(project: TestDesk.project, ids: ["a", "b"]))
+    board.apply(.card(project: TestDesk.project, try TestDesk.fresh("a")))
+    #expect(words(isLoaded: false) == "Loading the cards…")
+    try load("ab")
+    #expect(words() == nil)
+    desk.filter = [1]
+    #expect(words() == "No cards with this priority.")
+    desk.filter = []
+    for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
+    #expect(words() == "You are all caught up.")
+    // A card you write on is still there.
+    try load("ab")
+    for id in ["a", "b"] { try change(id) { $0.status = .needsHuman } }
+    board.enter("a")
+    for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
+    #expect(words() == nil)
+  }
+}

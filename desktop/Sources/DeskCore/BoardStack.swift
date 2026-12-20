@@ -1,0 +1,130 @@
+/// A change of the stack, for the window to show.
+public struct StackMove: Equatable, Sendable {
+  public enum Cause: Equatable, Sendable {
+    /// You turned to the next card, or to the last one.
+    case flip(next: Bool)
+    /// You pressed a card behind.
+    case bring
+    /// The hub has taken the answer to this card, which is now with Claude or closed.
+    case sent(String, Item.Status)
+    /// Something the hub said.
+    case event
+    /// The cursor left a card that waits no more.
+    case left
+  }
+  public var cause: Cause
+  public var before: [Slot]
+  public var after: [Slot]
+}
+
+/// Shows what happens on the board, with motion.
+@MainActor public protocol Stage: AnyObject {
+  /// The answer on this card goes to the hub now.
+  func willSend(_ id: String)
+  /// It did not arrive, or the card stays where it is.
+  func stays(_ id: String)
+  func moved(_ move: StackMove)
+  /// Other cards are shown now, or none.
+  func cleared()
+}
+
+extension Board {
+  // MARK: what is shown
+
+  /// The cards of the stack that can be seen, the front one first. None until
+  /// all have come, so that they don't jump about.
+  public var slots: [Slot] {
+    guard isComplete, let project = desk.current, let stack = stacks[project] else { return [] }
+    let closing = desk.resolved.filter { leaving.contains($0.id) }
+    return stack.slots((desk.needs + desk.working + closing).filter(desk.shows))
+  }
+
+  public func show(_ arrangement: Arrangement) {
+    guard arrangement != self.arrangement else { return }
+    leaveAll()
+    self.arrangement = arrangement
+    stage?.cleared()
+    onArrange?(arrangement)
+  }
+
+  // MARK: turning
+
+  /// Down or "Later": the next card comes forward and this one goes last. Up:
+  /// the last one comes forward.
+  public func flip(next: Bool) {
+    guard arrangement == .stack else { return }
+    let shown = Set(shown(desk.needs + desk.working))
+    turn(.flip(next: next)) { $0.flip(next: next, among: shown) }
+  }
+
+  /// A press on a card behind.
+  public func bring(_ id: String) { turn(.bring) { $0.bring(id) } }
+
+  private func turn(_ cause: StackMove.Cause, _ change: (inout Stack) -> Void) {
+    guard isComplete, let project = desk.current else { return }
+    restack(cause) {
+      change(&stacks[project, default: Stack()])
+      // It is no longer in front, so you are done with it.
+      if let held, held.id != slots.first?.item.id { letGo() }
+    }
+  }
+
+  private func shown(_ items: [Item]) -> [String] { items.filter(desk.shows).map(\.id) }
+
+  /// Does what may change the stack, and has the window show how it changed.
+  func restack(_ cause: StackMove.Cause, _ change: () -> Void) {
+    let before = slots
+    let writing = held?.id
+    change()
+    if isComplete, let project = desk.current {
+      stacks[project, default: Stack()].sync(
+        needs: desk.needs, keeping: leaving.union([held?.id].compactMap { $0 }),
+        among: Set(shown(desk.needs + desk.working)))
+    }
+    let after = slots
+    let front = before.first?.item.id
+    if front != after.first?.item.id {
+      switch cause {
+      case .flip, .bring: keys = KeyRule()
+      case .sent: keys.cardCame(at: .now, whileWriting: false)
+      case .event, .left:
+        keys.cardCame(at: .now, whileWriting: front != nil && front == writing)
+      }
+    }
+    var isWorthShowing = arrangement == .stack && !before.lies(as: after)
+    if case .sent = cause { isWorthShowing = true }
+    if isWorthShowing { stage?.moved(StackMove(cause: cause, before: before, after: after)) }
+  }
+
+  // MARK: keys
+
+  /// Whether a key is meant for the front card; see `KeyRule`.
+  public func accepts(_ key: KeyRule.Key, at time: ContinuousClock.Instant = .now) -> Bool {
+    arrangement == .all || keys.accepts(key, at: time)
+  }
+
+  /// Picks the front card's option with this number, counted from 1, or takes
+  /// the pick away. The option's id, or nil when there is none.
+  @discardableResult public func pick(number: Int) -> String? {
+    guard arrangement == .stack, let item = slots.first?.item, !item.proposesToClose else {
+      return nil
+    }
+    if item.kind == .suggestion {
+      guard !item.isBrief, let verdict = [1: Verdict.approve, 2: .reject][number] else {
+        return nil
+      }
+      pick(verdict, on: item)
+      return verdict.rawValue
+    }
+    guard let options = item.options, options.indices.contains(number - 1) else { return nil }
+    pick(options[number - 1].id, on: item)
+    return options[number - 1].id
+  }
+}
+
+extension [Slot] {
+  /// The same cards in the same places, whatever they say.
+  fileprivate func lies(as other: [Slot]) -> Bool {
+    elementsEqual(other) { $0.item.id == $1.item.id && $0.role == $1.role }
+  }
+}

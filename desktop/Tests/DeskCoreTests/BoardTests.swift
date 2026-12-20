@@ -15,7 +15,7 @@ import Testing
 
   init() throws {
     test = try TestDesk()
-    board = Board(test.desk, hub: test.hub) { [browser] in
+    board = Board(test.desk, hub: test.hub, arrangement: .all) { [browser] in
       browser.opened.append($0)
       return browser.works
     }

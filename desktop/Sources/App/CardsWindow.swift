@@ -182,14 +182,14 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     guard visit.isOpen else { return true }  // Kept out of sight, it has no use for keys.
     let field = (panel?.firstResponder as? NSTextView).flatMap { $0.isEditable ? $0 : nil }
     let meaning = WindowKey(
-      Self.key(event), command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
+      Self.key(event), in: .all, command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
       typing: field != nil, composing: field?.hasMarkedText() == true)
     switch meaning {
     case .close: close()
     case .send: Task { await board.sendInUse() }
     case .newLine: field?.insertNewlineIgnoringFieldEditor(nil)
     case .scroll(let scroll): scrollList(scroll)
-    case .ignored: break
+    case .flip, .pick, .ignored: break
     case .passedOn: return false
     }
     return true
@@ -215,12 +215,13 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     switch Int(event.keyCode) {
     case kVK_Escape: .escape
     case kVK_Return, kVK_ANSI_KeypadEnter: .enter
-    case kVK_UpArrow: .scrolling(.lineUp)
-    case kVK_DownArrow: .scrolling(.lineDown)
-    case kVK_PageUp: .scrolling(.pageUp)
-    case kVK_PageDown: .scrolling(.pageDown)
-    case kVK_LeftArrow, kVK_RightArrow: .sideways
-    default: .other
+    case kVK_UpArrow: .up
+    case kVK_DownArrow: .down
+    case kVK_LeftArrow: .left
+    case kVK_RightArrow: .right
+    case kVK_PageUp: .pageUp
+    case kVK_PageDown: .pageDown
+    default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
     }
   }
 }

@@ -9,11 +9,29 @@ import Observation
   /// Hands an address to the browser; false when that did not work.
   @ObservationIgnored private let browse: (URL) -> Bool
 
-  public init(_ desk: Desk, hub: any HubSending, browse: @escaping (URL) -> Bool) {
+  public init(
+    _ desk: Desk, hub: any HubSending, arrangement: Arrangement = .stack,
+    browse: @escaping (URL) -> Bool
+  ) {
     self.desk = desk
     self.hub = hub
+    self.arrangement = arrangement
     self.browse = browse
   }
+
+  // MARK: the stack (see BoardStack.swift)
+
+  public internal(set) var arrangement: Arrangement
+  /// Told when you choose another arrangement.
+  @ObservationIgnored public var onArrange: ((Arrangement) -> Void)?
+  /// Each project's order, also while another one is shown.
+  var stacks: [String: Stack] = [:]
+  /// Every card of this project has come once, so one that is missing is gone.
+  var isComplete = false
+  /// Cards whose answer is on its way. They keep their places until it is there.
+  var leaving: Set<String> = []
+  @ObservationIgnored var keys = KeyRule()
+  @ObservationIgnored public weak var stage: (any Stage)?
 
   // MARK: folding
 
@@ -48,11 +66,23 @@ import Observation
     earlier = [:]
     held = nil
     inUse = nil
+    chosen = []
     webTrouble = [:]
+    isComplete = false
+    leaving = []
+    keys = KeyRule()
+    stage?.cleared()
   }
 
   /// Passes the event on to the desk.
   public func apply(_ event: HubEvent) {
+    restack(.event) {
+      take(event)
+      if case .ready(desk.current) = event { isComplete = true }
+    }
+  }
+
+  private func take(_ event: HubEvent) {
     // A card that moves to "Claude is working" folds. Not one with words that
     // aren't sent: they would vanish while the human writes.
     if case .card(desk.current, let item) = event, item.status == .needsAgent,
@@ -76,13 +106,13 @@ import Observation
 
   /// The card with the cursor in it, and where it was when you came to it. In
   /// another place it would get a new view, and the cursor would be lost.
-  private struct Held {
+  struct Held {
     var id: String
     var section: String
     /// The cards above it in its section.
     var above: [String]
   }
-  private var held: Held?
+  private(set) var held: Held?
 
   /// The cards the filter lets through; sections without any are left out.
   public var sections: [Section] {
@@ -114,6 +144,11 @@ import Observation
   /// The cursor has left the card: it goes where it belongs.
   public func leave(_ id: String) {
     guard held?.id == id else { return }
+    restack(.left) { letGo() }
+  }
+
+  func letGo() {
+    guard let id = held?.id else { return }
     held = nil
     // Words that aren't sent would vanish in a folded card.
     if !desk[draft: id].isEmpty { unfolded.insert(id) }
@@ -127,7 +162,12 @@ import Observation
   /// The card the human wrote or picked on last, or clicked into; Command+Return
   /// sends it. The cursor alone is not enough: macOS may have put it there.
   public private(set) var inUse: String?
-  public func use(_ id: String) { if inUse != id { inUse = id } }
+  /// Every card that was in use and is not sent yet.
+  private(set) var chosen: Set<String> = []
+  public func use(_ id: String) {
+    chosen.insert(id)
+    if inUse != id { inUse = id }
+  }
 
   /// A press on an option, or on `Answer.other`.
   public func pick(_ option: String, on item: Item) {
@@ -176,10 +216,30 @@ import Observation
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
   private func finish(_ id: String, _ answer: () async -> Void) async {
+    guard let project = desk.current, open(id) != nil, leaving.insert(id).inserted else { return }
+    stage?.willSend(id)
     await answer()
-    guard desk.errors[id] == nil else { return }
-    if inUse == id { inUse = nil }
-    if desk[draft: id].isEmpty { leave(id) }
+    // Other cards may be shown by now.
+    guard project == desk.current, leaving.contains(id) else { return }
+    let hasArrived = desk.errors[id] == nil
+    if hasArrived {
+      chosen.remove(id)
+      if inUse == id { inUse = nil }
+    }
+    let hasMore = !desk[draft: id].isEmpty
+    let status = desk.status(of: id)
+    if hasArrived, let status, status != .needsHuman, !hasMore || held?.id != id {
+      restack(.sent(id, status)) {
+        leaving.remove(id)
+        if held?.id == id { letGo() }
+      }
+    } else {
+      restack(.event) {
+        leaving.remove(id)
+        if hasArrived, !hasMore, held?.id == id { letGo() }
+      }
+      stage?.stays(id)
+    }
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
@@ -187,15 +247,17 @@ import Observation
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.
   public var marked: String? {
-    guard let inUse, let item = open(inUse), canSend(item),
+    guard arrangement == .all, let inUse, let item = open(inUse), canSend(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
     return inUse
   }
 
-  /// Command+Return. Never for a card the human can't see.
+  /// Command+Return. Never for a card the human can't see; in the stack that is
+  /// any but the front one.
   public func sendInUse() async {
-    guard let id = inUse, desk.onScreen.contains(id) else { return }
+    let front = slots.first.map(\.item.id).flatMap { chosen.contains($0) ? $0 : nil }
+    guard let id = arrangement == .stack ? front : inUse, desk.onScreen.contains(id) else { return }
     await send(id)
   }
 
