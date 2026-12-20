@@ -4,7 +4,7 @@ import Testing
 @testable import DeskCore
 
 /// Stands in for the link: keeps what it is asked until the test answers.
-@MainActor private final class FakeHub: HubSending {
+@MainActor final class FakeHub: HubSending {
   struct Request: Equatable {
     var action: DeskAction
     var project: String
