@@ -437,6 +437,17 @@ private let shop = "shop"
     #expect(try await lose("a") != first)
   }
 
+  @Test func `after a conflict the same words are a new answer`() async throws {
+    load([try card("a")])
+    desk[draft: "a"].text = "Yes"
+    let first = try await lose("a")
+    let sending = pressSend("a")
+    hub.refuse("conflict")
+    await sending.value
+    #expect(desk[draft: "a"].text == "Yes")
+    #expect(try await lose("a") != first)
+  }
+
   @Test func `two answers in a row are two answers`() async throws {
     var item = try card("a")
     load([item])
@@ -568,6 +579,45 @@ private let shop = "shop"
     await sending.value
     #expect(desk[draft: "a"].text == "More")
     #expect(desk.working == [after])
+  }
+
+  @Test func `a late reply to the first of two equal answers leaves the second alone`()
+    async throws
+  {
+    let item = try card("a")
+    load([item])
+    desk[draft: "a"].text = "Go on"
+    let first = pressSend("a")
+    let after = try answered(item)
+    desk.apply(.card(project: shop, after))
+    desk[draft: "a"].text = "Go on"
+    let second = pressSend("a")
+    #expect(Set(hub.answers.map(\.clientId)).count == 2)
+
+    try hub.accept(after)
+    await first.value
+    #expect(desk.isSending("a"))
+    #expect(desk[draft: "a"].text == "Go on")
+    hub.refuse("gone")
+    await second.value
+    #expect(desk[draft: "a"].text == "Go on")
+    #expect(desk.errors["a"] != nil)
+  }
+
+  @Test func `an earlier answer that shows up does not end the wait for the one on its way`()
+    async throws
+  {
+    let item = try card("a")
+    load([item])
+    desk[draft: "a"].text = "Yes"
+    let first = try await lose("a")
+    desk[draft: "a"].text = "No"
+    let sending = pressSend("a")
+    desk.apply(.card(project: shop, showing(first, on: item)))
+    #expect(desk.isSending("a"))
+    await unanswered { await desk.send("a") }
+    #expect(hub.answers.map(\.text) == ["Yes", "No"])
+    await sending.value
   }
 
   @Test func `a reply that comes after a newer card does not bring the old one back`()
@@ -726,6 +776,23 @@ private let shop = "shop"
     #expect(desk.errors.isEmpty)
     desk.current = shop
     #expect(desk.errors["a"] != nil)
+  }
+
+  @Test func `a failure goes with its card, and the others stay`() async throws {
+    let items = [try card("a"), try card("b")]
+    load(items, in: "blog")
+    for project in ["blog", shop] {
+      desk.current = project
+      load(items, in: project)
+      for id in ["a", "b"] {
+        desk[draft: id].text = "Yes"
+        _ = try await lose(id)
+      }
+    }
+    load([items[1]])
+    #expect(Set(desk.errors.keys) == ["b"])
+    desk.current = "blog"
+    #expect(Set(desk.errors.keys) == ["a", "b"])
   }
 
   // MARK: agreeing to close
