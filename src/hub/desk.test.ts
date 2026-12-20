@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { TokenBucket } from '../http/security.js';
 import type { ItemView } from '../http/views.js';
 import { log } from '../log.js';
 import { PNG } from '../test/fixtures.js';
+import { tempDir } from '../test/temp.js';
 import { HubClient } from './client.js';
 import { type BriefCard, DESK_VERSION, DeskLink, type DeskMessage } from './desk.js';
 import { type Hello, Hub } from './hub.js';
@@ -27,7 +28,7 @@ async function until(check: () => boolean, ms = 10_000): Promise<void> {
 }
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `ap-desk-${name}-`)));
+const temp = (name: string) => realpathSync(tempDir(`ap-desk-${name}-`));
 
 let home: string;
 let sock: string;

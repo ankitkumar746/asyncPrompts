@@ -1,17 +1,16 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AttachmentStore } from '../core/attachments.js';
+import { tempDir } from '../test/temp.js';
 import { listSavedKeys, ProjectFiles, projectKey, type SavedProject } from './persist.js';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -40,7 +39,7 @@ const card = () => ({
 
 let home: string;
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'ap-persist-'));
+  home = tempDir('ap-persist-');
 });
 afterEach(() => vi.useRealTimers());
 
