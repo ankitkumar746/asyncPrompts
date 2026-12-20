@@ -8,6 +8,7 @@
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -27,7 +28,8 @@ import { HubClient } from '../src/hub/client.js';
 import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
-import { APP, build, entitlements, remove } from './desktop.js';
+import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
+import { checkFolderPrefix, removeLeftovers } from './desktop-leftovers.js';
 
 const ID = 'io.github.ankitkumar746.asyncprompts.check';
 const SLOW = 300_000;
@@ -119,9 +121,11 @@ async function answer(project: string, item: string): Promise<void> {
 const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'asyncPrompts');
 
 /** What the app's own test prints, and how it exits. */
-function selfTest(bundle: string): Promise<{ line: string; code: unknown }> {
+function selfTest(
+  bundle: string,
+  yours = fileURLToPath(import.meta.url),
+): Promise<{ line: string; code: unknown }> {
   const { port } = JSON.parse(readFileSync(join(home, 'hub.json'), 'utf8'));
-  const yours = fileURLToPath(import.meta.url);
   return new Promise((done) => {
     const args = ['--self-test', `${port}`, yours, saved];
     execFile(binaryOf(bundle), args, { timeout: 20_000 }, (error, stdout) =>
@@ -130,10 +134,18 @@ function selfTest(bundle: string): Promise<{ line: string; code: unknown }> {
   });
 }
 
+/** Removes the app in a check's folder, and the storage macOS made when it ran. */
+async function forgetApp(dir: string): Promise<void> {
+  await remove({ id: ID, folder: join(dir, 'app') }, () => {}).catch(console.warn);
+  if (existsSync(scripts)) rmdirSync(scripts);
+}
+
 beforeAll(async () => {
   if (skipped) return;
   vi.stubEnv('ASYNC_PROMPTS_PORT', '0'); // any free one
-  dir = realpathSync(mkdtempSync(join(tmpdir(), 'ap-check-')));
+  const tmp = realpathSync(tmpdir());
+  await removeLeftovers(tmp, console.warn, forgetApp);
+  dir = mkdtempSync(join(tmp, checkFolderPrefix));
   home = join(dir, 'home');
   app = await build({ home, out: join(dir, 'app'), id: ID });
   await startHub();
@@ -147,9 +159,7 @@ afterAll(async () => {
   for (const client of sessions) client.close();
   for (const child of started) await end(child);
   vi.unstubAllEnvs();
-  // The app's own storage too, which macOS made when it ran.
-  await remove({ id: ID, folder: join(dir, 'app') }, () => {}).catch(console.warn);
-  if (existsSync(scripts)) rmdirSync(scripts);
+  await forgetApp(dir);
   rmSync(dir, { recursive: true, force: true });
 }, SLOW);
 
@@ -183,6 +193,10 @@ describe('the built Mac app', () => {
       line: 'socket yes, network yes, home file yes, saved cards yes',
       code: 1,
     });
+    // A named pipe without a writer holds up a plain open for good.
+    const pipe = join(dir, 'pipe');
+    execFileSync('mkfifo', [pipe]);
+    expect((await selfTest(open, pipe)).line).toContain('home file yes');
   });
 
   it('shows the number of waiting cards, and fades while the hub is away', {
@@ -206,5 +220,30 @@ describe('the built Mac app', () => {
     await shows('tab 2: 2 waiting for you');
     await end(tab);
     console.log(seen.join('\n'));
+  });
+
+  it("opens the old copy again when the new one can't be put in place", {
+    timeout: SLOW,
+  }, async () => {
+    const folder = join(dir, 'Installed');
+    const place = { id: ID, folder, home };
+    const installed = await install(place, () => {});
+    const said: string[] = [];
+    try {
+      const again = install(place, (line) => {
+        said.push(line);
+        if (line.startsWith('Replacing')) chmodSync(folder, 0o500);
+      });
+      await expect(again).rejects.toThrow(/EACCES/);
+      expect(said.join('\n')).toContain('the old one is open again');
+      await vi.waitFor(async () =>
+        expect((await runningCopies(ID)).map((copy) => realpathSync(copy.path))).toEqual([
+          installed,
+        ]),
+      );
+    } finally {
+      chmodSync(folder, 0o700);
+      await remove({ id: ID, folder }, () => {});
+    }
   });
 });

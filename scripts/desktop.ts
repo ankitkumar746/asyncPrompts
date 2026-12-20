@@ -14,6 +14,7 @@ import { execFile, spawn } from 'node:child_process';
 import {
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -209,7 +210,7 @@ async function sign(app: string, permissions: string): Promise<void> {
 /** Makes a signed app around `binary`, as `<out>/asyncPrompts.app`. `home` is spelled as macOS does. */
 export async function pack(
   o: { binary: string; home: string; out: string; id: string },
-  beforeSwap = async (_app: string) => {},
+  beforeSwap = async () => {},
 ): Promise<string> {
   const app = join(resolve(o.out), APP);
   const sock = join(o.home, 'hub.sock');
@@ -227,7 +228,7 @@ export async function pack(
     const info = infoPlist({ id: o.id, sock, build: await buildNumber() });
     writeFileSync(join(contents, 'Info.plist'), info);
     await sign(fresh, entitlements(sock, o.home));
-    await beforeSwap(app);
+    await beforeSwap();
     await isOurs(app, o.id); // Asked again: building took a while.
     swap(fresh, app, old);
   } finally {
@@ -240,10 +241,13 @@ export async function pack(
 /** Builds the app for the data folder `home`, as `<out>/asyncPrompts.app`. */
 export async function build(
   o: { home: string; out: string; id?: string },
-  beforeSwap?: (app: string) => Promise<void>,
+  beforeSwap?: () => Promise<void>,
 ): Promise<string> {
   const { id = ID } = o;
-  await isOurs(join(resolve(o.out), APP), id);
+  const app = join(resolve(o.out), APP);
+  if (!existsSync(app) && lstatSync(app, { throwIfNoEntry: false }))
+    throw new Error(`${app} is a link to something that is gone. Delete it and run this again.`);
+  await isOurs(app, id);
   const home = await ready(o.home);
   ensureHome(home); // The app can't watch a folder that isn't there.
   return pack({ binary: await compile(), home, out: o.out, id }, beforeSwap);
@@ -274,7 +278,7 @@ function alive(pid: number): boolean {
 
 type Running = { pid: number; path: string };
 
-const runningCopies = async (id: string): Promise<Running[]> =>
+export const runningCopies = async (id: string): Promise<Running[]> =>
   JSON.parse(
     await jxa(
       'return JSON.stringify(apps.map((a) => ({ pid: a.processIdentifier, path: a.bundleURL.path.js })));',
@@ -284,8 +288,11 @@ const runningCopies = async (id: string): Promise<Running[]> =>
 
 const isAt = (app: string) => (copy: Running) => realFolder(copy.path) === realFolder(app);
 
-/** Asks the app at this path to quit, and waits. Never forces it, and leaves other copies alone. */
-async function quit(app: string, id: string): Promise<void> {
+/**
+ * Asks the app at this path to quit, and waits. Never forces it, and leaves
+ * other copies alone. True if it was open.
+ */
+async function quit(app: string, id: string): Promise<boolean> {
   const pids = (await runningCopies(id)).filter(isAt(app)).map((copy) => copy.pid);
   for (const pid of pids)
     await jxa(
@@ -301,20 +308,36 @@ async function quit(app: string, id: string): Promise<void> {
       );
     await wait(100);
   }
+  return pids.length > 0;
 }
 
-/** Says that the installed copy, if any, is replaced, then makes it quit. */
-export async function makeWay(app: string, id: string, say: Say): Promise<void> {
-  if (!(await isOurs(app, id))) return;
+/** Says that the installed copy, if any, is replaced, then makes it quit. True if it was open. */
+export async function makeWay(app: string, id: string, say: Say): Promise<boolean> {
+  if (!(await isOurs(app, id))) return false;
   say(`Replacing ${app}. If it is open, it quits and opens again.`);
-  await quit(app, id);
+  return quit(app, id);
 }
+
+/** Opens the app behind your work: -g keeps the app you work in in front. */
+const openBehind = (app: string) => run('open', ['-g', app]);
 
 /** Builds the app, swaps it with the installed copy and opens it behind your work. */
 export async function install(o: Place & { home: string }, say: Say): Promise<string> {
   const { id = ID, folder = APPLICATIONS } = o;
-  const app = await build({ home: o.home, out: folder, id }, (app) => makeWay(app, id, say));
-  await run('open', ['-g', app]); // -g: the app you work in stays in front.
+  const app = join(resolve(folder), APP);
+  let closed = false;
+  try {
+    await build({ home: o.home, out: folder, id }, async () => {
+      closed = await makeWay(app, id, say);
+    });
+  } catch (error) {
+    if (closed && existsSync(app)) {
+      await openBehind(app);
+      say('The new copy could not be put in place, so the old one is open again.');
+    }
+    throw error;
+  }
+  await openBehind(app);
   return app;
 }
 

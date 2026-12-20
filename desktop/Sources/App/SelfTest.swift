@@ -31,9 +31,9 @@ private func isWelcome(at socket: String) -> Bool {
   return link.state == .live
 }
 
-/// Opens a file and closes it again; nothing is read.
+/// Opens a file and closes it again; nothing is read. Doesn't wait, should it be a named pipe.
 private func canOpen(_ path: String) -> String {
-  let file = open(path, O_RDONLY | O_CLOEXEC)
+  let file = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
   defer { if file >= 0 { close(file) } }
   return answer(file >= 0)
 }

@@ -221,6 +221,16 @@ describe('building, installing and removing', () => {
     expect(existsSync(storage)).toBe(true);
   });
 
+  it("a dead link in the app's place is refused before the build", async () => {
+    const link = join(dir, 'Applications', APP);
+    mkdirSync(join(dir, 'Applications'));
+    symlinkSync(join(dir, 'gone'), link);
+    // Too long a path, so that not even a failing test gets as far as building.
+    const made = install({ ...opts(), home: join(dir, 'x'.repeat(100)) }, () => {});
+    await expect(made).rejects.toThrow(`${link} is a link to something that is gone`);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+  });
+
   it('removing what is not there says so', async () => {
     const said: string[] = [];
     await remove(opts(), (line) => said.push(line));

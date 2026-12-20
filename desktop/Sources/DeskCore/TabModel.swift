@@ -26,7 +26,7 @@ import Foundation
     link.onState = { [weak self] in self?.changed(to: $0) }
     link.onEvent = { [weak self] event in
       guard case .projects(let projects) = event else { return }
-      self?.status.waiting = projects.reduce(0) { $0 + $1.needs }
+      self?.settle(on: TabStatus(hub: .live, waiting: projects.reduce(0) { $0 + $1.needs }))
     }
   }
 
@@ -35,27 +35,26 @@ import Foundation
 
   private func changed(to state: HubState) {
     switch state {
-    case .connecting: break  // Nothing is known yet.
-    case .live: settle(on: .live)
-    case .appTooOld: settle(on: .appTooOld)
-    case .hubTooOld: settle(on: .hubTooOld)
+    case .connecting, .live: break  // Nothing is known until the project list arrives.
+    case .appTooOld: settle(on: TabStatus(hub: .appTooOld))
+    case .hubTooOld: settle(on: TabStatus(hub: .hubTooOld))
     case .asleep where status.hub == .live: fadeSoon()
-    case .asleep: settle(on: .asleep)
+    case .asleep: settle(on: TabStatus())
     }
   }
 
-  private func settle(on hub: TabStatus.Hub) {
+  private func settle(on status: TabStatus) {
     fading?.cancel()
     fading = nil
-    status = TabStatus(hub: hub, waiting: hub == .live ? status.waiting : 0)
+    self.status = status
   }
 
-  /// Once, unless the hub answers again before.
+  /// Once, unless a hub's project list arrives before.
   private func fadeSoon() {
     guard fading == nil else { return }
     fading = Task { [weak self, grace] in
       try? await Task.sleep(for: grace)
-      if !Task.isCancelled { self?.settle(on: .asleep) }
+      if !Task.isCancelled { self?.settle(on: TabStatus()) }
     }
   }
 }
