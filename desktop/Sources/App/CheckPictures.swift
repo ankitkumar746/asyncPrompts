@@ -18,7 +18,7 @@ struct PictureOrder: Decodable {
   func draw(_ parts: WindowParts, in panel: Panel?) -> String? {
     let image: NSBitmapImageRep?
     if live {
-      image = panel?.contentView?.subviews.last.flatMap(Self.photograph)
+      image = panel.flatMap(Self.photograph)
     } else {
       let overlay = Overlay(
         desk: parts.board.desk, size: CGSize(width: width, height: height), floor: floor, left: 0)
@@ -29,11 +29,8 @@ struct PictureOrder: Decodable {
   }
 
   /// The list alone: what lies in a mask or on glass can't be photographed.
-  private static func photograph(_ view: NSView) -> NSBitmapImageRep? {
-    func find(in view: NSView) -> NSScrollView? {
-      (view as? NSScrollView) ?? view.subviews.lazy.compactMap(find).first
-    }
-    guard let list = find(in: view)?.documentView,
+  private static func photograph(_ panel: Panel) -> NSBitmapImageRep? {
+    guard let list = panel.list?.documentView,
       let image = list.bitmapImageRepForCachingDisplay(in: list.bounds)
     else { return nil }
     list.cacheDisplay(in: list.bounds, to: image)

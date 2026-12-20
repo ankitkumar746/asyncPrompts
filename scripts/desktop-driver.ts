@@ -17,10 +17,22 @@ export interface Draft {
 
 export interface AppState {
   isOpen: boolean;
-  hasWindow: boolean;
+  isVisible: boolean;
+  /** Its number, also while it is kept out of sight. */
+  window?: number;
   project?: string;
   /** The title, then what stands under it or in place of the cards. */
   headline: string[];
+  /** The cards in the list, by the title of their section. */
+  sections: Record<string, string[]>;
+  /** The card that Command+Return would send, while it is marked. */
+  marked?: string;
+  /** A text field has the cursor. */
+  hasCursor: boolean;
+  /** How often the hub has sent cards since the app started. */
+  cardsHeard: number;
+  /** How far down the list is, in points. */
+  scrolled: number;
   needs: string[];
   working: string[];
   resolved: string[];
@@ -47,6 +59,21 @@ export interface PictureOrder {
   live: boolean;
 }
 
+/** A click on the list, at a pixel of its `live` picture. */
+export interface MouseOrder {
+  x: number;
+  y: number;
+  /** 2 for the second click of a double-click. */
+  click: 1 | 2;
+}
+
+interface More {
+  card?: string;
+  text?: string;
+  picture?: PictureOrder;
+  mouse?: MouseOrder;
+}
+
 export const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'asyncPrompts');
 
 export class DrivenApp {
@@ -70,7 +97,7 @@ export class DrivenApp {
   }
 
   /** Gives one order and waits until it is done. */
-  tell(order: string, more: { card?: string; text?: string; picture?: PictureOrder } = {}) {
+  tell(order: string, more: More = {}) {
     const done = new Promise<string>((answer) => this.#answers.push(answer));
     this.process.stdin?.write(`${JSON.stringify({ do: order, ...more })}\n`);
     return done;

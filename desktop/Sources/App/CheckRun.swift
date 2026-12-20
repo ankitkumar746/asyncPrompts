@@ -11,22 +11,45 @@ final class CheckRun {
     var card = ""
     var text = ""
     var picture: PictureOrder?
+    var mouse: MouseOrder?
 
-    enum CodingKeys: CodingKey { case `do`, card, text, picture }
+    enum CodingKeys: CodingKey { case `do`, card, text, picture, mouse }
     init(from decoder: any Decoder) throws {
       let from = try decoder.container(keyedBy: CodingKeys.self)
       `do` = try from.decode(String.self, forKey: .do)
       card = try from.decodeIfPresent(String.self, forKey: .card) ?? ""
       text = try from.decodeIfPresent(String.self, forKey: .text) ?? ""
       picture = try from.decodeIfPresent(PictureOrder.self, forKey: .picture)
+      mouse = try from.decodeIfPresent(MouseOrder.self, forKey: .mouse)
     }
+  }
+
+  /// A click on the list, at a pixel of its `live` picture.
+  private struct MouseOrder: Decodable {
+    var x: CGFloat
+    var y: CGFloat
+    /// 2 for the second click of a double-click.
+    var click: Int
   }
 
   private let app: AppDelegate
   private var board: Board { app.board }
   private var desk: Desk { app.board.desk }
 
-  private init(_ app: AppDelegate) { self.app = app }
+  /// How often the hub has sent cards.
+  private var cardsHeard = 0
+
+  private init(_ app: AppDelegate) {
+    self.app = app
+    let hear = app.model.onEvent
+    app.model.onEvent = { [weak self] event in
+      switch event {
+      case .cards, .card: self?.cardsHeard += 1
+      default: break
+      }
+      hear?(event)
+    }
+  }
 
   static func start(_ app: AppDelegate) {
     let run = CheckRun(app)
@@ -60,8 +83,15 @@ final class CheckRun {
       if let project = desk.projects.first(where: { $0.name == order.text }) {
         app.visit.show(project.key)
       }
+    case ("move the Dock", _):
+      app.window.findPlace = { [find = app.window.findPlace] in
+        var place = find()
+        place?.floor += 50
+        return place
+      }
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
+    case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
     case ("picture", _):
       guard let picture = order.picture, let parts = app.window.parts else { return "none" }
       return picture.draw(parts, in: app.window.panel) ?? "none"
@@ -103,7 +133,9 @@ final class CheckRun {
 
   private func press(_ name: String) -> Bool {
     let keys: [String: (code: UInt16, letters: String)] = [
-      "return": (36, "\r"), "escape": (53, "\u{1b}"), "down": (125, "\u{f701}"), "x": (7, "x"),
+      "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
+      "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
+      "x": (7, "x"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -114,6 +146,24 @@ final class CheckRun {
         charactersIgnoringModifiers: key.letters, isARepeat: false, keyCode: key.code)
     else { return false }
     panel.sendEvent(event)
+    return true
+  }
+
+  /// Waits in the app's own queue like a click of the person, whose pointer
+  /// stays where it is.
+  private func press(_ mouse: MouseOrder) -> Bool {
+    guard let panel = app.window.panel, let cards = panel.list?.documentView else { return false }
+    let scale = panel.backingScaleFactor
+    let place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
+    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+      guard
+        let event = NSEvent.mouseEvent(
+          with: type, location: place, modifierFlags: [],
+          timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: panel.windowNumber,
+          context: nil, eventNumber: 0, clickCount: mouse.click, pressure: 1)
+      else { return false }
+      NSApp.postEvent(event, atStart: false)
+    }
     return true
   }
 
@@ -135,9 +185,19 @@ final class CheckRun {
 
   private struct State: Encodable {
     var isOpen: Bool
-    var hasWindow: Bool
+    var isVisible: Bool
+    /// The window's number, also while it is kept out of sight.
+    var window: Int?
     var project: String?
     var headline: [String]
+    /// The cards in the list, by the title of their section.
+    var sections: [String: [String]]
+    /// The one Command+Return would send.
+    var marked: String?
+    var hasCursor: Bool
+    var cardsHeard: Int
+    /// How far down the list is, in points.
+    var scrolled: Double
     var needs: [String]
     var working: [String]
     var resolved: [String]
@@ -155,9 +215,15 @@ final class CheckRun {
     let headline = Headline(desk, hub: app.window.hub, isLoaded: app.visit.isLoaded)
     let cards = desk.needs + desk.working + desk.resolved
     let state = State(
-      isOpen: app.visit.isOpen, hasWindow: app.window.panel != nil,
+      isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
+      window: app.window.panel?.windowNumber,
       project: desk.projects.first { $0.key == desk.current }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
+      sections: Dictionary(
+        uniqueKeysWithValues: board.sections.map { ($0.title, $0.items.map(\.id)) }),
+      marked: board.marked, hasCursor: app.window.panel?.firstResponder is NSTextView,
+      cardsHeard: cardsHeard,
+      scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),
       whole: cards.filter { !$0.isBrief }.map(\.id),

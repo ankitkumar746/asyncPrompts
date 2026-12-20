@@ -64,10 +64,10 @@ async function startHub(): Promise<void> {
 }
 
 /** Ends a process of ours, and waits until it is gone. */
-async function end(child: ChildProcess): Promise<void> {
+async function end(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise((done) => child.once('exit', done));
-  child.kill('SIGTERM');
+  child.kill(signal);
   await exited;
 }
 
@@ -330,10 +330,67 @@ describe("the cards' window", () => {
   /** What the person has said on it. */
   const answers = (id: string): Message[] =>
     (stored(id)?.thread ?? []).filter((message) => message.author === 'human');
-  const until = (check: () => unknown, timeout = 10_000) =>
+  const until = <T>(check: () => T | Promise<T>, timeout = 10_000) =>
     vi.waitFor(check, { timeout, interval: 50 });
   const state = (check: (state: AppState) => unknown) =>
     until(async () => check(await driven.state()));
+
+  const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+  interface Picture {
+    /** From the top. A pixel starts with blue, green and red. */
+    rows: Buffer[];
+    width: number;
+  }
+
+  /** The list as it is on screen, also what lies below the window's edge. */
+  async function list(): Promise<Picture> {
+    const order = { width: 0, height: 0, bright: false, floor: 0, scale: 1, live: true };
+    const [png, bmp] = [join(dir, 'list.png'), join(dir, 'list.bmp')];
+    writeFileSync(png, Buffer.from(await driven.tell('picture', { picture: order }), 'base64'));
+    execFileSync('sips', ['-s', 'format', 'bmp', png, '--out', bmp], { stdio: 'pipe' });
+    const file = readFileSync(bmp);
+    const [start, width, height] = [10, 18, 22].map((at) => file.readInt32LE(at)) as [
+      number,
+      number,
+      number,
+    ];
+    const bytes = file.readUInt16LE(28) / 8;
+    const line = Math.ceil((width * bytes) / 4) * 4;
+    const rows = Array.from({ length: Math.abs(height) }, (_, i) =>
+      file.subarray(start + i * line, start + i * line + width * bytes),
+    );
+    return { rows: height > 0 ? rows.reverse() : rows, width };
+  }
+
+  /** The middle of each blue button, from the top. */
+  function buttons({ rows, width }: Picture): { x: number; y: number }[] {
+    const x = width - 78; // beside its words
+    const isBlue = (row: Buffer) => {
+      const [blue = 0, , red = 0] = row.subarray(x * (row.length / width));
+      return blue - red > 120;
+    };
+    const runs: number[][] = [];
+    rows.forEach((row, y) => {
+      if (!isBlue(row)) return;
+      if (runs.at(-1)?.at(-1) === y - 1) runs.at(-1)?.push(y);
+      else runs.push([y]);
+    });
+    return runs
+      .filter((run) => run.length > 50)
+      .map((run) => ({ x, y: run[Math.floor(run.length / 2)] as number }));
+  }
+
+  /** Puts the cursor in the first field with this hint, once it is there. */
+  const cursorIn = (hint: string) =>
+    until(async () => expect(await driven.tell('focus', { text: hint })).toBe('true'));
+
+  /** Shows a project, once the app has heard of it. */
+  const show = (project: string) =>
+    until(async () => {
+      await driven.tell('show', { text: project });
+      expect((await driven.state()).project).toBe(project);
+    });
 
   async function start(): Promise<void> {
     driven = new DrivenApp(app);
@@ -361,9 +418,9 @@ describe("the cards' window", () => {
     const number = driven.said.at(-1);
     for (const way of ['click', 'shortcut']) {
       await driven.tell(way);
-      await state((now) => expect(now).toMatchObject({ isOpen: true, hasWindow: true }));
+      await state((now) => expect(now).toMatchObject({ isOpen: true, isVisible: true }));
       await driven.tell(way);
-      await state((now) => expect(now).toMatchObject({ isOpen: false, hasWindow: false }));
+      await state((now) => expect(now).toMatchObject({ isOpen: false, isVisible: false }));
     }
     expect(driven.said.at(-1)).toBe(number);
   });
@@ -423,13 +480,185 @@ describe("the cards' window", () => {
   it('gives a key to the field you type in, and never sends with Return alone', async () => {
     await call(claude, folder, 'ask', { items: [card('keys')] });
     await state((now) => expect(now.onScreen).toContain('keys'));
-    expect(await driven.tell('focus', { text: 'Your answer…' })).toBe('true');
+    await cursorIn('Your answer…');
     for (const key of ['x', 'return', 'x']) await driven.tell('key', { text: key });
     await state((now) => expect(now.drafts.keys?.text).toBe('x\nx'));
     expect(answers('keys')).toEqual([]);
     await driven.tell('key', { text: 'command return' });
     await until(() => expect(answers('keys').map(({ text }) => text)).toEqual(['x\nx']));
   });
+
+  it('lets you write on while the card moves to another section', async () => {
+    await call(claude, folder, 'ask', { items: [card('moving')] });
+    await state((now) => expect(now.onScreen).toContain('moving'));
+    await cursorIn('Your answer…');
+    await driven.tell('key', { text: 'x' });
+    const working = { item_id: 'moving', text: 'On it.', status: 'working' };
+    await call(claude, folder, 'reply', working);
+    await state((now) => expect(now.working).toContain('moving'));
+    expect((await driven.state()).sections['Needs you']).toContain('moving');
+    await driven.tell('key', { text: 'x' });
+    await state((now) => expect(now.drafts.moving?.text).toBe('xx'));
+    expect((await driven.state()).onScreen).toContain('moving');
+    await driven.tell('key', { text: 'command return' });
+    await until(() => expect(answers('moving').map(({ text }) => text)).toEqual(['xx']));
+    await state((now) => expect(now.sections['Claude is working']).toContain('moving'));
+  });
+
+  it('shows every option of a card that can be sent', async () => {
+    const options = Array.from({ length: 14 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` }));
+    await ask('many', [
+      card('many', { kind: 'multi_choice', options, background: 'Long. '.repeat(90) }),
+    ]);
+    await show('many');
+    await state((now) => expect(now.onScreen).toEqual(['many']));
+    await driven.tell('pick', { card: 'many', text: 'o0' }); // Send is enabled now
+    await pause(500);
+    let before = await list();
+    let end = 0;
+    // The right half has the scroll bar, which comes and goes.
+    const left = (row: Buffer | undefined) =>
+      Buffer.from(row ?? []).subarray(0, (row?.length ?? 0) / 2);
+    for (const { id } of options.slice(1)) {
+      await driven.tell('pick', { card: 'many', text: id });
+      let changed: number[] = [];
+      const picture = await until(async () => {
+        const now = await list();
+        changed = now.rows.flatMap((row, y) => (left(row).equals(left(before.rows[y])) ? [] : [y]));
+        expect(changed.length).toBeGreaterThan(40);
+        return now;
+      });
+      expect(changed[0], id).toBeGreaterThan(end);
+      end = changed.at(-1) as number;
+      before = picture;
+    }
+    await driven.tell('show', { text: 'window' });
+  }, 60_000);
+
+  it('never answers the next card with the second click of a double-click', async () => {
+    const { key, client } = await ask(
+      'clicks',
+      ['one', 'two', 'three'].map((id) => card(id, { kind: 'result' })),
+    );
+    const there = join(home, 'projects', key, 'state.json');
+    const answered = () =>
+      JSON.parse(readFileSync(there, 'utf8'))
+        .items.filter((item: Item) => item.thread.some(({ author }) => author === 'human'))
+        .map((item: Item) => item.id);
+    await show('clicks');
+    await state((now) => expect(now.onScreen).toEqual(['one', 'three', 'two']));
+    await pause(500);
+    const { x, y } = await until(async () => buttons(await list())[0] ?? expect.fail('no button'));
+
+    await driven.tell('mouse', { mouse: { x, y, click: 1 } });
+    await state((now) => expect(now.needs).toEqual(['two', 'three']));
+    await driven.tell('mouse', { mouse: { x, y, click: 2 } });
+    await driven.tell('mouse', { mouse: { x, y, click: 1 } }); // too soon as well
+    await pause(700);
+    expect(answered()).toEqual(['one']);
+
+    await driven.tell('mouse', { mouse: { x, y, click: 1 } });
+    await until(() => expect(answered()).toEqual(['one', 'two']));
+    client.close();
+    await driven.tell('show', { text: 'window' });
+  }, 30_000);
+
+  it('sends with Command+Return only a card you chose, by a click into its field', async () => {
+    const kind = { kind: 'result' };
+    const { key, client } = await ask('chosen', [card('first', kind), card('second', kind)]);
+    const there = join(home, 'projects', key, 'state.json');
+    await driven.tell('click');
+    await driven.tell('click');
+    await show('chosen');
+    await state((now) => expect(now.onScreen).toEqual(['first', 'second']));
+    expect(await driven.state()).toMatchObject({ hasCursor: false });
+    await driven.tell('key', { text: 'command return' });
+    await cursorIn('Add a note…'); // as macOS might, by itself
+    await driven.tell('key', { text: 'command return' });
+    await pause(300);
+    expect((await driven.state()).needs).toEqual(['first', 'second']);
+
+    const { y } = await until(async () => buttons(await list())[1] ?? expect.fail('no button'));
+    await driven.tell('mouse', { mouse: { x: 200, y, click: 1 } });
+    await state((now) => expect(now).toMatchObject({ marked: 'second', hasCursor: true }));
+    await driven.tell('key', { text: 'command return' });
+    await state((now) => expect(now.needs).toEqual(['first']));
+    await until(() =>
+      expect(
+        JSON.parse(readFileSync(there, 'utf8')).items.map((i: Item) => i.thread.length),
+      ).toEqual([1, 2]),
+    );
+    client.close();
+    await show('window');
+  }, 30_000);
+
+  it('keeps the closed window for a moment, out of use, and opens it again as it was', async () => {
+    await call(claude, folder, 'ask', { items: [card('kept')] });
+    await state((now) => expect(now.onScreen).toContain('kept'));
+    await cursorIn('Your answer…');
+    await driven.tell('key', { text: 'x' });
+    const before = await driven.state();
+    await driven.tell('click');
+    await state((now) => expect(now).toMatchObject({ isVisible: false, onScreen: [] }));
+    await cursorIn('Your answer…'); // even so, it takes no letters
+    // The first one would only replace the same letter, which is selected.
+    for (const key of ['x', 'x', 'command return', 'escape'])
+      await driven.tell('key', { text: key });
+    const closed = await driven.state();
+    expect(closed.window).toBe(before.window);
+    expect(closed.drafts).toEqual(before.drafts);
+
+    await driven.tell('click');
+    await state((now) => expect(now.onScreen).toEqual(before.onScreen));
+    expect(await driven.state()).toMatchObject({ window: before.window, hasCursor: false });
+    await driven.tell('key', { text: 'command return' });
+    await until(() => expect(answers('kept').map(({ text }) => text)).toEqual(['x']));
+
+    // Closed and opened while it still fades.
+    await driven.tell('click');
+    await driven.tell('click');
+    await pause(400);
+    expect(await driven.state()).toMatchObject({ window: before.window, isVisible: true });
+  }, 20_000);
+
+  it('makes a new window when the Dock or the screen has changed', async () => {
+    const { window, onScreen } = await driven.state();
+    await driven.tell('click');
+    await driven.tell('move the Dock');
+    await driven.tell('click');
+    await state((now) => expect(now.onScreen).toEqual(onScreen));
+    const now = await driven.state();
+    expect(now.window).not.toBe(window);
+    expect(now.isVisible).toBe(true);
+  });
+
+  it('scrolls the list with the arrow and page keys, unless you are in a text', async () => {
+    const names = ['1', '2', '3', '4', '5', '6', '7', '8'];
+    const { client } = await ask(
+      'tall',
+      names.map((id) => card(id)),
+    );
+    await show('tall');
+    await state((now) => expect(now.onScreen).toContain('1'));
+    const scrolledBy = async (key: string) => {
+      await driven.tell('key', { text: key });
+      return (await driven.state()).scrolled;
+    };
+    const top = (await driven.state()).scrolled;
+    await cursorIn('Your answer…');
+    expect(await scrolledBy('down')).toBeCloseTo(top, 0);
+    for (const _ of ['closed', 'open']) await driven.tell('click'); // and no cursor
+    const line = await scrolledBy('down');
+    expect(line).toBeGreaterThan(top);
+    expect(await scrolledBy('page down')).toBeGreaterThan(line + 200);
+    expect(await scrolledBy('page up')).toBeCloseTo(line, 0);
+    expect(await scrolledBy('up')).toBeCloseTo(top, 0);
+    expect(await scrolledBy('up')).toBeCloseTo(top, 0); // no further
+    for (let i = 0; i < 12; i++) await scrolledBy('page down');
+    await state((now) => expect(now.onScreen).toContain('8'));
+    client.close();
+    await show('window');
+  }, 20_000);
 
   it('opens the web page of this hub, and only names it to the browser', async () => {
     await driven.tell('web page', { card: 'single' });
@@ -449,8 +678,17 @@ describe("the cards' window", () => {
     for (let i = 1; i <= 498; i++) {
       await call(claude, folder, 'reply', { item_id: 'long', text: `Message ${i}` });
     }
-    await state((now) => expect(now.whole).toEqual(expect.arrayContaining(['long', 'large'])));
-    for (let i = 0; i < 3; i++) await driven.tell('earlier', { card: 'long' });
+    // A new app: the pictures drawn for the checks above take memory too.
+    await driven.quit();
+    await start();
+    await driven.tell('click');
+    await show('window');
+    await state((now) => expect(now.whole).toContain('large'));
+    for (let i = 0; i < 25; i++) await driven.tell('earlier', { card: 'long' });
+    await pause(1000);
+    const { memory } = await driven.state();
+    console.log(`memory with a conversation of 500 messages open: ${memory.toFixed(1)} MB`);
+    expect(memory).toBeLessThan(50);
     await driven.tell('write', { card: 'long', text: 'Read it all.' });
     await driven.tell('send', { card: 'long' });
     await until(() => expect(answers('long')).toHaveLength(1));
@@ -487,11 +725,11 @@ describe("the cards' window", () => {
   it('saves what you wrote when it closes and when the app quits', {
     timeout: SLOW,
   }, async () => {
-    ({ client: claude } = await ask('window', [card('kept'), card('late')]));
-    await state((now) => expect(now.whole).toEqual(expect.arrayContaining(['kept', 'late'])));
-    await driven.tell('write', { card: 'kept', text: 'Closed over this.' });
+    ({ client: claude } = await ask('window', [card('early'), card('late')]));
+    await state((now) => expect(now.whole).toEqual(expect.arrayContaining(['early', 'late'])));
+    await driven.tell('write', { card: 'early', text: 'Closed over this.' });
     await driven.tell('key', { text: 'escape' });
-    await state((now) => expect(now.hasWindow).toBe(false));
+    await state((now) => expect(now.isVisible).toBe(false));
     await driven.tell('click');
     await driven.tell('write', { card: 'late', text: 'Quit over this.' });
     await driven.quit();
@@ -499,9 +737,18 @@ describe("the cards' window", () => {
     await driven.tell('click');
     await state((now) => {
       expect(now.project).toBe('window'); // the one shown last
-      expect(now.drafts.kept?.text).toBe('Closed over this.');
+      expect(now.drafts.early?.text).toBe('Closed over this.');
       expect(now.drafts.late?.text).toBe('Quit over this.');
     });
+  });
+
+  it('opens the project shown last, also after the app was killed', { timeout: SLOW }, async () => {
+    await show('shop');
+    await end(driven.process, 'SIGKILL');
+    await start();
+    await driven.tell('click');
+    await state((now) => expect(now.project).toBe('shop'));
+    await show('window');
   });
 
   it('lets go of the cards three seconds after closing, and costs nothing at rest', {
@@ -509,7 +756,6 @@ describe("the cards' window", () => {
   }, async () => {
     await driven.quit();
     await start();
-    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
     await pause(1000);
     const rest = await driven.state();
     const first = Number(await driven.tell('open'));
@@ -519,25 +765,38 @@ describe("the cards' window", () => {
     await pause(5000);
     const still = await driven.state();
 
-    await driven.tell('click');
-    await pause(1000);
-    expect((await driven.state()).project).toBe('window');
-    const again = Number(await driven.tell('open'));
+    const again: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      await driven.tell('click');
+      await pause(500);
+      again.push(Number(await driven.tell('open')));
+      await pause(300);
+    }
+    const median = again.toSorted((a, b) => a - b)[4] as number;
     await driven.tell('click');
     await pause(3500);
     const closed = await driven.state();
-    expect(closed).toMatchObject({ hasWindow: false, needs: [], onScreen: [] });
+    expect(closed).toMatchObject({ isVisible: false, needs: [], onScreen: [] });
+    expect(closed.window).toBeUndefined();
     expect(closed.project).toBeUndefined();
-    expect(driven.said.at(-1)).toMatch(/^tab \d+:/);
+
+    // Then the hub sends no cards any more, but the tab's number still changes.
+    const waiting = () => Number(/^tab (\d+):/.exec(driven.said.at(-1) ?? '')?.[1]);
+    const number = waiting();
+    await call(claude, folder, 'ask', { items: [card('unseen')] });
+    await until(() => expect(waiting()).toBe(number + 1));
+    expect((await driven.state()).cardsHeard).toBe(closed.cardsHeard);
 
     const mb = (now: AppState) => `${now.memory.toFixed(1)} MB`;
     console.log(
       [
         `memory: ${mb(rest)} never opened, ${mb(open)} open, ${mb(closed)} closed`,
-        `until a card is there: ${first} ms, again ${again} ms`,
+        `until a card is there: ${first} ms, again ${again.join(' ')} ms`,
         `processor over 5 s with the window open: ${(still.processor - open.processor).toFixed(3)} s`,
       ].join('\n'),
     );
+    expect(first).toBeLessThan(400);
+    expect(median).toBeLessThan(50);
     expect(rest.memory).toBeLessThan(15);
     expect(open.memory).toBeLessThan(50);
     expect(still.processor - open.processor).toBeLessThan(0.05);
