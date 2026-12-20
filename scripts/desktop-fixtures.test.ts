@@ -99,8 +99,10 @@ async function demoHub(home: string) {
   return { store, image: image.id };
 }
 
+let home: string;
+
 beforeAll(async () => {
-  const home = mkdtempSync(join(tmpdir(), 'ap-desktop-fixtures-'));
+  home = mkdtempSync(join(tmpdir(), 'ap-desktop-fixtures-'));
   const { store, image } = await demoHub(home);
 
   const sent: DeskMessage[] = [];
@@ -195,9 +197,11 @@ beforeAll(async () => {
   keep('event-missing', missing);
   link.close();
   await hub.close();
+});
+afterAll(() => {
+  vi.restoreAllMocks();
   rmSync(home, { recursive: true, force: true });
 });
-afterAll(() => vi.restoreAllMocks());
 
 it('the files the Mac app is tested with are what the hub sends and takes now', async () => {
   for (const [name, message] of fixtures) {

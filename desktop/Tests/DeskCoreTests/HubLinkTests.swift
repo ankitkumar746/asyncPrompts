@@ -295,6 +295,23 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
     #expect(hub.connected == 2)
   }
 
+  @Test func `the hub really quit: the one retry fails, and the next hub is still found`()
+    async throws
+  {
+    let probe = try Probe()
+    probe.link.steady = .zero
+    let first = try TestHub(probe.socket)
+    let app = try await probe.live(with: first)
+    first.stop()
+    app.hangUp()
+    try await probe.until(.asleep)
+    try await aWhile()
+    #expect(probe.link.state == .asleep)
+    let next = try TestHub(probe.socket)
+    _ = try await next.welcomed()
+    try await probe.until(.live)
+  }
+
   @Test func `a hub that hangs up straight after the welcome is not tried again`() async throws {
     let probe = try Probe()
     let hub = try TestHub(probe.socket)

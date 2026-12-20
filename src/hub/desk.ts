@@ -381,6 +381,7 @@ export class DeskLink {
 /**
  * A copy with every half of a cut emoji (a lone surrogate) replaced by U+FFFD.
  * JavaScript reads such a half, but Swift refuses the whole line that holds one.
+ * For plain JSON values only: anything else, such as a Date or a Map, would be lost.
  */
 function wellFormed<T>(value: T): T {
   if (typeof value === 'string') return value.toWellFormed() as T;

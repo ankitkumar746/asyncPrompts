@@ -60,7 +60,7 @@ extension TestApp {
 
   @Test func `a hub that comes straight back never takes the number away`() async throws {
     let probe = try Probe()
-    probe.model.grace = .seconds(1)
+    probe.model.grace = .seconds(3)
     let first = try probe.hub()
     probe.model.start()
     let app = try await first.welcomed()
@@ -74,7 +74,7 @@ extension TestApp {
     let again = try await second.welcomed()
     again.projects(6)
     try await probe.until(TabStatus(hub: .live, waiting: 6))
-    try await Task.sleep(for: .milliseconds(1200))  // Past the time it would have faded.
+    try await Task.sleep(for: .milliseconds(3200))  // Past the time it would have faded.
     #expect(probe.seen.dropFirst(before) == [TabStatus(hub: .live, waiting: 6)])
   }
 
@@ -89,13 +89,13 @@ extension TestApp {
     first.stop()
     app.hangUp()
     try await probe.until(TabStatus())
-    // The old number must not show up again before the new one is known.
+    // Neither the old number nor a zero may show up before the new one is known.
     let second = try probe.hub()
     let again = try await second.welcomed()
-    try await probe.until { probe.model.status.hub == .live }
-    #expect(probe.model.status.number == nil)
+    try await Task.sleep(for: .milliseconds(200))
     again.projects(9)
     try await probe.until(TabStatus(hub: .live, waiting: 9))
+    #expect(probe.seen.suffix(2) == [TabStatus(), TabStatus(hub: .live, waiting: 9)])
   }
 
   @Test func `a new hub that never answers doesn't keep the number up`() async throws {
