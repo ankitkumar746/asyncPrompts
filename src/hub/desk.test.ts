@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ import { TokenBucket } from '../http/security.js';
 import type { ItemView } from '../http/views.js';
 import { log } from '../log.js';
 import { PNG } from '../test/fixtures.js';
+import { tempDir } from '../test/temp.js';
 import { HubClient } from './client.js';
 import { type BriefCard, DESK_VERSION, DeskLink, type DeskMessage } from './desk.js';
 import { type Hello, Hub } from './hub.js';
@@ -27,7 +28,7 @@ async function until(check: () => boolean, ms = 10_000): Promise<void> {
 }
 const tick = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const temp = (name: string) => realpathSync(mkdtempSync(join(tmpdir(), `ap-desk-${name}-`)));
+const temp = (name: string) => realpathSync(tempDir(`ap-desk-${name}-`));
 
 let home: string;
 let sock: string;
@@ -325,6 +326,27 @@ describe('what a desk is sent', () => {
     second.store.humanReply('b', { text: 'seen' });
     await until(() => app.cards(second.key).length === 2);
     expect(app.cards(first.key)).toHaveLength(before);
+  });
+
+  it('"open" without a project stops the cards; the project list keeps coming', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const listeners = countListeners(key);
+    const app = await desk();
+    await app.open(key);
+    expect(listeners()).toBe(3); // the list, the cards, who is live
+    app.events.length = 0;
+    expect(resultOf(await app.ask({ t: 'open' }))).toEqual({});
+    expect(listeners()).toBe(1); // the list only
+    store.humanReply('a', { text: 'unseen' });
+    await until(() => app.events.length > 0);
+    expect(app.events).toMatchObject([{ event: 'projects', data: [{ key, working: 1 }] }]);
+
+    app.events.length = 0;
+    await app.open(key);
+    expect(app.names()).toEqual(['session', 'cards', 'card', 'ready']);
+    expect(app.cards(key)).toMatchObject([{ id: 'a', status: 'awaiting_agent' }]);
+    expect(listeners()).toBe(3);
   });
 
   it('a removed project sends missing', async () => {

@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 import { log } from '../log.js';
+import { tempDir } from '../test/temp.js';
 import { HubClient, HubError } from './client.js';
 import { type Hello, Hub, UNREADABLE_MESSAGE } from './hub.js';
 import { projectKey } from './persist.js';
@@ -34,8 +34,8 @@ const clients: HubClient[] = [];
 const raws: Socket[] = [];
 
 beforeEach(async () => {
-  home = mkdtempSync(join(tmpdir(), 'ap-sock-home-'));
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'ap-sock-proj-')));
+  home = tempDir('ap-sock-home-');
+  folder = realpathSync(tempDir('ap-sock-proj-'));
   sock = join(home, 'hub.sock');
   retired = vi.fn<() => void>();
   hub = new Hub({ home, port: 0, webRoot: undefined, onRetire: retired });

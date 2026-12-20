@@ -1,20 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Inbox } from '../core/inbox.js';
 import type { ToolName } from '../mcp/tools.js';
 import { PNG } from '../test/fixtures.js';
+import { tempDir } from '../test/temp.js';
 import { AttachAbandoned, displayPath, type Hello, Hub, UNREADABLE_MESSAGE } from './hub.js';
 import { projectKey } from './persist.js';
 import type { SessionTransport } from './session.js';
@@ -38,8 +30,8 @@ let folder: string;
 const hubs: Hub[] = [];
 
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'ap-hub-home-'));
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'ap-hub-proj-')));
+  home = tempDir('ap-hub-home-');
+  folder = realpathSync(tempDir('ap-hub-proj-'));
 });
 afterEach(async () => {
   vi.useRealTimers();
@@ -343,7 +335,7 @@ describe('Hub', () => {
     const sessionId = randomUUID();
     const ta = new FakeTransport();
     const a = await hub.attach(hello({ sessionId }), ta);
-    const other = realpathSync(mkdtempSync(join(tmpdir(), 'ap-hub-proj2-')));
+    const other = realpathSync(tempDir('ap-hub-proj2-'));
     const b = await hub.attach(
       hello({ sessionId, cwd: other, roots: [other] }),
       new FakeTransport(),
@@ -598,7 +590,7 @@ describe('Hub', () => {
 describe('Hub: every project, for the sidebar', () => {
   /** A second project folder (realpath, like `folder`). */
   const another = (name: string) => {
-    const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'ap-hub-more-'))), name);
+    const dir = join(realpathSync(tempDir('ap-hub-more-')), name);
     mkdirSync(dir);
     return dir;
   };
