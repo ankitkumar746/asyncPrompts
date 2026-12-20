@@ -81,4 +81,21 @@ private let inside = CGPoint(x: 50, y: 10)
     pointed.draw([first, second], box: second)
     #expect(pointed.release(at: CGPoint(x: 250, y: 10)) == first.link)
   }
+
+  @Test func `the window is searched only when the pointer is over a link of this text`() throws {
+    let link = try area("https://docs.apple.com/safe")
+    let pointed = drawn([link], box: nil)
+    var searches = 0
+    func find(_ point: CGPoint, isOnTop: Bool = true) -> PointedLink.Area? {
+      pointed.area(at: point) {
+        searches += 1
+        return isOnTop
+      }
+    }
+    #expect(find(CGPoint(x: 500, y: 10)) == nil)
+    #expect(searches == 0)
+    #expect(find(inside) == link)
+    #expect(find(inside, isOnTop: false) == nil)
+    #expect(searches == 2)
+  }
 }

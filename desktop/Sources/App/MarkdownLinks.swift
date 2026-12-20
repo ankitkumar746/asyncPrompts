@@ -183,7 +183,9 @@ private struct LinkPointer: NSViewRepresentable {
 
     /// `place` is in the window; nil when the pointer is elsewhere.
     private func look(at place: NSPoint?) {
-      let area = place.flatMap { isOnTop(at: $0) ? state.area(at: convert($0, from: nil)) : nil }
+      let area = place.flatMap { place in
+        state.area(at: convert(place, from: nil)) { isOnTop(at: place) }
+      }
       guard area != pointed else { return }
       pointed = area
       onPoint?(area)

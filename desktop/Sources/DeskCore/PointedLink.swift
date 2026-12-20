@@ -32,6 +32,13 @@ public struct PointedLink {
 
   public func area(at point: CGPoint) -> Area? { areas.first { $0.rect.contains(point) } }
 
+  /// The link a click at `point` would come to. `isOnTop` searches the whole window, and
+  /// every text asks at each step of scrolling: so only for a point on a link.
+  public func area(at point: CGPoint, isOnTop: () -> Bool) -> Area? {
+    guard let area = area(at: point), isOnTop() else { return nil }
+    return area
+  }
+
   public mutating func press(at point: CGPoint) {
     pressed = box.flatMap { area(at: point) == $0 ? $0.link : nil }
   }
