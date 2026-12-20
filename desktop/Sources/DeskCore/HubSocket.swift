@@ -9,6 +9,8 @@ struct LineBuffer {
   let limit: Int
   /// The start of a line whose end has not arrived. Never looked through again.
   private var pending = Data()
+  /// A long line goes here instead, with what `pending` held so far.
+  private var long: LongLine?
 
   init(limit: Int) { self.limit = limit }
 
@@ -18,8 +20,10 @@ struct LineBuffer {
     var rest = chunk[...]
     while let end = rest.firstIndex(of: 0x0a) {
       try keep(rest[..<end])
-      if !pending.isEmpty { lines.append(pending) }
+      let line = long?.whole ?? pending
+      if !line.isEmpty { lines.append(line) }
       pending = Data()
+      long = nil
       rest = rest[(end + 1)...]
     }
     try keep(rest)
@@ -27,8 +31,43 @@ struct LineBuffer {
   }
 
   private mutating func keep(_ piece: Slice<UnsafeRawBufferPointer>) throws {
-    guard pending.count + piece.count <= limit else { throw TooLong() }
-    pending.append(contentsOf: piece)
+    let count = (long?.count ?? pending.count) + piece.count
+    guard count <= limit else { throw TooLong() }
+    if long == nil, count > LongLine.least {
+      long = LongLine(limit: limit)
+      pending.withUnsafeBytes { long?.add($0[...]) }
+      pending = Data()
+    }
+    if let long { long.add(piece) } else { pending.append(contentsOf: piece) }
+  }
+}
+
+/// A line with a picture in it, up to 8 MB. Not in the app's usual memory: that keeps
+/// blocks of this size for later use, also when the line is long gone.
+private final class LongLine {
+  static let least = 256 * 1024
+  private let space: UnsafeMutableRawBufferPointer
+  private(set) var count = 0
+
+  /// Only what is written to takes memory. nil when macOS has none.
+  init?(limit: Int) {
+    let start = mmap(nil, limit, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)
+    guard let start, start != MAP_FAILED else { return nil }
+    space = UnsafeMutableRawBufferPointer(start: start, count: limit)
+  }
+  deinit { munmap(space.baseAddress, space.count) }
+
+  func add(_ piece: Slice<UnsafeRawBufferPointer>) {
+    UnsafeMutableRawBufferPointer(rebasing: space[count...]).copyMemory(
+      from: UnsafeRawBufferPointer(rebasing: piece))
+    count += piece.count
+  }
+
+  /// The line, without a copy; it keeps this in memory as long as it lives.
+  var whole: Data? {
+    space.baseAddress.map {
+      Data(bytesNoCopy: $0, count: count, deallocator: .custom { [self] _, _ in _ = self })
+    }
   }
 }
 

@@ -36,6 +36,20 @@ import Testing
     #expect(throws: LineBuffer.TooLong.self) { try add("123456", to: &lines) }
   }
 
+  @Test func `a long line keeps every byte, and the next one starts afresh`() throws {
+    var lines = LineBuffer(limit: 1_000_000)
+    let long = Data((0..<900_000).map { UInt8($0 % 251) }.map { $0 == 0x0a ? 0x0b : $0 })
+    var found: [Data] = []
+    var rest = long + Data("\nshort\n".utf8)
+    while !rest.isEmpty {
+      found += try add(rest.prefix(65_536), to: &lines)
+      rest = rest.dropFirst(65_536)
+    }
+    #expect(found == [long, Data("short".utf8)])
+    #expect(try add(long, to: &lines).isEmpty)
+    #expect(throws: LineBuffer.TooLong.self) { try add(long, to: &lines) }
+  }
+
   /// Looking through the whole buffer again for every chunk would be 16 GB of work.
   @Test(.timeLimit(.minutes(1)))
   func `the longest line in small pieces takes no time to speak of`() throws {
