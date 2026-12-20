@@ -260,7 +260,7 @@ final class CheckRun {
       cardsHeard: cardsHeard,
       scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
       namedLink: app.window.parts?.namedLink?.url.absoluteString,
-      pictures: app.window.parts?.pictures.held ?? 0,
+      pictures: app.pictures.held,
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),
       whole: cards.filter { !$0.isBrief }.map(\.id),

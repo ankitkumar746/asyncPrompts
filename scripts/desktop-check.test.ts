@@ -337,6 +337,8 @@ describe("the cards' window", () => {
 
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+  /** A row of a picture; nothing for one without words. */
+  type Row = Buffer | undefined;
   interface Picture {
     /** From the top. A pixel starts with blue, green and red. */
     rows: Buffer[];
@@ -643,6 +645,9 @@ describe("the cards' window", () => {
     await show('window');
   }, 30_000);
 
+  // Proves what you see, not the `version` in ListView's `Place`: it passes without that
+  // too, because SwiftUI builds the new card elsewhere and moves it, which `PressRule`
+  // notices by itself. `version` is there in case a card is built in its place at once.
   it('takes no click on a card that came up because the one above got shorter', async () => {
     const options = Array.from({ length: 14 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` }));
     const result = { kind: 'result' };
@@ -869,6 +874,67 @@ describe("the cards' window", () => {
     console.log(
       `memory with a picture of 5 MB and a long text: ${mb[0]} MB as it came, then ${mb[1]}`,
     );
+    expect(settled).toBeLessThan(50);
+
+    // It stays for as long as the cards do.
+    await driven.tell('click');
+    expect((await driven.state()).pictures).toBe(1);
+    await state((now) => expect(now.window).toBeUndefined());
+    expect((await driven.state()).pictures).toBe(0);
+    await driven.tell('click');
+    client.close();
+    await show('window');
+  }, 60_000);
+
+  it('moves a long conversation by just as much as you scroll', async () => {
+    const { client } = await ask('talk', [card('talk')]);
+    // As tall as three kinds of messages are, so no height can be guessed from the others.
+    const texts = [
+      (i: number) => `Message ${i}`,
+      (i: number) => `Message ${i}\n\n${`Some more words for ${i}. `.repeat(20)}\n\n- one\n- two`,
+      (i: number) =>
+        `Message ${i}\n\n| A | B |\n|---|---|\n| ${i} | x |\n\n\`\`\`\na = ${i}\n\`\`\``,
+    ];
+    for (let i = 1; i <= 42; i++) {
+      // One is so long that each of its paragraphs stands in the list by itself.
+      const short = (texts[i % 3] as (i: number) => string)(i);
+      const long = Array.from({ length: 25 }, (_, k) => `Part ${k} ${'of a long one '.repeat(k)}`);
+      const text = i === 39 ? long.join('\n\n') : short;
+      await call(client, join(dir, 'talk'), 'reply', { item_id: 'talk', text });
+    }
+    await show('talk');
+    await state((now) => expect(now.whole).toEqual(['talk']));
+    for (let i = 0; i < 4; i++) await driven.tell('earlier', { card: 'talk' });
+    await pause(500);
+    const scroll = async (points: number) => {
+      await driven.tell('wheel', { card: 'talk', text: `${points}` });
+      await pause(60);
+    };
+    for (let i = 0; i < 40; i++) await scroll(400);
+    // The text without the edges that fade: rows with something dark, the others empty.
+    const text = async () => {
+      const { rows, width } = await list();
+      return rows.slice(390, 1070).map((row) => {
+        const part = row.subarray(64 * (row.length / width), 1500 * (row.length / width));
+        return part.some((value, i) => i % 4 === 1 && value < 150) ? part : undefined;
+      });
+    };
+    // Two pixels a point.
+    const isMovedBy = (points: number, before: Row[], after: Row[]) => {
+      const pairs = before.map((row, y) => [row, after[y + 2 * points]] as const);
+      const inSight = pairs.filter(([a], y) => a && after.length > y + 2 * points);
+      const same = inSight.filter(([a, b]) => a && b?.equals(a));
+      return inSight.length > 100 && same.length > 0.95 * inSight.length;
+    };
+    const off: number[] = [];
+    let before = await text();
+    for (let i = 0; i < 60; i++) {
+      await scroll(-40);
+      const after = await text();
+      if (!isMovedBy(40, before, after)) off.push(i);
+      before = after;
+    }
+    expect(off).toEqual([]);
     client.close();
     await show('window');
   }, 60_000);
