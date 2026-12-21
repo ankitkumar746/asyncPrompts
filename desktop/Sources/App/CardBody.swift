@@ -105,7 +105,7 @@ private struct CardText: View {
           .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
       }
     }
-    .onDisappear { if !isPicture { window.board.reads(item.id, false) } }
+    .onDisappear { if !isPicture { window.board.isGone(item.id) } }
   }
 
   @ViewBuilder private func texts(_ talk: Talk) -> some View {

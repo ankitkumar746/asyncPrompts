@@ -47,7 +47,10 @@ import Observation
   /// What is shown of the conversation now stays, with `more` of it.
   private func keep(_ more: [Int] = [], of item: Item) {
     let shown = talk(on: item).shown.map(\.seq)
-    kept[item.id] = .init(seqs: Set(shown + more), after: item.thread.last?.seq ?? 0)
+    // One that is open stands with its buttons now, but in the text once answered.
+    let proposal = item.proposesToClose ? item.thread.last { $0.event == .propose }?.seq : nil
+    kept[item.id] = .init(
+      seqs: Set(shown + more + [proposal].compactMap(\.self)), after: item.thread.last?.seq ?? 0)
   }
   /// More than one step was shown when you last opened more of it. New messages
   /// don't change that: a long one is built in another way, and would jump.
@@ -164,10 +167,18 @@ import Observation
 
   /// The text of the card is scrolled away from its top, or no longer.
   public func reads(_ id: String, _ isRead: Bool) {
-    guard isRead else { return letGo(id, \.isRead) }
-    hold(id, \.isRead)
-    if kept[id] == nil, let item = card(id) { keep(of: item) }
+    guard let item = card(id) else { return letGo(id, \.isRead) }
+    if isRead {
+      hold(id, \.isRead)
+      if kept[id] == nil { keep(of: item) }
+    } else if held.contains(where: { $0.id == id && $0.isRead }) {
+      letGo(id, \.isRead)
+      // It may move now, but not close under your eyes.
+      if item.status != .needsHuman { unfolded.insert(id) }
+    }
   }
+  /// The text of the card is no longer in the window, scrolled or not.
+  public func isGone(_ id: String) { letGo(id, \.isRead) }
 
   // MARK: answering
 

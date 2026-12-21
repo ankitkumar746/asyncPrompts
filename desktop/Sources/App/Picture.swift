@@ -54,6 +54,8 @@ struct Scroller<Content: View>: View {
           more.wrappedValue = $1
           if $0.above != $1.above { onScroll($1.above) }
         }
+        // A lazy stack may bring it back where it was, and then nothing new is said.
+        .onAppear { if more.wrappedValue.above { onScroll(true) } }
         .mask(fade(more.wrappedValue))
         .frame(height: isFull ? most : nil)
         .frame(maxHeight: most).fixedSize(horizontal: false, vertical: true)

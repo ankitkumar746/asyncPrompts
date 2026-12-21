@@ -1011,6 +1011,35 @@ describe("the cards' window", () => {
     await show('window');
   }, 60_000);
 
+  it('still holds a card you read after you scrolled past it and back', async () => {
+    const others = ['b', 'c', 'd', 'e', 'f'];
+    const { client } = await ask(
+      'past',
+      ['past', ...others].map((id) => card(id)),
+    );
+    const say = (text: string, more = {}) =>
+      call(client, join(dir, 'past'), 'reply', { item_id: 'past', text, ...more });
+    await say(Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`).join('\n\n'));
+    await show('past');
+    await state((now) => expect(now.whole).toHaveLength(6));
+    await pause(500);
+    const scroll = scrollIn('past');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    for (const points of [900, -900]) {
+      await driven.tell('wheel', { text: `${points}` });
+      await pause(400);
+    }
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    await say('On it', { status: 'working' });
+    await state((now) => expect(now.working).toEqual(['past']));
+    await pause(400);
+    expect((await driven.state()).sections).toEqual({ 'Needs you': ['past', ...others] });
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    client.close();
+    await show('window');
+  }, 60_000);
+
   it('shows a card with 500 messages and one with a large picture', async () => {
     const picture = join(folder, 'large.png');
     writeFileSync(picture, largePng());

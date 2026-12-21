@@ -125,6 +125,23 @@ import Testing
     #expect(board.talk(on: try held("a")).folded == 8)
   }
 
+  @Test func `a proposal open when you begin to read stays once it is answered`() throws {
+    load(
+      try TestDesk.card("a") {
+        $0.thread = say(0...3)
+        $0.thread[3].event = .propose
+        $0.resolution = Resolution(state: .proposed, by: .agent)
+      })
+    #expect(try shown("a") == [2])
+    board.reads("a", true)
+    #expect(try shown("a") == [2])
+    try change("a") {
+      $0.resolution = Resolution(state: .open)
+      $0.thread += say(4...5, by: [4])
+    }
+    #expect(try shown("a") == [2, 3, 4, 5])
+  }
+
   @Test func `whether a conversation is long is settled when you open more of it`() throws {
     load(
       try TestDesk.card("a") { $0.thread = say(0...Talk.step) },
@@ -256,6 +273,21 @@ import Testing
     #expect(lists == ["Needs you": ["a"], "Claude is working": ["b"]])
     board.reads("b", false)
     #expect(lists == ["Needs you": ["a", "b"]])
+  }
+
+  @Test func `back at its top a card moves on but stays open; out of sight it folds`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"), try TestDesk.card("c"))
+    for id in ["a", "b", "c"] { board.reads(id, true) }
+    for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
+    board.reads("a", false)
+    board.isGone("b")
+    board.reads("c", false)
+    #expect(lists == ["Needs you": ["c"], "Claude is working": ["a", "b"]])
+    #expect(board.isUnfolded(try held("a")))
+    #expect(!board.isUnfolded(try held("b")))
+    // It waited for you anyway, so it folds as usual once Claude has it.
+    try change("c") { $0.status = .needsAgent }
+    #expect(!board.isUnfolded(try held("c")))
   }
 
   @Test func `one card you read and one you write on both stay`() throws {
