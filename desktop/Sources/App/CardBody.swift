@@ -92,10 +92,10 @@ private struct CardText: View {
   @Environment(\.isPicture) private var isPicture
 
   var body: some View {
-    let talk = Talk(item, earlier: window.board.earlier(item.id))
+    let talk = window.board.talk(on: item)
     // Each message takes memory, so of many only those in sight are built. A
     // stack that does so doesn't know its height; but so many fill any card.
-    let isLong = talk.shown.count > Talk.step && !isPicture
+    let isLong = window.board.isLongTalk(item.id) && !isPicture
     Scroller(most: most, isFull: isLong) {
       if isLong {
         LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }

@@ -16,7 +16,7 @@ struct Conversation: View {
     }
     if talk.folded > 0 {
       Button {
-        window.board.showEarlier(item.id)
+        window.board.showEarlier(item)
       } label: {
         small("Show earlier (\(talk.folded))").contentShape(.rect)
       }

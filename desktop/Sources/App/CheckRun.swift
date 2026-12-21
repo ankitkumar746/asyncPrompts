@@ -114,7 +114,7 @@ final class CheckRun {
     case ("keep open", let item?): await board.keepOpen(item.id)
     case ("fold", let item?): board.fold(item.id)
     case ("details", let item?): board.foldDetails(item.id)
-    case ("earlier", let item?): board.showEarlier(item.id)
+    case ("earlier", let item?): board.showEarlier(item)
     case ("web page", let item?): await board.openWebPage(from: item.id)
     default: return "unknown"
     }

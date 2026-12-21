@@ -20,7 +20,9 @@ import Observation
   /// Of the cards that don't wait for the human; those are always open.
   private var unfolded: Set<String> = []
   private var details: Set<String> = []
-  private var earlier: [String: Int] = [:]
+  /// The first message shown of a conversation (see `Talk`).
+  private var talkStart: [String: Int] = [:]
+  private var longTalks: Set<String> = []
 
   public func isUnfolded(_ item: Item) -> Bool {
     item.status == .needsHuman || unfolded.contains(item.id) || held?.id == item.id
@@ -37,15 +39,22 @@ import Observation
   public func hasDetailsOpen(_ id: String) -> Bool { details.contains(id) }
   public func foldDetails(_ id: String) { details.formSymmetricDifference([id]) }
 
-  /// How many earlier messages are shown (see `Talk`).
-  public func earlier(_ id: String) -> Int { earlier[id] ?? 0 }
-  public func showEarlier(_ id: String) { earlier[id, default: 0] += Talk.step }
+  public func talk(on item: Item) -> Talk { Talk(item, from: talkStart[item.id]) }
+  public func showEarlier(_ item: Item) {
+    guard let first = talk(on: item).firstOfNextStep else { return }
+    talkStart[item.id] = first
+    if talk(on: item).shown.count > Talk.step { longTalks.insert(item.id) }
+  }
+  /// More than one step was shown when you last opened more of it. New messages
+  /// don't change that: a long one is built in another way, and would jump.
+  public func isLongTalk(_ id: String) -> Bool { longTalks.contains(id) }
 
   /// Another project is shown, or none.
   public func forget() {
     unfolded = []
     details = []
-    earlier = [:]
+    talkStart = [:]
+    longTalks = []
     held = nil
     inUse = nil
     webTrouble = [:]

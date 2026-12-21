@@ -65,18 +65,48 @@ import Testing
     #expect(!board.isUnfolded(try held("a")))
   }
 
-  @Test func `earlier messages come in steps, and all is folded again after forget`() throws {
-    load(try TestDesk.card("a"))
+  @Test func `earlier messages come in steps and stay, and all is folded again after forget`()
+    throws
+  {
+    func say(_ seqs: ClosedRange<Int>) -> [Message] {
+      seqs.map { Message(id: "m\($0)", seq: $0, author: .agent, event: .reply, at: $0, text: "x") }
+    }
+    load(try TestDesk.card("a") { $0.thread = say(0...50) })
     board.foldDetails("a")
-    board.showEarlier("a")
-    board.showEarlier("a")
+    board.showEarlier(try held("a"))
+    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(30...50))
+    try change("a") { $0.thread += say(51...53) }
+    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(30...53))
+    board.showEarlier(try held("a"))
+    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(10...53))
+    for _ in 1...3 { board.showEarlier(try held("a")) }
+    #expect(board.talk(on: try held("a")).folded == 0)
     #expect(board.hasDetailsOpen("a"))
-    #expect(board.earlier("a") == 2 * Talk.step)
     board.use("a")
     board.forget()
     #expect(!board.hasDetailsOpen("a"))
-    #expect(board.earlier("a") == 0)
+    #expect(board.talk(on: try held("a")).shown.map(\.seq) == [53])
     #expect(board.inUse == nil)
+  }
+
+  @Test func `whether a conversation is long is settled when you open more of it`() throws {
+    func say(_ seqs: ClosedRange<Int>) -> [Message] {
+      seqs.map { Message(id: "m\($0)", seq: $0, author: .agent, event: .reply, at: $0, text: "x") }
+    }
+    load(
+      try TestDesk.card("a") { $0.thread = say(0...Talk.step) },
+      try TestDesk.card("b") { $0.thread = say(0...Talk.step + 1) })
+    #expect(!board.isLongTalk("b"))
+    board.showEarlier(try held("a"))
+    board.showEarlier(try held("b"))
+    #expect(!board.isLongTalk("a"))
+    #expect(board.isLongTalk("b"))
+    // Built in another way, the text you read would jump.
+    try change("a") { $0.thread += say(Talk.step + 1...Talk.step + 9) }
+    #expect(board.talk(on: try held("a")).shown.count > Talk.step)
+    #expect(!board.isLongTalk("a"))
+    board.forget()
+    #expect(!board.isLongTalk("b"))
   }
 
   // MARK: the list

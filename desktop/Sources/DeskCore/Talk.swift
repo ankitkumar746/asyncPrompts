@@ -8,16 +8,21 @@ public struct Talk: Equatable {
   public let shown: [Message]
   /// How many earlier ones are still folded.
   public let folded: Int
+  /// Where the conversation begins (`from`) once one more step is shown.
+  public let firstOfNextStep: Int?
 
-  /// `earlier`: how many of the earlier ones to show, the newest first.
-  public init(_ item: Item, earlier: Int = 0) {
+  /// `from`: the `seq` of the first earlier message to show. Not how many: then
+  /// each new message would take the oldest away, and move what you read.
+  public init(_ item: Item, from first: Int? = nil) {
     let said = item.thread.dropFirst().filter { !$0.isSilent && !item.isOpenProposal($0) }
     let latest = [said.last { $0.author == .human }, said.last { $0.author == .agent }]
       .compactMap { $0?.seq }
-    let before = said.filter { !latest.contains($0.seq) }
-    let opened = Set(before.suffix(earlier).map(\.seq) + latest)
-    shown = said.filter { opened.contains($0.seq) }
+    let isShown = { (message: Message) in
+      latest.contains(message.seq) || first.map { message.seq >= $0 } == true
+    }
+    shown = said.filter(isShown)
     folded = said.count - shown.count
+    firstOfNextStep = said.filter { !isShown($0) }.suffix(Self.step).first?.seq
   }
 }
 

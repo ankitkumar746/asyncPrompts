@@ -87,7 +87,8 @@ struct MarkdownView: View {
 
 nonisolated private struct IsInLazyStackKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
-  /// Set it on what a lazy stack holds, for the `MarkdownView`s in there.
+  /// Set it on what a lazy stack holds, for the `MarkdownView`s in there. One that stands
+  /// in a row or a narrower stack hears it too, but the hub keeps those texts short.
   var isInLazyStack: Bool {
     get { self[IsInLazyStackKey.self] }
     set { self[IsInLazyStackKey.self] = newValue }

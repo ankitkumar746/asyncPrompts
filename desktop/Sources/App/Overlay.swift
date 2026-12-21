@@ -46,6 +46,8 @@ struct Overlay: View {
     .frame(width: size.width, height: size.height)
     .environment(\.colorScheme, .light).buttonStyle(.plain)
     .linkTips { window.namedLink = $0 }
+    // Only a card opens links, and only those it looked at first (`CardBody`).
+    .environment(\.openURL, OpenURLAction { _ in .discarded })
     .accessibilityAction(.escape) { window.close() }
   }
 }

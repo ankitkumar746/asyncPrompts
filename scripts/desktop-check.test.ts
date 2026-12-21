@@ -868,8 +868,12 @@ describe("the cards' window", () => {
     }, 20_000);
     // While it comes, the app holds it as the hub's message, as JSON and as a file.
     const { memory: arriving } = await driven.state();
-    await pause(8000); // macOS takes back what is no longer used a little later
-    const { memory: settled } = await driven.state();
+    // macOS takes back what is no longer used a little later.
+    let settled = arriving;
+    for (let i = 0; i < 30 && settled >= 50; i++) {
+      await pause(1000);
+      settled = (await driven.state()).memory;
+    }
     const mb = [arriving, settled].map((memory) => memory.toFixed(1));
     console.log(
       `memory with a picture of 5 MB and a long text: ${mb[0]} MB as it came, then ${mb[1]}`,
@@ -884,7 +888,27 @@ describe("the cards' window", () => {
     await driven.tell('click');
     client.close();
     await show('window');
-  }, 60_000);
+  }, 90_000);
+
+  const scrollIn = (id: string) => async (points: number) => {
+    await driven.tell('wheel', { card: id, text: `${points}` });
+    await pause(60);
+  };
+  // The text without the edges that fade: rows with something dark, the others empty.
+  const textInSight = async () => {
+    const { rows, width } = await list();
+    return rows.slice(390, 1070).map((row) => {
+      const part = row.subarray(64 * (row.length / width), 1500 * (row.length / width));
+      return part.some((value, i) => i % 4 === 1 && value < 150) ? part : undefined;
+    });
+  };
+  // Two pixels a point.
+  const isMovedBy = (points: number, before: Row[], after: Row[]) => {
+    const pairs = before.map((row, y) => [row, after[y + 2 * points]] as const);
+    const inSight = pairs.filter(([a], y) => a && after.length > y + 2 * points);
+    const same = inSight.filter(([a, b]) => a && b?.equals(a));
+    return inSight.length > 100 && same.length > 0.95 * inSight.length;
+  };
 
   it('moves a long conversation by just as much as you scroll', async () => {
     const { client } = await ask('talk', [card('talk')]);
@@ -906,31 +930,13 @@ describe("the cards' window", () => {
     await state((now) => expect(now.whole).toEqual(['talk']));
     for (let i = 0; i < 4; i++) await driven.tell('earlier', { card: 'talk' });
     await pause(500);
-    const scroll = async (points: number) => {
-      await driven.tell('wheel', { card: 'talk', text: `${points}` });
-      await pause(60);
-    };
+    const scroll = scrollIn('talk');
     for (let i = 0; i < 40; i++) await scroll(400);
-    // The text without the edges that fade: rows with something dark, the others empty.
-    const text = async () => {
-      const { rows, width } = await list();
-      return rows.slice(390, 1070).map((row) => {
-        const part = row.subarray(64 * (row.length / width), 1500 * (row.length / width));
-        return part.some((value, i) => i % 4 === 1 && value < 150) ? part : undefined;
-      });
-    };
-    // Two pixels a point.
-    const isMovedBy = (points: number, before: Row[], after: Row[]) => {
-      const pairs = before.map((row, y) => [row, after[y + 2 * points]] as const);
-      const inSight = pairs.filter(([a], y) => a && after.length > y + 2 * points);
-      const same = inSight.filter(([a, b]) => a && b?.equals(a));
-      return inSight.length > 100 && same.length > 0.95 * inSight.length;
-    };
     const off: number[] = [];
-    let before = await text();
+    let before = await textInSight();
     for (let i = 0; i < 60; i++) {
       await scroll(-40);
-      const after = await text();
+      const after = await textInSight();
       if (!isMovedBy(40, before, after)) off.push(i);
       before = after;
     }
@@ -938,6 +944,43 @@ describe("the cards' window", () => {
     client.close();
     await show('window');
   }, 60_000);
+
+  it.each([
+    // The oldest that are shown stand in the list as one row for each paragraph.
+    { id: 'news', said: 60, isLong: (i: number) => i >= 15 && i <= 30, up: 25 },
+    // Of more than 20 only those in sight are built.
+    { id: 'few', said: 17, isLong: (i: number) => i % 4 === 0, up: 25 },
+  ])(
+    'leaves a conversation of $said messages where you read it when Claude writes',
+    async ({ id, said, isLong, up }) => {
+      const { client } = await ask(id, [card(id)]);
+      const say = (text: string) => call(client, join(dir, id), 'reply', { item_id: id, text });
+      const long = Array.from({ length: 25 }, (_, k) => `Part ${k} ${'of a long one '.repeat(k)}`);
+      for (let i = 1; i <= said; i++) {
+        await say(isLong(i) ? `Message ${i}\n\n${long.join('\n\n')}` : `Message ${i}`);
+      }
+      await show(id);
+      await state((now) => expect(now.whole).toEqual([id]));
+      for (let i = 0; i < 2; i++) await driven.tell('earlier', { card: id });
+      await pause(500);
+      const scroll = scrollIn(id);
+      for (let i = 0; i < 60; i++) await scroll(400);
+      for (let i = 0; i < up; i++) await scroll(-40);
+      const before = await textInSight();
+      const moved: number[] = [];
+      for (let i = 1; i <= 8; i++) {
+        const { cardsHeard } = await driven.state();
+        await say(`New message ${i}`);
+        await state((now) => expect(now.cardsHeard).toBeGreaterThan(cardsHeard));
+        await pause(300);
+        if (!isMovedBy(0, before, await textInSight())) moved.push(i);
+      }
+      expect(moved).toEqual([]);
+      client.close();
+      await show('window');
+    },
+    60_000,
+  );
 
   it('shows a card with 500 messages and one with a large picture', async () => {
     const picture = join(folder, 'large.png');
