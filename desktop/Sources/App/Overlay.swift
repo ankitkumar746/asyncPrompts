@@ -22,7 +22,7 @@ struct Overlay: View {
     let isStack = window.board.arrangement == .stack
     let headline = Headline(
       desk, hub: window.hub, isLoaded: window.visit.isLoaded,
-      in: window.board.arrangement, isStackEmpty: isStack && window.board.slots.isEmpty)
+      in: window.board.arrangement, isEmpty: window.board.isEmpty)
     ZStack(alignment: .top) {
       Color.black.opacity(0.001).onTapGesture {
         // The first click of a double-click may have sent a taller card that lay here.
@@ -62,7 +62,7 @@ struct Overlay: View {
       }
       .padding(.bottom, floor).read(first: 1)
       HStack {
-        DockIcons(desk: desk).padding(.leading, left)
+        DockIcons().padding(.leading, left)
         Spacer()
       }
       .frame(maxHeight: .infinity).read(first: 2)

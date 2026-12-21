@@ -94,6 +94,18 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       for (const name of names) {
         await hover(await middle(name));
         await state((now) => expect(now.tip).toBe(name));
+        await until(async () => {
+          // The box is there, close by, and in the window.
+          const { spots } = await driven.state();
+          const [x = 0, y = 0, width = 0, height = 0] = spots[name] ?? [];
+          const [left = 0, top = 0, wide = 0, high = 0] = spots.box ?? [];
+          expect(left - (x + width)).toBeLessThan(20);
+          expect(x - (left + wide)).toBeLessThan(20);
+          expect(top - (y + height)).toBeLessThan(20);
+          expect(y - (top + high)).toBeLessThan(20);
+          expect(wide).toBeGreaterThan(40);
+          expect(left).toBeGreaterThanOrEqual(0);
+        });
       }
       await hover();
       await state((now) => expect(now.tip).toBeUndefined());
@@ -155,11 +167,18 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       await show('boxes land', [card('a'), card('b')]);
       const [before = 0] = (await driven.state()).landed;
       await driven.tell('write', { card: 'a', text: 'Yes.' });
-      await driven.tell('send', { card: 'a' });
-      await state((now) => expect(now.flying).toBe(1));
-      expect((await driven.state()).landed[0]).toBe(before);
-      await state((now) => expect(now).toMatchObject({ flying: 0, working: ['a'] }));
-      expect((await driven.state()).landed[0]).toBe(before + 1);
+      await key('command return');
+      const seen: AppState[] = [];
+      await until(async () => {
+        // As often as it answers, from the send until well after the landing.
+        for (let i = 0; i < 20; i++) seen.push(await driven.state());
+        expect(seen.at(-1)).toMatchObject({ flying: 0, working: ['a'] });
+        expect(seen.at(-1)?.landed[0]).toBe(before + 1);
+      });
+      expect(seen.some(({ flying }) => flying === 1)).toBe(true);
+      // The number shown rises with the landing, and not before.
+      expect(seen.filter((now) => now.counts[0] !== (now.landed[0] ?? 0) - before)).toEqual([]);
+      expect(seen.at(-1)?.counts).toEqual([1, 0]);
       // Closed in the middle of it, nothing is left in the air.
       await driven.tell('write', { card: 'b', text: 'Yes.' });
       await driven.tell('send', { card: 'b' });
@@ -195,6 +214,12 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       expect((await driven.state()).stack[0]).toBe('a front');
       await click(button);
       await state((now) => expect(now.isChoosing).toBe(true));
+      // The wheel moves nothing below it.
+      const wheel = { by: -40, across: 0, steps: 6, glide: 0, wheel: true };
+      const beside = { x: button.x + 500, y: button.y + 200 };
+      expect(await driven.tell('swipe', { swipe: { ...beside, ...wheel } })).toBe('true');
+      await pause(200);
+      expect((await driven.state()).stack[0]).toBe('a front');
       await click({ x: button.x + 700, y: button.y + 300 });
       await state((now) => expect(now).toMatchObject({ isChoosing: false, isOpen: true }));
       await click(button);

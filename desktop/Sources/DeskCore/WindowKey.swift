@@ -49,6 +49,8 @@ public enum WindowKey: Equatable, Sendable {
       return
     }
     switch key {
+    // Held down, it would go back and then close the window.
+    case .escape where isRepeat: self = .ignored
     case .escape: self = arrangement.isHome ? .close : .back
     case .r where command: self = isRepeat ? .ignored : .reload
     // Held down, it would send whatever is typed next.

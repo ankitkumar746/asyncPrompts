@@ -12,10 +12,10 @@ public struct Headline: Equatable, Sendable {
     self.instead = instead
   }
 
-  /// `isStackEmpty` counts only for the stack.
+  /// `isEmpty`: see `Board`; not needed for all cards.
   @MainActor public init(
     _ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool, in arrangement: Arrangement = .all,
-    isStackEmpty: Bool = false
+    isEmpty: Bool = false
   ) {
     let cards = desk.needs + desk.working + desk.resolved
     var note = TabStatus(hub: hub).note
@@ -42,19 +42,18 @@ public struct Headline: Equatable, Sendable {
         project?.unreadable == true
         ? "The saved cards of this project can't be read."
         : isLoaded ? "No cards here yet." : "Loading the cards…"
-    } else if !arrangement.isHome {
-      let list = arrangement == .working ? desk.working : desk.resolved
-      if !list.contains(where: desk.shows) {
-        instead = list.isEmpty ? "Nothing here right now." : "No cards with this priority."
-      }
-    } else if arrangement == .stack {
-      guard isStackEmpty else { return }
+    } else if arrangement == .all {
+      if !cards.contains(where: desk.shows) { instead = "No cards with this priority." }
+    } else if isEmpty {
+      let (list, empty) =
+        switch arrangement {
+        case .working: (desk.working, "Nothing here right now.")
+        case .resolved: (desk.resolved, "Nothing here right now.")
+        case .stack, .all: (desk.needs, "You are all caught up.")
+        }
       instead =
         !isLoaded
-        ? "Loading the cards…"
-        : desk.needs.isEmpty ? "You are all caught up." : "No cards with this priority."
-    } else if !cards.contains(where: desk.shows) {
-      instead = "No cards with this priority."
+        ? "Loading the cards…" : list.isEmpty ? empty : "No cards with this priority."
     }
   }
 

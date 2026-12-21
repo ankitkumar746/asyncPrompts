@@ -142,9 +142,8 @@ extension Board {
     if case .sent(let id, _) = cause {
       isWorthShowing = true
       flies =
-        hasMoved
-        && (arrangement == .stack
-          ? front == id : seen.contains(id) && (writing == nil || writing == id))
+        arrangement == .stack
+        ? front == id : hasMoved && seen.contains(id) && (writing == nil || writing == id)
     }
     if isWorthShowing {
       stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies))

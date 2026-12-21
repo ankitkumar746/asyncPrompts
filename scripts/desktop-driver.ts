@@ -70,6 +70,8 @@ export interface AppState {
   isChoosing: boolean;
   /** How often one ran along the line above the Dock. */
   waves: number;
+  /** The numbers on the hourglass and on the tick. */
+  counts: number[];
   /** Cards that landed on the hourglass, and on the tick. */
   landed: number[];
   flying: number;

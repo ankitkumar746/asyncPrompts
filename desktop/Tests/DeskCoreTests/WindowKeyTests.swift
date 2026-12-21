@@ -31,6 +31,7 @@ import Testing
   ) {
     #expect(key(.escape, in: cards) == .back)
     #expect(key(.escape, in: cards, typing: true) == .back)
+    #expect(key(.escape, in: cards, isRepeat: true) == .ignored)  // else it closes the window too
     for pressed in Self.moving + [.enter, .digit(1)] {
       #expect(key(pressed, in: cards) == key(pressed, in: .all))
     }

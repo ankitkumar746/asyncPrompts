@@ -68,11 +68,12 @@ private struct Tip: View {
     let isBeside = spot == .working || spot == .resolved
     Group {
       if spot == .project {
-        project.alignmentGuide(.leading) { _ in -place.minX }
+        project.spot(.box, in: window).alignmentGuide(.leading) { _ in -place.minX }
           .alignmentGuide(.top) { _ in -(place.maxY + 15) }
       } else {
         Text(verbatim: spot.words).font(Type.ui(13.5, 500))
           .padding(.horizontal, 12).padding(.vertical, 7).tipBox().allowsHitTesting(false)
+          .spot(.box, in: window)
           .alignmentGuide(.leading) { isBeside ? -(place.maxX + 12) : $0.width / 2 - place.midX }
           .alignmentGuide(.top) { isBeside ? $0.height / 2 - place.midY : -(place.maxY + 17) }
       }
@@ -81,25 +82,27 @@ private struct Tip: View {
   }
 
   private var project: some View {
-    let path = desk.projects.first { $0.key == desk.current }?.path ?? ""
+    let path = desk.projects.first { $0.key == desk.current }?.path
     let isCopied = window.tips.isCopied
     return VStack(alignment: .leading, spacing: 7) {
       Text(verbatim: spot.words).font(Type.ui(13.5, 600))
-      HStack(spacing: 12) {
-        Text(verbatim: shortPath(path)).font(Type.mono(13)).foregroundStyle(Type.ink2)
-        Button {
-          window.tips.copy(path)
-        } label: {
-          Label(
-            isCopied ? "Copied" : "Copy full path",
-            systemImage: isCopied ? "checkmark" : "doc.on.doc"
-          )
-          .font(Type.ui(13, 500)).foregroundStyle(Type.blue).contentShape(.rect)
+      if let path {
+        HStack(spacing: 12) {
+          Text(verbatim: shortPath(path)).font(Type.mono(13)).foregroundStyle(Type.ink2)
+          Button {
+            window.tips.copy(fullPath(path))
+          } label: {
+            Label(
+              isCopied ? "Copied" : "Copy full path",
+              systemImage: isCopied ? "checkmark" : "doc.on.doc"
+            )
+            .font(Type.ui(13, 500)).foregroundStyle(Type.blue).contentShape(.rect)
+          }
         }
+        .lineLimit(1)
       }
-      .lineLimit(1)
     }
-    .padding(.horizontal, 14).padding(.vertical, 11).tipBox().spot(.projectBox, in: window)
+    .padding(.horizontal, 14).padding(.vertical, 11).tipBox()
   }
 }
 

@@ -86,6 +86,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     parts?.sight.end()
     stage?.cleared()
     parts?.tips.hide()
+    if isChecking { parts?.tips.pasteboard.releaseGlobally() }
     panel.delegate = nil
     panel.onKey = nil
     panel.onSwipe = nil

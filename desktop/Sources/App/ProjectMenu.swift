@@ -29,7 +29,7 @@ struct ProjectMenu: View {
         RoundedRectangle(cornerRadius: 12)
           .fill(Type.paper.shadow(.drop(color: .black.opacity(0.45), radius: 24, y: 14)))
       )
-      .offset(x: place.minX, y: top)
+      .spot(.menu, in: window).offset(x: place.minX, y: top)
       .accessibilityElement(children: .contain).accessibilityLabel("Projects")
       .accessibilityAddTraits(.isModal)
     }
@@ -37,6 +37,10 @@ struct ProjectMenu: View {
 
   private var rows: some View {
     VStack(spacing: 2) { ForEach(desk.projects, id: \.key, content: row) }.padding(6)
+  }
+
+  private func state(of project: ProjectSummary) -> String {
+    project.unreadable ? "can't be read" : "up to date"
   }
 
   private func row(_ project: ProjectSummary) -> some View {
@@ -58,7 +62,7 @@ struct ProjectMenu: View {
             .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24)
             .background(Type.blue, in: .capsule)
         } else {
-          Text(verbatim: project.unreadable ? "can't be read" : "up to date").font(Type.ui(12.5))
+          Text(verbatim: state(of: project)).font(Type.ui(12.5))
             .foregroundStyle(Type.ink3).fixedSize()
         }
       }
@@ -68,7 +72,8 @@ struct ProjectMenu: View {
     .accessibilityLabel(
       Text(
         verbatim: project.needs > 0
-          ? "\(project.name), \(project.needs) waiting for you" : "\(project.name), up to date")
+          ? "\(project.name), \(project.needs) waiting for you"
+          : "\(project.name), \(state(of: project))")
     )
     .accessibilityAddTraits(isOn ? .isSelected : [])
   }

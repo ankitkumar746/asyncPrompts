@@ -18,6 +18,8 @@ final class StackStage: Stage {
   private var sent: [String: Picture] = [:]
   /// What is left to do for the turn that began last.
   private var turning: FrameSteps?
+  /// The sent card that flies once that turn begins.
+  private var next: String?
   /// That turn, until its pictures have played.
   private var playing: StackMove?
   /// Whose screen says when a frame begins.
@@ -36,6 +38,7 @@ final class StackStage: Stage {
 
   func willSend(_ item: Item) {
     guard window.visit.isOpen else { return }
+    window.sends(item)
     if board.arrangement != .stack {
       sent[item.id] = window.places[.card(item.id)].flatMap { place in
         whole(item, style: .listed, width: place.width).map { Picture(picture: $0, place: place) }
@@ -45,7 +48,10 @@ final class StackStage: Stage {
     }
   }
 
-  func stays(_ id: String) { sent[id] = nil }
+  func stays(_ id: String) {
+    sent[id] = nil
+    window.arrived(id)
+  }
 
   func cleared() {
     sent = [:]
@@ -58,6 +64,8 @@ final class StackStage: Stage {
   func finish() {
     turning?.cancel()
     turning = nil
+    if let next { window.arrived(next) }
+    next = nil
     motion.endFlip()
     showRealCards()
   }
@@ -72,7 +80,11 @@ final class StackStage: Stage {
 
   func moved(_ move: StackMove) {
     let leave = flight(in: move)
-    if let playing, move.leavesAlone(playing) { return showReply(in: move) }
+    if leave == nil, case .sent(let id, _) = move.cause { window.arrived(id) }
+    if let playing, move.leavesAlone(playing) {
+      leave?()
+      return showReply(in: move)
+    }
     finish()
     guard window.visit.isOpen else { return }
     // When the project opens, or a card leaves with the cursor, nothing moves.
@@ -81,12 +93,14 @@ final class StackStage: Stage {
       return
     }
     if move.before.first?.item.id == move.after.first?.item.id {
+      leave?()
       showReply(in: move)
       return
     }
     // The old card is still there for a frame or two; no letter must reach it.
     window.releaseField()
     if !window.isCalm() {
+      if leave != nil, case .sent(let id, _) = move.cause { next = id }
       turn(move, with: leave)
     } else if let leave {
       leave()
@@ -109,16 +123,20 @@ final class StackStage: Stage {
       guard let place = placeInSight(of: id) else { return nil }
       card.place = place
     }
-    return { [self] in goes(card, to: status == .resolved ? .resolved : .working) }
+    return { [self] in goes(id, card, to: status == .resolved ? .resolved : .working) }
   }
 
   /// A card flies to one of the icons at the left.
-  private func goes(_ card: Picture, to icon: WindowParts.Spot) {
+  private func goes(_ id: String, _ card: Picture, to icon: WindowParts.Spot) {
+    next = nil
     if window.isCalm() {
       motion.fade(card.picture, at: card.place)
+      window.arrived(id)
     } else if let place = window.places[icon] {
       motion.suck(card.picture, from: card.place, to: CGPoint(x: place.midX, y: place.midY))
-      window.flies(to: icon, in: Motion.suckTime)
+      window.flies(id, to: icon, in: Motion.suckTime)
+    } else {
+      window.arrived(id)
     }
   }
 

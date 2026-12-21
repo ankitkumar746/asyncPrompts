@@ -4,27 +4,25 @@ import SwiftUI
 /// At the left edge: the cards Claude works on and the closed ones. Sent cards fly
 /// here. A press lists what is in them, another one goes back.
 struct DockIcons: View {
-  let desk: Desk
   @Environment(WindowParts.self) private var window
 
   var body: some View {
     VStack(spacing: 12) {
-      icon(.working, .working, desk.working) {
+      icon(.working, .working) {
         Hourglass(turns: window.turns, isCalm: window.isCalm())
       }
-      icon(.resolved, .resolved, desk.resolved) {
+      icon(.resolved, .resolved) {
         Tick(count: window.ticks, isCalm: window.isCalm())
       }
     }
   }
 
   private func icon(
-    _ list: Arrangement, _ spot: WindowParts.Spot, _ cards: [Item],
+    _ list: Arrangement, _ spot: WindowParts.Spot,
     @ViewBuilder picture: () -> some View
   ) -> some View {
     let isOn = window.board.arrangement == list
-    // One that is still on its way counts when it lands.
-    let count = max(0, cards.count(where: desk.shows) - window.flying[spot, default: 0])
+    let count = window.count(in: list)
     return Button {
       window.toggle(list)
     } label: {

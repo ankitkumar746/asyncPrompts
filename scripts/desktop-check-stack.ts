@@ -586,12 +586,13 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         console.log(
           `memory in a window ${name}: ${mb(rest)} never opened, ${mb(open.memory)} open, ${mb(during)} in a flip or a send, ${mb(after.memory)} after it, ${mb(later.memory)} later; processor while still ${used.toFixed(3)} s`,
         );
-        most[name] = Math.max(open.memory, during, after.memory, later.memory);
+        // Without what macOS takes for any app: 12 MB, or 16 for hours.
+        most[name] = Math.max(open.memory, during, after.memory, later.memory) - rest;
         still[name] = used;
       }
       await driven.tell('resize', { text: '' });
       for (let i = 0; i < 2; i++) await driven.tell('click'); // a new window
-      for (const [name, memory] of Object.entries(most)) expect(memory, name).toBeLessThan(50);
+      for (const [name, memory] of Object.entries(most)) expect(memory, name).toBeLessThan(38);
       for (const [name, used] of Object.entries(still)) expect(used, name).toBeLessThan(0.05);
     });
 

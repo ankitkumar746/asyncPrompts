@@ -118,15 +118,9 @@ final class CheckRun {
       item.isBrief = true
       item.options = nil
       desk.current.map { board.apply(.card(project: $0, item)) }
-    case ("resolve elsewhere", var item?):
-      // As when you agree on the web page.
-      item.status = .resolved
-      item.resolution.state = .resolved
-      item.resolution.by = .human
-      item.resolution.at = item.updatedAt
-      item.version += 1
-      desk.current.map { board.apply(.card(project: $0, item)) }
-    case ("watch memory", _): memory = MemoryWatch()
+    case ("watch memory", _):
+      _ = memory?.end()
+      memory = MemoryWatch()
     case ("most memory", _):
       defer { memory = nil }
       return String(memory?.end() ?? 0)
@@ -350,6 +344,8 @@ final class CheckRun {
     var isCopied: Bool
     var isChoosing: Bool
     var waves: Int
+    /// The numbers on the hourglass and on the tick.
+    var counts: [Int]
     /// Cards that landed on the hourglass and on the tick, and those in the air.
     var landed: [Int]
     var flying: Int
@@ -369,7 +365,7 @@ final class CheckRun {
   private func state() throws -> String {
     let headline = Headline(
       desk, hub: app.window.hub, isLoaded: app.visit.isLoaded,
-      in: board.arrangement, isStackEmpty: board.slots.isEmpty)
+      in: board.arrangement, isEmpty: board.isEmpty)
     let cards = desk.needs + desk.working + desk.resolved
     let parts = app.window.parts
     func corners(_ place: CGRect) -> [Double] {
@@ -377,7 +373,7 @@ final class CheckRun {
     }
     var spots = Dictionary(
       uniqueKeysWithValues: (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) })
-    spots["box"] = parts?.places[.projectBox].map(corners)
+    spots["box"] = parts?.places[.box].map(corners)
     spots["keys"] = parts?.places[.keys].map(corners)
     let screen = app.window.panel?.screen
     let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
@@ -416,8 +412,9 @@ final class CheckRun {
       projects: desk.projects.map(\.name),
       tip: parts?.tips.shown?.words, isCopied: parts?.tips.isCopied == true,
       isChoosing: parts?.isChoosing == true, waves: parts?.waves ?? 0,
+      counts: parts.map { [$0.count(in: .working), $0.count(in: .resolved)] } ?? [],
       landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
-      flying: parts?.flying.values.reduce(0, +) ?? 0, reach: Double(parts?.reach ?? 0),
+      flying: parts?.flights.count ?? 0, reach: Double(parts?.reach ?? 0),
       under: Double(parts?.under ?? 0), spots: spots,
       aboveDock: Double(dock > 10 ? below - dock : below), memory: Self.memory,
       processor: Self.processor)

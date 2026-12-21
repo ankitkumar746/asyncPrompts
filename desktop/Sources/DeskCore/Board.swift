@@ -171,6 +171,9 @@ import Observation
     return sections.filter { !$0.items.isEmpty && (only == nil || only == $0.title) }
   }
 
+  /// There is no card to see where you look now.
+  public var isEmpty: Bool { arrangement == .stack ? slots.isEmpty : sections.isEmpty }
+
   /// They are no longer in front of you, whatever they were held for.
   func letGoOfAll(where isPast: (String) -> Bool) {
     if let cursor, isPast(cursor) { dropCursor() }
@@ -219,11 +222,20 @@ import Observation
     if isRead {
       hold(id, \.isRead)
       if kept[id] == nil { keep(of: item) }
-    } else if arrangement != .stack, held.contains(where: { $0.id == id && $0.isRead }) {
+    } else if staysListed(item), held.contains(where: { $0.id == id && $0.isRead }) {
       letGo(id, \.isRead)
-      // It may move now, but not close under your eyes. In the stack it would leave
-      // altogether, so there it stays in front until you turn.
+      // It may move now, but not close under your eyes.
       if item.status != .needsHuman { unfolded.insert(id) }
+    }
+  }
+  /// False where a card that you let go of would vanish: in the stack, and in a list
+  /// behind an icon once it belongs elsewhere. There it stays until it is out of sight.
+  private func staysListed(_ item: Item) -> Bool {
+    switch arrangement {
+    case .stack: false
+    case .all: true
+    case .working: item.status == .needsAgent
+    case .resolved: item.status == .resolved
     }
   }
   /// The text of the card is no longer in the window, scrolled or not.

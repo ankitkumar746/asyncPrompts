@@ -622,6 +622,20 @@ import Testing
     #expect(remembered == [.all, .all])
   }
 
+  @Test func `a card you read in the list behind an icon stays when Claude answers`() throws {
+    try load("a")
+    try change("a") { $0.status = .needsAgent }
+    board.toggle(.working)
+    func shown() -> [String] { board.sections.flatMap(\.items).map(\.id) }
+    board.reads("a", true)
+    try change("a") { $0.status = .needsHuman }
+    #expect(shown() == ["a"])
+    board.reads("a", false)  // back at its top: it would vanish while you look at it
+    #expect(shown() == ["a"])
+    board.isGone("a")
+    #expect(shown() == [])
+  }
+
   @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws {
     try load("ab")
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
@@ -638,8 +652,16 @@ import Testing
   @Test func `the lists behind the icons say what they are, and when they are empty`() throws {
     desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 1)]))
     try load("ab")
-    func headline(_ list: Arrangement) -> Headline {
-      Headline(desk, hub: .live, isLoaded: true, in: list)
+    func headline(_ list: Arrangement, isLoaded: Bool = true) -> Headline {
+      board.show(list)
+      return Headline(
+        desk, hub: .live, isLoaded: isLoaded, in: list, isEmpty: board.sections.isEmpty)
+    }
+    #expect(headline(.working, isLoaded: false).instead == "Loading the cards…")
+    func headlineNow() -> String? {
+      Headline(
+        desk, hub: .live, isLoaded: true, in: board.arrangement, isEmpty: board.sections.isEmpty
+      ).instead
     }
     #expect(headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now."))
     #expect(headline(.resolved) == Headline(title: "Resolved", instead: "Nothing here right now."))
@@ -647,12 +669,18 @@ import Testing
     #expect(headline(.working) == Headline(title: "Claude is working"))
     desk.filter = [1]
     #expect(headline(.working).instead == "No cards with this priority.")
+    // One you write on is still shown, though it waits for you again.
+    desk.filter = []
+    #expect(headline(.working).instead == nil)
+    board.write("Half a tho", on: try held("b"))
+    try change("b") { $0.status = .needsHuman }
+    #expect(headlineNow() == nil)
   }
 
   @Test func `says why the stack is empty`() throws {
     func words(isLoaded: Bool = true) -> String? {
       Headline(
-        desk, hub: .live, isLoaded: isLoaded, in: .stack, isStackEmpty: board.slots.isEmpty
+        desk, hub: .live, isLoaded: isLoaded, in: .stack, isEmpty: board.slots.isEmpty
       ).instead
     }
     desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 1)]))

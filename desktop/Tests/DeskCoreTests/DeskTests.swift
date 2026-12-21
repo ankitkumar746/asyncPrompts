@@ -705,6 +705,29 @@ private let shop = "shop"
       desk.errors["a"] == "This card can't take that any more. It may be closed or full.")
   }
 
+  @Test func `a closed card comes brief; its texts stay in sight until it is whole`() async throws {
+    let open = try card("a") { $0.body = "What you read" }
+    load([open, try card("b")])
+    desk.onScreen = ["a"]
+    for id in ["a", "b"] {
+      desk.apply(.card(project: shop, try card(of: "brief", id, version: 2) { $0.title = "New" }))
+    }
+    let shown = try #require(desk.resolved.first { $0.id == "a" })
+    #expect(shown.body == "What you read" && shown.thread == open.thread && !shown.isBrief)
+    #expect(shown.title == "New" && shown.version == 2)
+    // Out of sight, the texts would only take memory.
+    #expect(desk.resolved.first { $0.id == "b" }?.isBrief == true)
+    #expect(hub.cardsAsked == ["a"])
+    let whole = try card("a", version: 2) {
+      $0.status = .resolved
+      $0.body = "And what came last"
+    }
+    hub.reply(String(decoding: try JSONEncoder().encode(whole), as: UTF8.self))
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(desk.resolved.first { $0.id == "a" }?.body == "And what came last")
+    #expect(hub.cardsAsked == ["a"])
+  }
+
   @Test func `a failure goes when the card is closed`() async throws {
     load([try card("a")])
     desk[draft: "a"].text = "Yes"

@@ -34,8 +34,8 @@ import SwiftUI
     /// The room of the stack, below the edges of the cards behind.
     case stack
     case front, working, resolved
-    /// What an info box explains, and the project's own box.
-    case info(InfoSpot), projectBox
+    /// What an info box explains, the box itself, and the list of projects.
+    case info(InfoSpot), box, menu
     /// The keys that work here, at the bottom.
     case keys
     /// A card in the list.
@@ -58,11 +58,13 @@ import SwiftUI
   }
   /// How often the cards were asked for again; each time a wave runs.
   private(set) var waves = 0
-  /// Sent cards on their way to an icon, and how many have landed there.
-  private(set) var flying: [Spot: Int] = [:]
+  /// Cards being sent, by where they were: they count there until they land.
+  private var sent: [String: Item.Status] = [:]
+  /// Those in the air.
+  @ObservationIgnored private(set) var flights: [String: Task<Void, Never>] = [:]
+  /// How many have landed on each icon.
   private(set) var turns = 0
   private(set) var ticks = 0
-  @ObservationIgnored private var flights: [Task<Void, Never>] = []
   /// The option picked last with a key, to bring into sight.
   var pickedByKey: String?
   /// Takes the cursor out of its field, which then hands over letters that are
@@ -150,27 +152,36 @@ import SwiftUI
     if hub == .live { waves += 1 }
   }
 
-  /// A card is on its way to an icon, which counts it when it lands.
-  func flies(to icon: Spot, in seconds: Double) {
-    flying[icon, default: 0] += 1
-    flights.append(
-      Task { [weak self] in
-        try? await Task.sleep(for: .seconds(seconds))
-        if !Task.isCancelled { self?.lands(on: icon) }
-      })
+  /// The number on the icon of this list.
+  func count(in list: Arrangement) -> Int {
+    let desk = board.desk
+    let (cards, status) = list == .working ? (desk.working, .needsAgent) : (desk.resolved, Item.Status.resolved)
+    return cards.count { desk.shows($0) && sent[$0.id, default: status] == status }
   }
 
-  private func lands(on icon: Spot) {
-    flying[icon, default: 1] -= 1
-    if icon == .working { turns += 1 } else { ticks += 1 }
-    if flying.values.allSatisfy({ $0 == 0 }) { flights = [] }
+  func sends(_ item: Item) { sent[item.id] = item.status }
+
+  /// It is on its way to an icon, which counts it when it lands.
+  func flies(_ id: String, to icon: Spot, in seconds: Double) {
+    flights[id] = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(seconds))
+      guard !Task.isCancelled, let self else { return }
+      arrived(id)
+      if icon == .working { turns += 1 } else { ticks += 1 }
+    }
+  }
+
+  /// It is where the hub says, or it was not sent after all.
+  func arrived(_ id: String) {
+    flights.removeValue(forKey: id)?.cancel()
+    sent[id] = nil
   }
 
   /// The pictures that flew are gone.
   func landAll() {
-    flights.forEach { $0.cancel() }
-    flights = []
-    if !flying.isEmpty { flying = [:] }
+    flights.values.forEach { $0.cancel() }
+    flights = [:]
+    if !sent.isEmpty { sent = [:] }
   }
 }
 

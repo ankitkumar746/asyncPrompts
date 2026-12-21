@@ -23,7 +23,7 @@ extension CardsWindow {
     guard visit.isOpen else { return true }  // Kept out of sight, it has no use for keys.
     if parts?.isChoosing == true {
       // The list of projects lies over everything else.
-      if Self.key(event) == .escape { parts?.isChoosing = false }
+      if Self.key(event) == .escape, !event.isARepeat { parts?.isChoosing = false }
       return !event.modifierFlags.contains(.command)
     }
     let field = field
@@ -93,14 +93,21 @@ extension CardsWindow {
   func point(at pointer: CGPoint?) {
     guard visit.isOpen, let parts else { return }
     parts.tips.point(
-      at: parts.isChoosing ? nil : pointer, in: parts.infoPlaces, box: parts.places[.projectBox])
+      at: parts.isChoosing ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
   }
 
   // MARK: swipes and the mouse wheel
 
   /// True when it was meant for the stack, not for a text under the pointer.
   func swipe(_ event: NSEvent) -> Bool {
-    guard visit.isOpen, board.arrangement == .stack, parts?.isChoosing != true else { return false }
+    guard visit.isOpen, let parts, let panel else { return false }
+    if parts.isChoosing {
+      // Only the list of projects scrolls, and nothing under it.
+      let place = event.locationInWindow
+      let pointer = CGPoint(x: place.x, y: panel.frame.height - place.y)
+      return parts.places[.menu]?.contains(pointer) != true
+    }
+    guard board.arrangement == .stack else { return false }
     // As the fingers move, whichever way the texts follow them.
     let distance =
       event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
@@ -116,7 +123,7 @@ extension CardsWindow {
       part, by: distance, across: event.scrollingDeltaX, at: event.timestamp,
       overText: isOverText(event.locationInWindow))
     switch meaning {
-    case .flip(let next): parts?.flip(next: next)
+    case .flip(let next): parts.flip(next: next)
     case .passedOn: return false
     case .ignored: break
     }
