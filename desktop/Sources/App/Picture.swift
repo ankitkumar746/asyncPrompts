@@ -1,22 +1,29 @@
 import SwiftUI
 
-private struct IsPictureKey: EnvironmentKey { static let defaultValue = false }
+nonisolated private struct IsPictureKey: EnvironmentKey { static let defaultValue = false }
 extension EnvironmentValues {
-  /// True while a picture is drawn: text fields, scroll views, menus and glass,
-  /// which no picture can hold, are then replaced by plain drawings.
+  /// True while `ImageRenderer` draws a picture: text fields, scroll views, menus,
+  /// glass and AppKit's own views, which it can't draw, are then replaced by plain
+  /// drawings.
   var isPicture: Bool {
     get { self[IsPictureKey.self] }
     set { self[IsPictureKey.self] = newValue }
   }
 }
 
-private struct ScrolledKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private struct SeenTextKey: EnvironmentKey { static let defaultValue: SeenText? = nil }
+private struct PictureRoomKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
 private struct HasPaperKey: EnvironmentKey { static let defaultValue = true }
 extension EnvironmentValues {
-  /// How far the text of the front card is scrolled, for a picture of it.
-  var scrolled: CGFloat {
-    get { self[ScrolledKey.self] }
-    set { self[ScrolledKey.self] = newValue }
+  /// The text of the front card as it is on screen, for a picture of the card.
+  var seenText: SeenText? {
+    get { self[SeenTextKey.self] }
+    set { self[SeenTextKey.self] = newValue }
+  }
+  /// How tall the card in a picture can get, so that no text is drawn which can't be seen.
+  var pictureRoom: CGFloat? {
+    get { self[PictureRoomKey.self] }
+    set { self[PictureRoomKey.self] = newValue }
   }
   /// Whether a picture of a card holds its paper too, or only what is on it.
   var hasPaper: Bool {
@@ -33,15 +40,24 @@ func picture(_ view: some View, scale: CGFloat) -> CGImage? {
   return renderer.cgImage
 }
 
+/// What can be seen of a text that is scrolled.
+struct SeenText {
+  let image: CGImage
+  let size: CGSize
+  let hasMoreBelow: Bool
+}
+
 /// As tall as its content, up to `most`, or to the room it is given; then it
 /// scrolls, and an edge with more behind it fades.
 struct Scroller<Content: View>: View {
   var most: CGFloat?
   /// As tall as it may get, whatever is in it.
   var isFull = false
+  /// Told when the text leaves its top, and when it is back there.
+  var onScroll: (Bool) -> Void = { _ in }
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
-  @Environment(\.scrolled) private var scrolled
+  @Environment(\.seenText) private var seen
   @Environment(\.hasPaper) private var hasPaper
   private let more = State(initialValue: More())
 
@@ -51,10 +67,16 @@ struct Scroller<Content: View>: View {
   }
 
   var body: some View {
-    if isPicture {
-      CutText(by: scrolled) {
+    if isPicture, let seen {
+      Image(decorative: seen.image, scale: 1).resizable()
+        .frame(width: seen.size.width, height: seen.size.height)
+        .overlay(alignment: .top) { cover.frame(height: CutText.edge) }
+        .overlay(alignment: .bottom) {
+          if seen.hasMoreBelow { cover.scaleEffect(y: -1).frame(height: CutText.edge) }
+        }
+    } else if isPicture {
+      CutText {
         content
-        cover
         cover.scaleEffect(y: -1)
       }
       .frame(maxHeight: most).clipped()
@@ -66,7 +88,10 @@ struct Scroller<Content: View>: View {
             above: top > 1, below: text.contentSize.height - top - text.containerSize.height > 1)
         } action: {
           more.wrappedValue = $1
+          if $0.above != $1.above { onScroll($1.above) }
         }
+        // A lazy stack may bring it back where it was, and then nothing new is said.
+        .onAppear { if more.wrappedValue.above { onScroll(true) } }
         .mask(fade(more.wrappedValue))
         .modifier(ScrollerHeight(most: most, isFull: isFull))
     }
@@ -95,12 +120,9 @@ struct Scroller<Content: View>: View {
   }
 }
 
-/// A text in a picture, cut off where it is in the scroll view: the text, then
-/// what lies over its upper and its lower edge where there is more of it.
-/// `ViewThatFits` would build a long text twice.
+/// The beginning of a text in a picture: the text, then what lies over its lower
+/// edge where there is more of it. `ViewThatFits` would build a long text twice.
 private struct CutText: Layout {
-  /// How far it is scrolled.
-  var by: CGFloat
   static let edge: CGFloat = 36
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
@@ -112,15 +134,13 @@ private struct CutText: Layout {
     in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void
   ) {
     let whole = ProposedViewSize(width: bounds.width, height: nil)
-    let below = subviews[0].sizeThatFits(whole).height - by - bounds.height
-    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY - by), proposal: whole)
-    func cover(_ view: LayoutSubview, at y: CGFloat, if isCut: Bool) {
-      let size = CGSize(width: bounds.width, height: isCut ? Self.edge : 0)
-      view.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(size))
-    }
+    let below = subviews[0].sizeThatFits(whole).height - bounds.height
+    subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY), proposal: whole)
+    let size = CGSize(width: bounds.width, height: below > 1 ? Self.edge : 0)
     // A point too far out, or a row of pixels would be left at the very edge.
-    cover(subviews[1], at: bounds.minY - 1, if: by > 1)
-    cover(subviews[2], at: bounds.maxY + 1 - (below > 1 ? Self.edge : 0), if: below > 1)
+    subviews[1].place(
+      at: CGPoint(x: bounds.minX, y: bounds.maxY + 1 - size.height),
+      proposal: ProposedViewSize(size))
   }
 }
 

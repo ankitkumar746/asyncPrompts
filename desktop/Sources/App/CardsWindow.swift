@@ -120,6 +120,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }
     panel.hasShadow = false
     panel.title = "asyncPrompts"  // for VoiceOver
+    if isChecking { panel.pointer = NSPoint(x: -1, y: -1) }
     panel.delegate = self
     panel.onKey = { [weak self] in self?.press($0) ?? false }
     panel.onSwipe = { [weak self] in self?.swipe($0) ?? false }
@@ -129,7 +130,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     let root = Self.content(of: parts, in: place)
     root.addSubview(motion)
     panel.contentView = root
-    let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.scrolled ?? 0 }
+    let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.seenText }
     board.stage = stage
     self.stage = stage
     self.parts = parts

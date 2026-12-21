@@ -12,8 +12,8 @@ final class StackStage: Stage {
 
   private let window: WindowParts
   private let motion: Motion
-  /// How far the front card's text is scrolled.
-  private let scrolled: () -> CGFloat
+  /// What can be seen of the front card's text; nil when that is all of it.
+  private let seenText: () -> SeenText?
   /// Cards whose answer is on its way, as they were when it was sent.
   private var sent: [String: Picture] = [:]
   /// What is left to do for the turn that began last.
@@ -25,11 +25,11 @@ final class StackStage: Stage {
 
   private var board: Board { window.board }
 
-  init(_ window: WindowParts, motion: Motion, scrolled: @escaping () -> CGFloat) {
+  init(_ window: WindowParts, motion: Motion, seenText: @escaping () -> SeenText?) {
     self.window = window
     self.motion = motion
     clock = motion
-    self.scrolled = scrolled
+    self.seenText = seenText
   }
 
   // MARK: what happens
@@ -63,6 +63,7 @@ final class StackStage: Stage {
 
   private func showRealCards() {
     playing = nil
+    window.texts.end()
     if window.old != nil { window.old = nil }
     if window.built != .all { window.built = .all }
     if window.isMoving { window.isMoving = false }
@@ -152,13 +153,14 @@ final class StackStage: Stage {
       return
     }
     let isFlip = if case .flip = move.cause { true } else { false }
-    let scrolled = scrolled()
+    let seen = seenText()
     var before = Motion.Look(
       slots: leave == nil ? move.before : Array(move.before.dropFirst()), lines: [:])
     var after = Motion.Look(slots: move.after, lines: [:])
     window.old = move.before
+    window.texts.begin()
     playing = move
-    let drawOld = { [self] in before.front = paperless(before.slots, scrolled: scrolled) }
+    let drawOld = { [self] in before.front = paperless(before.slots, seen: seen) }
     let drawLines = { [self] in before.lines = lines(of: before.slots) }
     let drawNew = { [self] in after.front = paperless(after.slots) }
     let start = { [self] in
@@ -188,12 +190,12 @@ final class StackStage: Stage {
   private var scale: CGFloat { motion.window?.backingScaleFactor ?? 2 }
 
   /// The front card without its paper, if one of `slots` is in front.
-  private func paperless(_ slots: [Slot], scrolled: CGFloat = 0) -> Snapshot? {
+  private func paperless(_ slots: [Slot], seen: SeenText? = nil) -> Snapshot? {
     guard let front = slots.first, front.role == .front, let place = window.places[.stack] else {
       return nil
     }
     let card = card(
-      front.item, style: .front(room: place.height), width: place.width, scrolled: scrolled)
+      front.item, style: .front(room: place.height), width: place.width, seen: seen)
     return Snapshot(
       card.environment(\.hasPaper, false), scale: scale, room: place.height, spare: motion.spare)
   }
@@ -221,25 +223,26 @@ final class StackStage: Stage {
   private func front(_ item: Item) -> Picture? {
     guard let place = window.places[.stack],
       let picture = whole(
-        item, style: .front(room: place.height), width: place.width, scrolled: scrolled())
+        item, style: .front(room: place.height), width: place.width, seen: seenText())
     else { return nil }
     return Picture(picture: picture, place: CGRect(origin: place.origin, size: picture.size))
   }
 
   private func whole(
-    _ item: Item, style: CardBody.Style, width: CGFloat, scrolled: CGFloat = 0
+    _ item: Item, style: CardBody.Style, width: CGFloat, seen: SeenText? = nil
   ) -> Snapshot? {
-    let card = card(item, style: style, width: width, scrolled: scrolled)
+    let card = card(item, style: style, width: width, seen: seen)
     let room: CGFloat? = if case .front(let room) = style { room } else { nil }
     return Snapshot(
       card.background(Type.paper, in: .rect(cornerRadius: 16)), scale: scale, room: room,
       spare: motion.isStill ? motion.spare : { _, _ in nil })
   }
 
-  private func card(_ item: Item, style: CardBody.Style, width: CGFloat, scrolled: CGFloat)
+  private func card(_ item: Item, style: CardBody.Style, width: CGFloat, seen: SeenText?)
     -> some View
   {
-    CardBody(desk: board.desk, item: item, style: style).frame(width: width)
-      .environment(window).environment(\.scrolled, scrolled).buttonStyle(.plain)
+    let room: CGFloat? = if case .front(let room) = style { room } else { CardText.most }
+    return CardBody(desk: board.desk, item: item, style: style).frame(width: width)
+      .environment(window).environment(\.seenText, seen).environment(\.pictureRoom, room).buttonStyle(.plain)
   }
 }

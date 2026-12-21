@@ -7,6 +7,15 @@ struct Conversation: View {
   let item: Item
   let talk: Talk
   @Environment(WindowParts.self) private var window
+  @Environment(\.isInLazyStack) private var isInLazyStack
+  @Environment(\.accessibilityEnabled) private var hasScreenReader
+  @Environment(\.isPicture) private var isPicture
+  @Environment(\.pictureRoom) private var pictureRoom
+
+  /// A picture holds no more of them than can be seen.
+  private var shown: ArraySlice<Message> {
+    if isPicture, let pictureRoom { talk.shown.fillingWithMessages(pictureRoom) } else { talk.shown[...] }
+  }
 
   var body: some View {
     if item.isCut {
@@ -14,19 +23,28 @@ struct Conversation: View {
     }
     if talk.folded > 0 {
       Button {
-        window.board.showEarlier(item.id)
+        window.board.showEarlier(item)
       } label: {
         small("Show earlier (\(talk.folded))").contentShape(.rect)
       }
     }
-    ForEach(talk.shown, id: \.seq) { message in
-      VStack(alignment: .leading, spacing: 8) {
-        if let happening = message.happening { small(happening) }
-        if message.author == .human { yours(message) } else { claudes(message) }
+    ForEach(shown, id: \.seq) { message in
+      if message.author == .agent,
+        MarkdownView.isSpread(
+          message.text ?? "", isInLazyStack: isInLazyStack, hasScreenReader: hasScreenReader)
+      {
+        parts(of: message)
+      } else {
+        VStack(alignment: .leading, spacing: 8) { parts(of: message) }
+          .accessibilityElement(children: .contain)
+          .accessibilityLabel(message.author == .human ? "You" : "Claude")
       }
-      .accessibilityElement(children: .contain)
-      .accessibilityLabel(message.author == .human ? "You" : "Claude")
     }
+  }
+
+  @ViewBuilder private func parts(of message: Message) -> some View {
+    if let happening = message.happening { small(happening) }
+    if message.author == .human { yours(message) } else { claudes(message) }
   }
 
   private func small(_ words: String) -> some View {

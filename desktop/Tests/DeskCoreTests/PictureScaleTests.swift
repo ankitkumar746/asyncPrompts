@@ -17,10 +17,14 @@ import Testing
     #expect(PictureScale.of(CGSize(width: 820, height: 420), on: 2) == 2)
   }
 
-  @Test func `a tall card takes no more memory, however tall the window is`() {
-    for height in stride(from: CGFloat(440), through: 4000, by: 40) {
-      #expect(abs(pixels(height, room: 5000) - PictureScale.most) < 1)
-      #expect(abs(pixels(height) - PictureScale.most) < 1)
+  @Test func `the taller a card, the less its picture may take, without a jump`() {
+    // A flip needs two, beside a real card that takes more itself the taller it is.
+    #expect(pixels(1000, room: 1100) < 500_000)
+    for height in stride(from: CGFloat(440), through: 4000, by: 10) {
+      let now = pixels(height, room: 5000)
+      #expect(now <= PictureScale.most && now >= PictureScale.mostOfFull - 1)
+      #expect(abs(now - pixels(height)) < 1)
+      #expect(abs(now - pixels(height - 10)) < 100_000)
     }
   }
 

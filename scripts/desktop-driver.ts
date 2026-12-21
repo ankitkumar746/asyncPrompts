@@ -48,6 +48,10 @@ export interface AppState {
   cardsHeard: number;
   /** How far down the list is, in points. */
   scrolled: number;
+  /** The address in the box beside the pointer. */
+  namedLink?: string;
+  /** How many pictures of the cards the app holds. */
+  pictures: number;
   needs: string[];
   working: string[];
   resolved: string[];
@@ -80,8 +84,8 @@ export interface MouseOrder {
   inWindow?: boolean;
   x: number;
   y: number;
-  /** 2 for the second click of a double-click. */
-  click: 1 | 2;
+  /** 0 only points there; 2 is the second click of a double-click. */
+  click: 0 | 1 | 2;
 }
 
 /** Fingers on a trackpad, or a mouse wheel, at a point of the window. */
@@ -101,6 +105,8 @@ export interface SwipeOrder {
 /** The window's screen between "count frames" and "frames". */
 export interface Frames {
   frames: number;
+  /** In how many of them pictures of cards moved. */
+  moving: number;
   /** How many the app was late for, by more than half a frame. */
   late: number;
   /** The longest time between two, in milliseconds. */

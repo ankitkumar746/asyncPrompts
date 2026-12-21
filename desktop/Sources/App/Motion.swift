@@ -125,9 +125,11 @@ final class Motion: NSView {
   /// A surface of a picture that has played. Not before the next frame: until
   /// then it may be on screen.
   func spare(width: Int, height: Int) -> IOSurface? {
-    guard let surface = spent.first(where: { $0.width == width && $0.height == height }) else {
-      return nil
-    }
+    guard
+      let surface = spent.first(where: {
+        $0.width == width && $0.height == height && !$0.isInUse
+      })
+    else { return nil }
     spent.remove(surface)
     return surface.setPurgeable([], oldState: nil) == KERN_SUCCESS ? surface : nil
   }

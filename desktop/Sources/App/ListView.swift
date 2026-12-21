@@ -13,19 +13,21 @@ struct ListView: View {
   /// The name of the coordinates that lie on the cards and scroll with them.
   nonisolated static let space = "cards"
 
-  /// What decides where the cards lie, apart from what is written on them.
+  /// What decides where the cards lie.
   private struct Place: Equatable {
     var section: String
     var id: String
     var isUnfolded: Bool
     var isBrief: Bool
+    /// Rewritten, a card can be much shorter.
+    var version: Int
   }
   private var places: [Place] {
     window.board.sections.flatMap { section in
       section.items.map {
         Place(
           section: section.title, id: $0.id, isUnfolded: window.board.isUnfolded($0),
-          isBrief: $0.isBrief)
+          isBrief: $0.isBrief, version: $0.version)
       }
     }
   }

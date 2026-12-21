@@ -49,10 +49,14 @@ final class FrameCount: NSObject {
   private var link: CADisplayLink?
   private var last: CFTimeInterval = 0
   private var gaps: [Double] = []
+  /// In how many of them the pictures of cards were there.
+  private var moving = 0
+  private weak var panel: Panel?
   private let processor = CheckRun.processor
   private let work = CheckRun.work
 
   init?(in panel: Panel?) {
+    self.panel = panel
     super.init()
     guard let view = panel?.contentView else { return nil }
     link = view.displayLink(target: self, selector: #selector(tick))
@@ -63,6 +67,7 @@ final class FrameCount: NSObject {
     let now = CACurrentMediaTime()
     if last > 0 { gaps.append((now - last) * 1000) }
     last = now
+    if panel?.motion?.canvas.sublayers?.isEmpty == false { moving += 1 }
   }
 
   /// As JSON. Late is more than one and a half frames at 60 a second.
@@ -70,8 +75,8 @@ final class FrameCount: NSObject {
     link?.invalidate()
     let late = gaps.filter { $0 > 25 }
     return String(
-      format: #"{"frames":%d,"late":%d,"worst":%.0f,"processor":%.3f,"work":%.0f}"#, gaps.count,
-      late.count, gaps.max() ?? 0, CheckRun.processor - processor, CheckRun.work - work)
+      format: #"{"frames":%d,"moving":%d,"late":%d,"worst":%.0f,"processor":%.3f,"work":%.0f}"#, gaps.count,
+      moving,       late.count, gaps.max() ?? 0, CheckRun.processor - processor, CheckRun.work - work)
   }
 }
 

@@ -71,7 +71,49 @@ import Testing
     #expect(second["shop", "size"] == Draft(text: "Big"))
     #expect(second["blog", "payment"] == Draft(picks: ["a"], verdict: .approve))
     #expect(second["shop", "payment"].text == "Hm")
-    #expect(!FileManager.default.fileExists(atPath: file.path + ".damaged"))
+  }
+
+  @Test(arguments: [
+    #"{"draft":7}"#, #"{"draft":{"text":"Hm"},"attempts":[7]}"#,
+    #"{"draft":{"text":"Hm"},"attempts":7}"#, #"{"draft":{"text":"Hm","verdict":"later"}}"#,
+  ])
+  func `what can't be read is kept in a copy, for the user alone`(entry: String) throws {
+    let content = Data(#"{"shop":{"payment":\#(entry),"colour":{"draft":{"text":"Red"}}}}"#.utf8)
+    try content.write(to: file)
+    let first = drafts()
+    #expect(first["shop", "colour"].text == "Red")
+    first["shop", "colour"].text = "Blue"
+    first.save()
+    let copy = file.path + ".damaged"
+    #expect(try Data(contentsOf: URL(filePath: copy)) == content)
+    let mode = try FileManager.default.attributesOfItem(atPath: copy)[.posixPermissions]
+    #expect(mode as? Int == 0o600)
+    // Now everything in the file can be read, so the copy is not replaced.
+    _ = drafts()
+    #expect(try Data(contentsOf: URL(filePath: copy)) == content)
+  }
+
+  @Test func `a file that can be read whole gets no copy`() throws {
+    let content = #"{"shop":{"size":{"draft":{"text":"Big","mood":"good"},"later":1}}}"#
+    try Data(content.utf8).write(to: file)
+    #expect(drafts()["shop", "size"].text == "Big")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["drafts.json"])
+  }
+
+  @Test func `a verdict this app doesn't know is left out, and the text stays`() throws {
+    let content = #"{"shop":{"size":{"draft":{"text":"Big","verdict":"later"}}}}"#
+    try Data(content.utf8).write(to: file)
+    #expect(drafts()["shop", "size"] == Draft(text: "Big"))
+  }
+
+  @Test func `an empty entry in the file goes with the next change`() throws {
+    let content = #"{"shop":{"payment":{"draft":{"optionsVersion":3}}},"blog":{}}"#
+    try Data(content.utf8).write(to: file)
+    let first = drafts()
+    first["shop", "size"].text = "Big"
+    first["shop", "size"].text = ""
+    first.save()
+    #expect(try String(contentsOf: file, encoding: .utf8) == "{}")
   }
 
   @Test func `what is empty is not kept`() throws {

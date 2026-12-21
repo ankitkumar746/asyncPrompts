@@ -36,6 +36,21 @@ function isHubOf(home: string, pid: number): boolean {
   }
 }
 
+/** Does the check that made this folder still run? Its pid may be another program's by now. */
+function isRunning({ owner, madeAt }: CheckFolder): boolean {
+  if (!isAlive(owner)) return false;
+  try {
+    const began = execFileSync('ps', ['-o', 'lstart=', '-p', `${owner}`], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'C' },
+    });
+    // In whole seconds. When in doubt it still runs.
+    return !(Date.parse(began) > madeAt + 1000);
+  } catch {
+    return isAlive(owner);
+  }
+}
+
 interface CheckFolder {
   dir: string;
   /** The process that made it. */
@@ -72,7 +87,7 @@ export async function waitForOthers(
     madeAt < birthtimeMs || (madeAt === birthtimeMs && dir < mine);
   const deadline = Date.now() + limit;
   for (let hasSaid = false; ; hasSaid = true) {
-    const other = checkFolders(tmp).find((folder) => isBefore(folder) && isAlive(folder.owner));
+    const other = checkFolders(tmp).find((folder) => isBefore(folder) && isRunning(folder));
     if (!other) return;
     const which = `process ${other.owner}, ${other.dir}`;
     if (Date.now() > deadline) {
@@ -98,9 +113,10 @@ export async function removeLeftovers(
   forgetApp: (dir: string) => Promise<void>,
   mine?: string,
 ): Promise<void> {
-  for (const { dir, owner } of checkFolders(tmp)) {
+  for (const folder of checkFolders(tmp)) {
+    const { dir } = folder;
     if (dir === mine || !existsSync(dir)) continue;
-    if (isAlive(owner)) {
+    if (isRunning(folder)) {
       say(`Left alone, its check still runs: ${dir}`);
       continue;
     }
@@ -110,7 +126,10 @@ export async function removeLeftovers(
       say(`Left alone, as process ${hub} in its hub.json is not its hub: ${dir}`);
       continue;
     }
-    if (hub) process.kill(hub, 'SIGTERM');
+    if (hub) {
+      process.kill(hub, 'SIGTERM');
+      process.kill(hub, 'SIGCONT'); // a check may have halted it
+    }
     const deadline = Date.now() + HUB_WAIT_MS;
     while (hub && isAlive(hub) && Date.now() < deadline) await wait(100);
     if (hub && isAlive(hub)) {

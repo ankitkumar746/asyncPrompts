@@ -83,6 +83,11 @@ import Testing
     #expect(swipe.turn(.moved, by: 40, across: 9, at: 0, overText: false) == .flip(next: true))
   }
 
+  @Test func `a swipe that begins a little askew still flips`() {
+    #expect(swipe.turn(.began, by: 0, across: 1, at: 0, overText: false) == .ignored)
+    #expect(flips((1...6).map { _ in turn(.moved, by: 12, overText: false) }) == [.flip(next: true)])
+  }
+
   @Test func `a wheel turned sideways flips nothing`() {
     #expect(swipe.turn(.wheel, by: 0, across: 5, at: 10, overText: false) == .passedOn)
     #expect(swipe.turn(.wheel, by: 5, across: 0, at: 20, overText: false) == .flip(next: true))

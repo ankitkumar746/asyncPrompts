@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   let board: Board
   let visit: Visit
   let window: CardsWindow
+  let pictures: Pictures
   private var hotKey: HotKey?
   /// The app's own check, which tells it what to do (see `CheckRun`).
   private let isChecking: Bool
@@ -33,11 +34,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       link.open(project)
       if let project { UserDefaults.standard.set(project, forKey: Self.lastProject) }
     }
-    let pictures = Pictures(hub: link)
+    pictures = Pictures(hub: link)
     window = CardsWindow(board, visit: visit, pictures: pictures, isChecking: isChecking)
     super.init()
     board.onArrange = { UserDefaults.standard.set($0.rawValue, forKey: Self.arrangement) }
-    visit.onLeave = { [weak window] in
+    visit.onLeave = { [weak window, pictures] in
       window?.takeDown()
       pictures.clear()
     }

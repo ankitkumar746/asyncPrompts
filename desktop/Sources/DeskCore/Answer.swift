@@ -68,14 +68,15 @@ public struct Draft: Codable, Equatable, Sendable {
 }
 
 extension Draft {
-  /// A draft from an older or later version of the app may lack a field.
+  /// A draft from an older or later version of the app may lack a field, or have
+  /// a verdict this one doesn't know: that must not cost the text.
   public init(from decoder: any Decoder) throws {
     let from = try decoder.container(keyedBy: CodingKeys.self)
     picks = try from.decodeIfPresent([String].self, forKey: .picks) ?? []
     other = try from.decodeIfPresent(String.self, forKey: .other) ?? ""
     text = try from.decodeIfPresent(String.self, forKey: .text) ?? ""
     optionsVersion = try from.decodeIfPresent(Int.self, forKey: .optionsVersion)
-    verdict = try from.decodeIfPresent(Verdict.self, forKey: .verdict)
+    verdict = try from.decodeIfPresent(Readable<Verdict>.self, forKey: .verdict)?.value
     revision = try from.decodeIfPresent(String.self, forKey: .revision)
     readUpTo = try from.decodeIfPresent(Int.self, forKey: .readUpTo)
   }

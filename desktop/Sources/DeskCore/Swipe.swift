@@ -29,8 +29,11 @@ public struct Swipe: Sendable {
   /// Decided when a swipe begins, so one that brings a long card doesn't
   /// scroll it, and one that scrolls a card never flips it.
   private var scrollsText = false
-  /// Wide code and tables scroll sideways. Nil until the fingers move at all.
+  /// Wide code and tables scroll sideways. Nil until the fingers have moved far
+  /// enough to tell: they seldom begin quite straight.
   private var isSideways: Bool?
+  private static let enoughToTell: CGFloat = 5
+  private var moved = CGSize.zero
   private var travel: CGFloat = 0
   private var hasFlipped = false
   private var lastWheel = -Double.infinity
@@ -49,10 +52,16 @@ public struct Swipe: Sendable {
     if begins {
       scrollsText = overText
       isSideways = nil
+      moved = .zero
       travel = 0
       hasFlipped = false
     }
-    if isSideways == nil, distance != 0 || across != 0 { isSideways = abs(across) > abs(distance) }
+    moved.width += across
+    moved.height += distance
+    let far = abs(moved.width) + abs(moved.height)
+    if isSideways == nil, far > (part == .wheel ? 0 : Self.enoughToTell) {
+      isSideways = abs(moved.width) > abs(moved.height)
+    }
     if scrollsText || isSideways == true { return .passedOn }
     switch part {
     case .glide: return .ignored

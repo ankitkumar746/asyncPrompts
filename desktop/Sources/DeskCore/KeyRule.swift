@@ -12,11 +12,13 @@ public struct KeyRule: Sendable {
 
   public init() {}
 
-  /// Another card is in front, and you didn't turn to it. `whileWriting`: you
-  /// were writing on the one before.
+  /// Another card is in front, and you didn't turn to it; or the same one has
+  /// something new to answer. `whileWriting`: you were writing on the one before.
   public mutating func cardCame(at time: ContinuousClock.Instant, whileWriting: Bool) {
+    // Its rest or other options may come while you still write for the one before.
+    let goesOn = isInterrupted && cameAt.map { time - $0 < PressRule.pause } == true
+    isInterrupted = whileWriting || goesOn
     cameAt = time
-    isInterrupted = whileWriting
   }
 
   public mutating func accepts(_ key: Key, at time: ContinuousClock.Instant) -> Bool {

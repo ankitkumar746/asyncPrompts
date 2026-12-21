@@ -34,7 +34,7 @@ final class Moments {
     renderer.bounds = root.bounds
 
     let stage = parts.board.stage
-    let mine = StackStage(parts, motion: motion) { [panel] in panel.scrolled }
+    let mine = StackStage(parts, motion: motion) { [panel] in panel.seenText }
     let isCalm = parts.isCalm
     parts.isCalm = { false }
     defer { parts.isCalm = isCalm }

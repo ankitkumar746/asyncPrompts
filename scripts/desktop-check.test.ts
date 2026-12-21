@@ -329,6 +329,11 @@ stackChecks({
   holdHub: () => void hub.kill('SIGSTOP'),
   releaseHub: () => void hub.kill('SIGCONT'),
   startHub,
+  largePicture: () => {
+    const file = join(dir, 'stack-large.png');
+    writeFileSync(file, largePng());
+    return file;
+  },
 });
 
 describe("the cards' window, with all cards in a list", () => {
@@ -363,6 +368,8 @@ describe("the cards' window, with all cards in a list", () => {
 
   const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
+  /** A row of a picture; nothing for one without words. */
+  type Row = Buffer | undefined;
   interface Picture {
     /** From the top. A pixel starts with blue, green and red. */
     rows: Buffer[];
@@ -405,6 +412,26 @@ describe("the cards' window, with all cards in a list", () => {
     return runs
       .filter((run) => run.length > 50)
       .map((run) => ({ x, y: run[Math.floor(run.length / 2)] as number }));
+  }
+
+  /** The middle of each line that has blue words at its start, from the top. */
+  function blueLines({ rows, width }: Picture): number[] {
+    const isBlue = (row: Buffer) => {
+      const bytes = row.length / width;
+      for (let x = 64; x < 300; x++) {
+        const [blue = 0, , red = 0] = row.subarray(x * bytes);
+        if (blue - red > 120) return true;
+      }
+      return false;
+    };
+    const runs: [number, number][] = [];
+    rows.forEach((row, y) => {
+      if (!isBlue(row)) return;
+      const last = runs.at(-1);
+      if (last && y - last[1] < 8) last[1] = y;
+      else runs.push([y, y]);
+    });
+    return runs.map(([from, to]) => Math.round((from + to) / 2));
   }
 
   /** Puts the cursor in the first field with this hint, once it is there. */
@@ -637,11 +664,52 @@ describe("the cards' window, with all cards in a list", () => {
     await pause(700);
     expect(answered()).toEqual(['7', '8']);
     expect(buttons(await list()).map(({ y }) => y)).toContain(above.y); // no longer dimmed
+    // Nor when it comes into view again.
+    for (const way of ['-500', '500']) {
+      for (let i = 0; i < 4; i++) await driven.tell('wheel', { text: way });
+      await pause(60);
+    }
+    expect(buttons(await list()).map(({ y }) => y)).toContain(above.y);
+    await pause(500);
     await driven.tell('mouse', { mouse: { ...above, click: 1 } });
     await until(() => expect(answered()).toEqual(['6', '7', '8']));
     client.close();
     await show('window');
   }, 30_000);
+
+  // Proves what you see, not the `version` in ListView's `Place`: it passes without that
+  // too, because SwiftUI builds the new card elsewhere and moves it, which `PressRule`
+  // notices by itself. `version` is there in case a card is built in its place at once.
+  it('takes no click on a card that came up because the one above got shorter', async () => {
+    const options = Array.from({ length: 14 }, (_, i) => ({ id: `o${i}`, label: `Option ${i}` }));
+    const result = { kind: 'result' };
+    await ask('three', [card('1', result), card('2', result), card('3', result)]);
+    await show('three');
+    await state((now) => expect(now.onScreen).toEqual(['1', '2', '3']));
+    await pause(500);
+    const third = buttons(await list())[2] ?? expect.fail('no button');
+
+    const tall = { kind: 'multi_choice', options };
+    const { client } = await ask('shorter', [
+      card('1', tall),
+      card('2', result),
+      card('3', result),
+    ]);
+    await show('shorter');
+    await state((now) => expect(now.needs).toEqual(['1', '2', '3']));
+    await pause(500);
+    expect((await driven.state()).onScreen).not.toContain('3'); // not built yet
+    await call(client, join(dir, 'shorter'), 'ask', { items: [card('1', result)] });
+    await state((now) => expect(now.onScreen).toContain('3'));
+    await driven.tell('mouse', { mouse: { ...third, click: 1 } });
+    await until(async () => expect(buttons(await list()).map(({ y }) => y)).not.toContain(third.y));
+    await pause(700);
+    expect((await driven.state()).needs).toEqual(['1', '2', '3']);
+    await driven.tell('mouse', { mouse: { ...third, click: 1 } });
+    await state((now) => expect(now.needs).toEqual(['1', '2']));
+    client.close();
+    await show('window');
+  }, 20_000);
 
   it('lets go of a card you wrote on once you scrolled away from it', async () => {
     const names = ['1', '2', '3', '4', '5', '6', '7', '8'];
@@ -771,6 +839,238 @@ describe("the cards' window, with all cards in a list", () => {
     expect(new URL(address)).toMatchObject({ protocol: 'http:', port: `${port}` });
     expect(['127.0.0.1', 'localhost']).toContain(new URL(address).hostname);
   });
+
+  it('names the address of a link beside the pointer, and opens that one', async () => {
+    const columns = Array.from({ length: 25 }, (_, i) => `C${i}`);
+    const body = [
+      '[the docs](https://docs.example.com/a)',
+      '[apple.com](https://other.example/b)',
+      [columns, columns.map(() => '---'), columns]
+        .map((row) => `| ${row.join(' | ')} |`)
+        .join('\n'),
+    ].join('\n\n');
+    const { client } = await ask('links', [card('links', { kind: 'result', body })]);
+    await show('links');
+    await state((now) => expect(now.whole).toEqual(['links']));
+    await driven.tell('details', { card: 'links' });
+    await pause(500);
+    const lines = await until(async () => {
+      const found = blueLines(await list());
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    const at = async (y = 0, click: 0 | 1 = 0) => {
+      const before = driven.said.length;
+      await driven.tell('mouse', { mouse: { x: 90, y, click } });
+      await pause(300);
+      return driven.said.slice(before).filter((line) => line.startsWith('browser '));
+    };
+    for (const [i, link] of ['https://docs.example.com/a', 'https://other.example/b'].entries()) {
+      expect(await at(lines[i])).toEqual([]); // pointing opens nothing
+      expect((await driven.state()).namedLink).toBe(link);
+      expect(await at(lines[i], 1)).toEqual([`browser ${link}`]);
+    }
+    // A table with more columns than fit has a button for the web page.
+    expect(await at(lines[2])).toEqual([]);
+    expect((await driven.state()).namedLink).toBeUndefined();
+    const [page, ...more] = await at(lines[2], 1);
+    expect(page).toMatch(/^browser http:\/\/127\.0\.0\.1:\d+\//);
+    expect(more).toEqual([]);
+    client.close();
+    await show('window');
+  }, 20_000);
+
+  it('stays small with a picture of 5 MB and a long text', async () => {
+    const paragraph = 'A made-up paragraph with *some* words and [a link](https://example.com/). ';
+    const body = `${paragraph.repeat(5)}\n\n`.repeat(60).slice(0, 19_500);
+    mkdirSync(join(dir, 'photo'));
+    const picture = join(dir, 'photo', 'large.png');
+    writeFileSync(picture, largePng());
+    const { client } = await ask('photo', [card('photo', { body, attachments: [picture] })]);
+    await driven.quit();
+    await start();
+    await driven.tell('click');
+    await show('photo');
+    await state((now) => expect(now.whole).toEqual(['photo']));
+    await driven.tell('details', { card: 'photo' });
+    // The picture stands under the text and is fetched when it comes near.
+    await until(async () => {
+      await driven.tell('wheel', { card: 'photo', text: '400' });
+      expect((await driven.state()).pictures).toBe(1);
+    }, 20_000);
+    // While it comes, the app holds it as the hub's message, as JSON and as a file.
+    const { memory: arriving } = await driven.state();
+    // macOS takes back what is no longer used a little later, on some days much later.
+    // That a long line stays out of the app's usual memory: LineBufferTests.
+    let settled = arriving;
+    for (let i = 0; i < 30 && settled >= 50; i++) {
+      await pause(1000);
+      settled = (await driven.state()).memory;
+    }
+    const mb = [arriving, settled].map((memory) => memory.toFixed(1));
+    console.log(
+      `memory with a picture of 5 MB and a long text: ${mb[0]} MB as it came, then ${mb[1]}`,
+    );
+    expect(settled).toBeLessThan(50);
+
+    // It stays for as long as the cards do.
+    await driven.tell('click');
+    expect((await driven.state()).pictures).toBe(1);
+    await state((now) => expect(now.window).toBeUndefined());
+    expect((await driven.state()).pictures).toBe(0);
+    await driven.tell('click');
+    client.close();
+    await show('window');
+  }, 90_000);
+
+  const scrollIn = (id: string) => async (points: number) => {
+    await driven.tell('wheel', { card: id, text: `${points}` });
+    await pause(60);
+  };
+  // The text without the edges that fade: rows with something dark, the others empty.
+  const textInSight = async () => {
+    const { rows, width } = await list();
+    return rows.slice(390, 1070).map((row) => {
+      const part = row.subarray(64 * (row.length / width), 1500 * (row.length / width));
+      return part.some((value, i) => i % 4 === 1 && value < 150) ? part : undefined;
+    });
+  };
+  // Two pixels a point.
+  const isMovedBy = (points: number, before: Row[], after: Row[]) => {
+    const pairs = before.map((row, y) => [row, after[y + 2 * points]] as const);
+    const inSight = pairs.filter(([a], y) => a && after.length > y + 2 * points);
+    const same = inSight.filter(([a, b]) => a && b?.equals(a));
+    return inSight.length > 100 && same.length > 0.95 * inSight.length;
+  };
+
+  it('moves a long conversation by just as much as you scroll', async () => {
+    const { client } = await ask('talk', [card('talk')]);
+    // As tall as three kinds of messages are, so no height can be guessed from the others.
+    const texts = [
+      (i: number) => `Message ${i}`,
+      (i: number) => `Message ${i}\n\n${`Some more words for ${i}. `.repeat(20)}\n\n- one\n- two`,
+      (i: number) =>
+        `Message ${i}\n\n| A | B |\n|---|---|\n| ${i} | x |\n\n\`\`\`\na = ${i}\n\`\`\``,
+    ];
+    for (let i = 1; i <= 42; i++) {
+      // One is so long that each of its paragraphs stands in the list by itself.
+      const short = (texts[i % 3] as (i: number) => string)(i);
+      const long = Array.from({ length: 25 }, (_, k) => `Part ${k} ${'of a long one '.repeat(k)}`);
+      const text = i === 39 ? long.join('\n\n') : short;
+      await call(client, join(dir, 'talk'), 'reply', { item_id: 'talk', text });
+    }
+    await show('talk');
+    await state((now) => expect(now.whole).toEqual(['talk']));
+    for (let i = 0; i < 4; i++) await driven.tell('earlier', { card: 'talk' });
+    await pause(500);
+    const scroll = scrollIn('talk');
+    for (let i = 0; i < 40; i++) await scroll(400);
+    const off: number[] = [];
+    let before = await textInSight();
+    for (let i = 0; i < 60; i++) {
+      await scroll(-40);
+      const after = await textInSight();
+      if (!isMovedBy(40, before, after)) off.push(i);
+      before = after;
+    }
+    expect(off).toEqual([]);
+    client.close();
+    await show('window');
+  }, 60_000);
+
+  it.each([
+    // The oldest that are shown stand in the list as one row for each paragraph.
+    { id: 'news', said: 60, isLong: (i: number) => i >= 15 && i <= 30 },
+    // Of more than 20 only those in sight are built.
+    { id: 'few', said: 17, isLong: (i: number) => i % 4 === 0 },
+  ])(
+    'leaves a conversation of $said messages where you read it when Claude writes',
+    async ({ id, said, isLong }) => {
+      const { client } = await ask(id, [card(id)]);
+      const say = (text: string) => call(client, join(dir, id), 'reply', { item_id: id, text });
+      const long = Array.from({ length: 25 }, (_, k) => `Part ${k} ${'of a long one '.repeat(k)}`);
+      for (let i = 1; i <= said; i++) {
+        await say(isLong(i) ? `Message ${i}\n\n${long.join('\n\n')}` : `Message ${i}`);
+      }
+      await show(id);
+      await state((now) => expect(now.whole).toEqual([id]));
+      for (let i = 0; i < 2; i++) await driven.tell('earlier', { card: id });
+      await pause(500);
+      const scroll = scrollIn(id);
+      for (let i = 0; i < 60; i++) await scroll(400);
+      for (let i = 0; i < 25; i++) await scroll(-40);
+      const before = await textInSight();
+      const moved: number[] = [];
+      for (let i = 1; i <= 8; i++) {
+        const { cardsHeard } = await driven.state();
+        await say(`New message ${i}`);
+        await state((now) => expect(now.cardsHeard).toBeGreaterThan(cardsHeard));
+        await pause(300);
+        if (!isMovedBy(0, before, await textInSight())) moved.push(i);
+      }
+      expect(moved).toEqual([]);
+      client.close();
+      await show('window');
+    },
+    60_000,
+  );
+
+  it('leaves a card you read in its place when Claude answers on it', async () => {
+    const { client } = await ask('moves', [card('moves')]);
+    const say = (text: string) =>
+      call(client, join(dir, 'moves'), 'reply', { item_id: 'moves', text });
+    await say(Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`).join('\n\n'));
+    await show('moves');
+    await state((now) => expect(now.whole).toEqual(['moves']));
+    await driven.tell('write', { card: 'moves', text: 'Go on' });
+    await driven.tell('send', { card: 'moves' });
+    await state((now) => expect(now.sections).toEqual({ 'Claude is working': ['moves'] }));
+    await driven.tell('fold', { card: 'moves' });
+    await pause(500);
+    const scroll = scrollIn('moves');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    for (const text of ['On it', 'One more question']) {
+      await say(text);
+      await state((now) => expect(now.needs).toEqual(['moves']));
+      await pause(400);
+      expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    }
+    expect((await driven.state()).sections).toEqual({ 'Claude is working': ['moves'] });
+    for (let i = 0; i < 14; i++) await scroll(-40);
+    await state((now) => expect(now.sections).toEqual({ 'Needs you': ['moves'] }));
+    client.close();
+    await show('window');
+  }, 60_000);
+
+  it('still holds a card you read after you scrolled past it and back', async () => {
+    const others = ['b', 'c', 'd', 'e', 'f'];
+    const { client } = await ask(
+      'past',
+      ['past', ...others].map((id) => card(id)),
+    );
+    const say = (text: string, more = {}) =>
+      call(client, join(dir, 'past'), 'reply', { item_id: 'past', text, ...more });
+    await say(Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`).join('\n\n'));
+    await show('past');
+    await state((now) => expect(now.whole).toHaveLength(6));
+    await pause(500);
+    const scroll = scrollIn('past');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    for (const points of [900, -900]) {
+      await driven.tell('wheel', { text: `${points}` });
+      await pause(400);
+    }
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    await say('On it', { status: 'working' });
+    await state((now) => expect(now.working).toEqual(['past']));
+    await pause(400);
+    expect((await driven.state()).sections).toEqual({ 'Needs you': ['past', ...others] });
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    client.close();
+    await show('window');
+  }, 60_000);
 
   it('shows a card with 500 messages and one with a large picture', async () => {
     const picture = join(folder, 'large.png');

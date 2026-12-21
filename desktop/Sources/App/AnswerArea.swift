@@ -26,12 +26,14 @@ struct AnswerArea: View {
     FitColumn {
       if style == .listed {
         // Beside the text, not in it, so a long text can't hide the options.
-        Scroller(most: CardText.most, isFull: isLong) { CardText(item: item) }
-          .padding(.bottom, 12)
+        Scroller(most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
+          CardText(item: item)
+        }
+        .padding(.bottom, 12)
         choices(draft).padding(.bottom, 12)
       } else {
         ScrollViewReader { text in
-          Scroller(isFull: isLong) {
+          Scroller(isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
             VStack(alignment: .leading, spacing: 12) {
               CardText(item: item)
               choices(draft)
@@ -90,6 +92,8 @@ struct AnswerArea: View {
             rule.wrappedValue.press.lies(at: $0, since: .now)
           }
           .onChange(of: shown) { rule.wrappedValue.press.changed(at: .now) }
+          // Claude has written something new, which you can't have read yet.
+          .onChange(of: item.version) { rule.wrappedValue.press.changed(at: .now) }
       }
       .padding(.top, 5)
       if let wait = item.waitNote(desk.session) {
@@ -301,7 +305,7 @@ private struct AnswerButton: View {
   var body: some View {
     Button {
       guard accepts(NSEvent.clicks) else {
-        refused.wrappedValue += 1
+        dim()
         return
       }
       Task { await press() }
@@ -316,11 +320,16 @@ private struct AnswerButton: View {
     }
     .disabled(!isEnabled)
     .opacity(isDimmed.wrappedValue ? 0.35 : 1)
-    .task(id: refused.wrappedValue) {
-      guard refused.wrappedValue > 0 else { return }
-      isDimmed.wrappedValue = true
+  }
+
+  /// From here and not from the view, which comes back each time you scroll to it.
+  private func dim() {
+    refused.wrappedValue += 1
+    isDimmed.wrappedValue = true
+    let count = refused.wrappedValue
+    Task {
       try? await Task.sleep(for: PressRule.pause)
-      if !Task.isCancelled { isDimmed.wrappedValue = false }
+      if refused.wrappedValue == count { isDimmed.wrappedValue = false }
     }
   }
 }

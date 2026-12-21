@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -46,15 +47,22 @@ function left(owner: number, hub?: number): string {
 }
 
 describe('what an interrupted desktop:check left', () => {
-  it('goes, and so does its hub', { timeout: 60_000 }, async () => {
-    vi.stubEnv('ASYNC_PROMPTS_PORT', '0');
-    const dir = left(NOBODY);
-    const onSpawn = (child: ChildProcess) => void started.push(child);
-    await ensureHub(join(dir, 'home'), { timeoutMs: 30_000, onSpawn });
-    await clean();
-    expect(existsSync(dir)).toBe(false);
-    await vi.waitFor(() => expect(started[0]?.exitCode).toBe(0));
-  });
+  it.each(['runs', 'was halted'])(
+    'goes, and so does its hub, which %s',
+    {
+      timeout: 60_000,
+    },
+    async (state) => {
+      vi.stubEnv('ASYNC_PROMPTS_PORT', '0');
+      const dir = left(NOBODY);
+      const onSpawn = (child: ChildProcess) => void started.push(child);
+      await ensureHub(join(dir, 'home'), { timeoutMs: 30_000, onSpawn });
+      if (state === 'was halted') started[0]?.kill('SIGSTOP');
+      await clean();
+      expect(existsSync(dir)).toBe(false);
+      await vi.waitFor(() => expect(started[0]?.exitCode).toBe(0));
+    },
+  );
 
   it('goes when its hub has ended, or never started', async () => {
     left(NOBODY, NOBODY);
@@ -68,6 +76,17 @@ describe('what an interrupted desktop:check left', () => {
     await clean(() => Promise.reject(new Error('it is still open')));
     expect(existsSync(dir)).toBe(true);
     expect(said).toEqual([`Left alone, as its app was not removed (it is still open): ${dir}`]);
+  });
+
+  it('goes when a younger program has the pid of its check', async () => {
+    const dir = left(NOBODY);
+    await wait(2100); // macOS tells in whole seconds when a program began
+    const other = spawn('sleep', ['60']);
+    started.push(other);
+    renameSync(dir, join(tmp, `ap-check-${other.pid}-abc`));
+    await clean();
+    expect(readdirSync(tmp)).toEqual([]);
+    expect(other.signalCode).toBeNull();
   });
 
   it('may disappear by itself meanwhile', async () => {

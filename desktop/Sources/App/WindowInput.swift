@@ -132,6 +132,27 @@ extension Panel {
   }
   var canScroll: Bool { overflow > 1 }
 
-  /// How far the list or the text is scrolled.
-  var scrolled: CGFloat { max(0, list?.contentView.bounds.minY ?? 0) }
+  /// What can be seen of the front card's text once it is scrolled: where that is
+  /// in the text can only be guessed when it is drawn anew. Takes 6 MB for a moment,
+  /// so not for a text at its top.
+  var seenText: SeenText? {
+    guard canScroll, let list, let text = list.documentView else { return nil }
+    let seen = text.visibleRect
+    guard seen.minY > 1 else { return nil }
+    // As sharp as the picture it goes into; see `PictureScale`.
+    let scale = PictureScale.of(seen.size, on: backingScaleFactor, room: seen.height)
+    guard
+      let image = NSBitmapImageRep(
+        bitmapDataPlanes: nil, pixelsWide: Int(seen.width * scale),
+        pixelsHigh: Int(seen.height * scale), bitsPerSample: 8, samplesPerPixel: 4,
+        hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+        bitsPerPixel: 0)?.retagging(with: .sRGB)
+    else { return nil }
+    image.size = seen.size
+    text.cacheDisplay(in: seen, to: image)
+    return image.cgImage.map {
+      SeenText(
+        image: $0, size: seen.size, hasMoreBelow: text.bounds.maxY - seen.maxY > 1)
+    }
+  }
 }

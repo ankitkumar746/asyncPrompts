@@ -26,7 +26,7 @@ struct Overlay: View {
     ZStack(alignment: .top) {
       Color.black.opacity(0.001).onTapGesture {
         // The first click of a double-click may have sent a taller card that lay here.
-        if NSEvent.clicks != 2 { window.close() }
+        if (NSEvent.clicks ?? 1) < 2 { window.close() }
       }
       .accessibilityHidden(true)
       VStack(spacing: 0) {
@@ -65,6 +65,9 @@ struct Overlay: View {
     }
     .frame(width: size.width, height: size.height)
     .environment(\.colorScheme, .light).buttonStyle(.plain)
+    .linkTips { window.namedLink = $0 }
+    // Only a card opens links, and only those it looked at first (`CardBody`).
+    .environment(\.openURL, OpenURLAction { _ in .discarded })
     .accessibilityAction(.escape) { window.close() }
   }
 }

@@ -69,6 +69,63 @@ import Testing
     test.hub.asked.compactMap { if case .reply(_, let input) = $0 { input.text } else { nil } }
   }
 
+  // MARK: reading
+
+  /// The front card's text is scrolled when Claude goes on working on it.
+  private func readOnWhileClaudeWorks() throws {
+    try load("abc")
+    board.reads("a", true)
+    try change("a") { $0.status = .needsAgent }
+  }
+
+  @Test func `the card you are reading stays in front, whatever the hub says`() throws {
+    try readOnWhileClaudeWorks()
+    #expect(order == "abc")
+    try change("b") { $0.pinned = true }
+    #expect(order == "abc")
+    #expect(!board.isWriting)
+  }
+
+  @Test func `back at the top of its text it still doesn't leave under your eyes`() throws {
+    try readOnWhileClaudeWorks()
+    board.reads("a", false)
+    try change("c") { $0.title = "Another title" }
+    #expect(order == "abc")
+    board.flip(next: true)
+    #expect(order == "bc")
+  }
+
+  @Test func `a card you have read leaves with its answer`() async throws {
+    try load("abc")
+    board.reads("a", true)
+    let item = try held("a")
+    board.write("yes", on: item)
+    board.leave("a")
+    try takeAnswer(on: "a")
+    await board.send("a")
+    #expect(order == "bc")
+  }
+
+  @Test(arguments: ["the list", "folding", "the text goes"])
+  func `a card you were reading leaves the stack with`(_ way: String) throws {
+    try readOnWhileClaudeWorks()
+    switch way {
+    case "the list":
+      board.show(.all)
+      board.show(.stack)
+    case "folding": board.fold("a")
+    default: board.isGone("a")
+    }
+    #expect(order == "bc")
+  }
+
+  @Test func `a card closed while you read it makes room in the stack`() throws {
+    try load("abc")
+    board.reads("a", true)
+    try change("a") { $0.status = .resolved }
+    #expect(order == "bc")
+  }
+
   // MARK: the order
 
   @Test func `the cards show once all have come, pinned ones first`() throws {
@@ -174,6 +231,28 @@ import Testing
     let now = ContinuousClock.now
     #expect(!board.accepts(.other, at: now))
     #expect(!board.accepts(.flip, at: now + .milliseconds(300)))
+    #expect(board.accepts(.answer, at: now + .seconds(1)))
+  }
+
+  @Test(arguments: ["its rest", "other options"])
+  func `letters for a closed card count for none while the next one gets`(_ what: String) throws {
+    try load("ab")
+    if what == "its rest" { try change("b") { $0.isBrief = true } }
+    board.enter("a")
+    board.write("Give the", on: try held("a"))
+    try change("a") { $0.status = .resolved }
+    var now = ContinuousClock.now
+    #expect(!board.accepts(.other, at: now))
+    try change("b") {
+      $0.isBrief = false
+      $0.options = [Option(id: "new", label: "New")]
+    }
+    // You go on writing, without a pause.
+    for _ in 1...6 {
+      now += .milliseconds(200)
+      #expect(!board.accepts(.answer, at: now))
+      #expect(!board.accepts(.flip, at: now))
+    }
     #expect(board.accepts(.answer, at: now + .seconds(1)))
   }
 

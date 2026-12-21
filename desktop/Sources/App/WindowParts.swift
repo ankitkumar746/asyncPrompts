@@ -1,4 +1,6 @@
 import DeskCore
+import Foundation
+import Observation
 import SwiftUI
 
 /// What the views of one window share, besides the desk.
@@ -9,6 +11,13 @@ import SwiftUI
   let pictures: Pictures
   /// Closes the window.
   @ObservationIgnored var close: () -> Void = {}
+  /// Open the links in each card's text. Each made once, or every link in sight
+  /// would be drawn again with each key.
+  @ObservationIgnored private var openLinks: [String: OpenURLAction] = [:]
+  /// The one whose address is shown now.
+  @ObservationIgnored var namedLink: LinkAddress?
+  /// What the pictures and the cards of a turn say.
+  @ObservationIgnored let texts = SharedTexts()
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
   /// The cards of the stack move as pictures now, and the real ones are hidden.
@@ -53,6 +62,17 @@ import SwiftUI
     self.pictures = pictures
     self.hub = hub
     sight = Sight(board.desk)
+  }
+
+  /// For a card by its id, also one of another project: the board knows which is shown.
+  func openLink(from id: String) -> OpenURLAction {
+    if let made = openLinks[id] { return made }
+    let action = OpenURLAction { [board] link in
+      board.openLink(link, from: id)
+      return .handled
+    }
+    openLinks[id] = action
+    return action
   }
 
   // MARK: what takes the card you may be writing on out of sight

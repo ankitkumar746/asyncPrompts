@@ -66,11 +66,11 @@ extension Board {
   public var canTurn: Bool { arrangement == .stack && behind > 0 }
 
   /// The cursor is in a card.
-  public var isWriting: Bool { held != nil }
+  public var isWriting: Bool { cursor != nil }
 
   public func show(_ arrangement: Arrangement) {
     guard arrangement != self.arrangement else { return }
-    leaveAll()
+    restack(.left) { letGoOfAll { _ in true } }
     self.arrangement = arrangement
     stage?.cleared()
     onArrange?(arrangement)
@@ -94,7 +94,8 @@ extension Board {
     restack(cause) {
       change(&stacks[project, default: Stack()])
       // It is no longer in front, so you are done with it.
-      if let held, held.id != slots.first?.item.id { letGo() }
+      let front = slots.first?.item.id
+      letGoOfAll { $0 != front }
     }
   }
 
@@ -103,12 +104,12 @@ extension Board {
   /// Does what may change the stack, and has the window show how it changed.
   func restack(_ cause: StackMove.Cause, _ change: () -> Void) {
     let before = slots
-    let writing = held?.id
+    let writing = cursor
     let seen = desk.onScreen
     change()
     if isComplete, let project = desk.current {
       stacks[project, default: Stack()].sync(
-        needs: desk.needs, keeping: leaving.union([held?.id].compactMap { $0 }),
+        needs: desk.needs, keeping: leaving.union(holding),
         among: Set(shown(desk.needs + desk.working)))
     }
     let after = slots

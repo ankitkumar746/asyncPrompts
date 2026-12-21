@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Observation
+import Synchronization
 import os
 
 /// Something sent to a card that is not known to have arrived: an answer, or a
@@ -38,9 +39,21 @@ struct Attempt: Codable, Equatable {
 }
 
 /// What can't be read is nil, and doesn't fail what is around it.
-private struct Readable<Value: Decodable>: Decodable {
+struct Readable<Value: Decodable>: Decodable {
   var value: Value?
-  init(from decoder: any Decoder) { value = try? Value(from: decoder) }
+  init(from decoder: any Decoder) {
+    value = try? Value(from: decoder)
+    if value == nil { (decoder.userInfo[.skipped] as? Skipped)?.count.withLock { $0 += 1 } }
+  }
+}
+
+/// How much of a file could not be read: each `Readable` in it counts here.
+private final class Skipped: Sendable {
+  let count = Mutex(0)
+}
+
+extension CodingUserInfoKey {
+  fileprivate static let skipped = CodingUserInfoKey(rawValue: "skipped")!
 }
 
 /// What the human has not sent yet, per project and card, kept in a file so
@@ -55,9 +68,11 @@ private struct Readable<Value: Decodable>: Decodable {
     init(from decoder: any Decoder) throws {
       let from = try decoder.container(keyedBy: CodingKeys.self)
       draft = try from.decodeIfPresent(Draft.self, forKey: .draft) ?? Draft()
-      let saved = try? from.decode([Readable<Attempt>].self, forKey: .attempts)
-      attempts = saved?.compactMap(\.value) ?? []
+      let saved = try from.decodeIfPresent(Readable<[Readable<Attempt>]>.self, forKey: .attempts)
+      attempts = saved?.value?.compactMap(\.value) ?? []
     }
+
+    var isEmpty: Bool { draft.isEmpty && attempts.isEmpty }
   }
   /// How many tries without an answer are remembered per card. Beyond it the
   /// oldest is forgotten, and could arrive twice if it is sent once more.
@@ -73,24 +88,38 @@ private struct Readable<Value: Decodable>: Decodable {
   @ObservationIgnored var delay = Duration.milliseconds(500)
 
   /// Starts empty when the file is missing or damaged; a damaged one is moved
-  /// aside to `….damaged`, in place of the one before.
+  /// aside to `….damaged`, in place of the one before. When only a part can't be
+  /// read, the rest is used, and a copy of the file goes there.
   public init(file: URL) {
     self.file = file
+    // An error may hold a piece of the file, so none is logged here.
     do {
-      entries = try Self.read(file)
+      let saved = try Data(contentsOf: file)
+      let skipped: Int
+      (entries, skipped) = try Self.read(saved)
+      guard skipped > 0 else { return }
+      Self.log.error("\(skipped) parts of the drafts can't be read; their file is copied aside")
+      do { try Self.write(saved, to: damaged) } catch { Self.log.error("the copy failed") }
     } catch CocoaError.fileReadNoSuchFile {
       // Nothing was saved yet.
     } catch {
-      // The error may hold a piece of the file, so it is not logged.
       Self.log.error("the drafts can't be read; their file is moved aside")
-      rename(file.path, file.path + ".damaged")
+      rename(file.path, damaged)
     }
   }
 
-  private static func read(_ file: URL) throws -> [String: [String: Entry]] {
+  private var damaged: String { file.path + ".damaged" }
+
+  /// What is in the file and not empty, and how many parts of it can't be read.
+  private static func read(_ file: Data) throws -> ([String: [String: Entry]], skipped: Int) {
     typealias Project = Readable<[String: Readable<Entry>]>
-    let projects = try JSONDecoder().decode([String: Project].self, from: Data(contentsOf: file))
-    return projects.compactMapValues { $0.value?.compactMapValues(\.value) }
+    let skipped = Skipped()
+    let decoder = JSONDecoder()
+    decoder.userInfo[.skipped] = skipped
+    let projects = try decoder.decode([String: Project].self, from: file).compactMapValues {
+      $0.value?.compactMapValues(\.value).filter { !$0.value.isEmpty }
+    }
+    return (projects.filter { !$0.value.isEmpty }, skipped.count.withLock { $0 })
   }
 
   public subscript(project: String, item: String) -> Draft {
@@ -144,8 +173,7 @@ private struct Readable<Value: Decodable>: Decodable {
     var entry = old
     change(&entry)
     guard entry != old else { return }
-    let isEmpty = entry.draft.isEmpty && entry.attempts.isEmpty
-    entries[project, default: [:]][item] = isEmpty ? nil : entry
+    entries[project, default: [:]][item] = entry.isEmpty ? nil : entry
     if entries[project]?.isEmpty == true { entries[project] = nil }
     isSaved = false
     saveSoon()
@@ -165,7 +193,9 @@ private struct Readable<Value: Decodable>: Decodable {
     saving = nil
     guard !isSaved else { return }
     do {
-      try write(JSONEncoder().encode(entries))
+      let folder = file.deletingLastPathComponent()
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try Self.write(JSONEncoder().encode(entries), to: file.path)
       isSaved = true
     } catch {
       // Still here, and written with the next change.
@@ -175,10 +205,8 @@ private struct Readable<Value: Decodable>: Decodable {
 
   /// In one step, so that a crash leaves the old file or the new one; and
   /// never readable for anyone else, which `Data.write` can't promise.
-  private func write(_ data: Data) throws {
-    let folder = file.deletingLastPathComponent()
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let new = file.path + ".new"
+  private static func write(_ data: Data, to path: String) throws {
+    let new = path + ".new"
     unlink(new)  // left by a crash
     let descriptor = open(new, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
     guard descriptor >= 0 else { throw POSIXError.last }
@@ -186,7 +214,7 @@ private struct Readable<Value: Decodable>: Decodable {
       let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
       try handle.write(contentsOf: data)
       try handle.close()
-      guard rename(new, file.path) == 0 else { throw POSIXError.last }
+      guard rename(new, path) == 0 else { throw POSIXError.last }
     } catch {
       unlink(new)
       throw error

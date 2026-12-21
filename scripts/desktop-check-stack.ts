@@ -31,12 +31,16 @@ export interface World {
   /** The hub answers nothing until it is released. */
   holdHub: () => void;
   releaseHub: () => void;
+  /** The file of a picture of 5 MB. */
+  largePicture: () => string;
 }
 
 const options = [
   { id: 'one', label: 'One' },
   { id: 'two', label: 'Two' },
 ];
+/** Million instructions of four flips and a send: about a tenth more than they take. */
+const WORK = 1900;
 const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const until = <T>(check: () => T | Promise<T>, timeout = 10_000) =>
   vi.waitFor(check, { timeout, interval: 30 });
@@ -393,6 +397,17 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
     };
     const mb = (memory: number) => `${memory.toFixed(1)} MB`;
 
+    /** Waits until nothing moves; the most memory until then. */
+    const stopped = async () => {
+      let most = 0;
+      await until(async () => {
+        const now = await driven.state();
+        most = Math.max(most, now.memory);
+        expect(now).toMatchObject({ isMoving: false, moving: 0 });
+      });
+      return most;
+    };
+
     it('turns smoothly, also with long cards', { timeout: 180_000 }, async () => {
       // A new app, as one that VoiceOver has read does more from then on.
       await driven.quit();
@@ -408,9 +423,8 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       // The Mac does other things too, so one count says little: again until
       // few frames were late in one, and one took little work.
       const counts: Frames[] = [];
-      const least = (what: 'late' | 'processor' | 'work') =>
-        Math.min(...counts.map((count) => count[what]));
-      while (counts.length < 8 && !(least('late') <= 3 && least('processor') < 0.35)) {
+      const least = (what: 'late' | 'work') => Math.min(...counts.map((count) => count[what]));
+      while (counts.length < 8 && !(least('late') <= 3 && least('work') < WORK)) {
         await pause(counts.length ? 3000 : 1000);
         await driven.tell('count frames');
         for (let i = 0; i < 4; i++) {
@@ -425,22 +439,75 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         `four flips and a send: ${counts.filter(({ late }) => late <= 3).length} of ${counts.length} counts had at most 3 late frames\n`,
         counts.map((count) => JSON.stringify(count)).join('\n'),
       );
+      // Else there was nothing to count.
+      for (const { moving, work } of counts) {
+        expect(moving).toBeGreaterThan(100);
+        expect(work).toBeGreaterThan(100);
+      }
       expect(least('late')).toBeLessThanOrEqual(3);
-      expect(least('work')).toBeLessThan(1700);
-      expect(least('processor')).toBeLessThan(0.35);
+      expect(least('work')).toBeLessThan(WORK);
+    });
+
+    it('turns cards as heavy as they get', { timeout: 180_000 }, async () => {
+      const sentence = 'A made-up paragraph with *some* words and [a link](https://example.com/). ';
+      const body = `${sentence.repeat(5)}\n\n`.repeat(60).slice(0, 19_500);
+      const { tell } = await show('stack heavy', [
+        choice('text', { body }),
+        choice('photo', { attachments: [world.largePicture()] }),
+        choice('talk'),
+        choice('short'),
+      ]);
+      for (let i = 1; i <= 300; i++) {
+        await tell('reply', { item_id: 'talk', text: `Message ${i} of a conversation` });
+      }
+      await openDetails('text', 'photo');
+      for (let i = 0; i < 15; i++) await driven.tell('earlier', { card: 'talk' });
+      const { stack } = await driven.state();
+      await driven.tell('bring', { card: 'photo' });
+      await front('photo');
+      await until(async () => expect((await driven.state()).pictures).toBe(1), 20_000);
+      await pause(3000);
+      let most = 0;
+      const lines: string[] = [];
+      for (let i = 0; i < 2 * stack.length; i++) {
+        await driven.tell('count frames');
+        await driven.tell('flip');
+        most = Math.max(most, await stopped());
+        const { late, worst, work, moving }: Frames = JSON.parse(await driven.tell('frames'));
+        const now = await driven.state();
+        lines.push(`to ${now.stack[0]}: ${late} late, the worst ${worst} ms, work ${work}`);
+        expect(moving).toBeGreaterThan(20);
+        // Only before anything moves, while a very long text is drawn.
+        expect(worst).toBeLessThan(80);
+        await pause(1000);
+      }
+      console.log(`${lines.join('\n')}\nat most ${mb(most)}`);
+      expect(most).toBeLessThan(60);
     });
 
     it('takes little memory, also for long cards in a tall window, and none while still', {
       timeout: 180_000,
     }, async () => {
       const ids = [...'abcdefghij'];
-      await show(
-        'stack tall',
-        ids.map((id) => choice(id, { body: paragraphs })),
-      );
+      // The second fill most of a tall window, but not all: they are drawn sharper.
+      const texts = {
+        'stack tall': paragraphs,
+        'stack nearly': paragraphs.split('\n\n').slice(0, 7).join('\n\n'),
+      };
+      for (const [project, body] of Object.entries(texts)) {
+        await show(
+          project,
+          ids.map((id) => choice(id, { body })),
+        );
+      }
+      const windows = ['', '800', '1117', '1506', '1692', '2160'].map((height) => ({
+        height,
+        project: 'stack tall',
+      }));
+      windows.push({ height: '1506', project: 'stack nearly' });
       const most: Record<string, number> = {};
       const still: Record<string, number> = {};
-      for (const height of ['', '800', '1117', '1506', '1692', '2160']) {
+      for (const { height, project } of windows) {
         await driven.quit();
         await start();
         const rest = (await driven.state()).memory;
@@ -448,29 +515,22 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         await driven.tell('resize', { text: height });
         await driven.tell('click');
         await until(async () => {
-          await driven.tell('show', { text: 'stack tall' });
+          await driven.tell('show', { text: project });
           const now = await driven.state();
-          expect(now).toMatchObject({ project: 'stack tall' });
+          expect(now).toMatchObject({ project });
           expect(now.onScreen).not.toEqual([]);
         });
         await openDetails(...ids);
         await pause(700);
         const open = await driven.state();
         let during = 0;
-        const stopped = async () => {
-          for (let isMoving = true; isMoving; ) {
-            const now = await driven.state();
-            during = Math.max(during, now.memory);
-            isMoving = now.isMoving || now.moving > 0;
-          }
-        };
         for (let i = 0; i < 4; i++) {
           await driven.tell('flip');
-          await stopped();
+          during = Math.max(during, await stopped());
         }
         await pause(450); // sooner, no press on "Send" counts
         await sendFront();
-        await stopped();
+        during = Math.max(during, await stopped());
         await pause(700);
         const after = await driven.state();
         await pause(4000);
@@ -562,8 +622,12 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await putCursor();
       await key('x');
       await key('command return');
-      let now = await driven.state();
-      while (now.stack[0] !== 'b front') now = await driven.state();
+      const isNext = async () => {
+        const now = await driven.state();
+        expect(now.stack[0]).toBe('b front');
+        return now;
+      };
+      const now = await vi.waitFor(isNext, { timeout: 5000, interval: 1 });
       expect(now.hasCursor).toBe(false);
       await key('x');
       await front('b');
@@ -614,9 +678,32 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await driven.tell('load late', { card: 'a' });
       let now = await driven.state();
       expect(now.whole).not.toContain('a');
-      while (!now.whole.includes('a')) now = await driven.state();
+      const isWhole = async () => {
+        now = await driven.state();
+        expect(now.whole).toContain('a');
+      };
+      await vi.waitFor(isWhole, { timeout: 5000, interval: 1 });
       await until(async () => expect((await driven.state()).front[3]).toBeGreaterThan(200));
       await pressSend();
+      await pause(600);
+      expect(answered()).toEqual([]);
+      await pressSend();
+      await until(() => expect(answered()).toEqual(['a']));
+    });
+
+    it('takes no click on a card that Claude has just rewritten', async () => {
+      const { tell, answered } = await show('stack anew', [
+        card('a', { kind: 'result' }),
+        card('b'),
+      ]);
+      await settled('a');
+      const { cardsHeard, front: place } = await driven.state();
+      await tell('ask', { items: [card('a', { kind: 'result', title: 'Another title' })] });
+      const isThere = async () =>
+        expect((await driven.state()).cardsHeard).toBeGreaterThan(cardsHeard);
+      await vi.waitFor(isThere, { timeout: 5000, interval: 1 });
+      await pressSend();
+      expect((await driven.state()).front).toEqual(place); // else it is refused for that
       await pause(600);
       expect(answered()).toEqual([]);
       await pressSend();

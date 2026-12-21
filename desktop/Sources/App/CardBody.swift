@@ -39,9 +39,10 @@ struct CardBody: View {
         if item.isBrief {
           loading
         } else if item.status == .resolved {
-          Scroller(most: CardText.most, isFull: CardText.isLong(item, in: window)) {
-            CardText(item: item)
-          }
+          Scroller(
+            most: CardText.most, isFull: CardText.isLong(item, in: window),
+            onScroll: { window.board.reads(item.id, $0) }
+          ) { CardText(item: item) }
         } else if isPicture || window.built != .top {
           AnswerArea(desk: desk, item: item, style: style)
         }
@@ -50,6 +51,7 @@ struct CardBody: View {
     }
     .foregroundStyle(Type.ink).padding(.horizontal, 32)
     .padding(.top, Self.above).padding(.bottom, Self.below)
+    .environment(\.openURL, window.openLink(from: item.id))
     .accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: item.shownTitle))
     .modifier(OnScreen(id: item.id))
   }
@@ -128,17 +130,21 @@ struct CardText: View {
   /// Each message takes memory, so of many only those in sight are built. A
   /// stack that does so doesn't know its height; but so many fill any card.
   static func isLong(_ item: Item, in window: WindowParts) -> Bool {
-    Talk(item, earlier: window.board.earlier(item.id)).shown.count > Talk.step
+    window.board.isLongTalk(item.id) && window.board.talk(on: item).shown.count > Talk.step
   }
 
   var body: some View {
-    let talk = Talk(item, earlier: window.board.earlier(item.id))
-    if Self.isLong(item, in: window), !isPicture {
-      LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }.padding(.vertical, 2)
-    } else {
-      VStack(alignment: .leading, spacing: 12) { texts(talk) }
-        .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
+    let talk = window.board.talk(on: item)
+    Group {
+      if Self.isLong(item, in: window), !isPicture {
+        LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }
+          .environment(\.isInLazyStack, true).padding(.vertical, 2)
+      } else {
+        VStack(alignment: .leading, spacing: 12) { texts(talk) }
+          .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
+      }
     }
+    .onDisappear { if !isPicture { window.board.isGone(item.id) } }
   }
 
   @ViewBuilder private func texts(_ talk: Talk) -> some View {
@@ -211,7 +217,7 @@ private struct CardFacts: View {
   }
 
   private func markdown(_ source: String) -> some View {
-    MarkdownView(source, onDiagram: openWebPage)
+    MarkdownView(source, onOpenPage: openWebPage)
   }
 
   private func openWebPage() { Task { await window.board.openWebPage(from: item.id) } }
