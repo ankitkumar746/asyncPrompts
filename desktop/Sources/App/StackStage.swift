@@ -36,7 +36,7 @@ final class StackStage: Stage {
 
   func willSend(_ item: Item) {
     guard window.visit.isOpen else { return }
-    if board.arrangement == .all {
+    if board.arrangement != .stack {
       sent[item.id] = window.places[.card(item.id)].flatMap { place in
         whole(item, style: .listed, width: place.width).map { Picture(picture: $0, place: place) }
       }
@@ -51,6 +51,7 @@ final class StackStage: Stage {
     sent = [:]
     finish()
     motion.end()
+    window.landAll()
   }
 
   /// Shows the real cards now, though the stack is still turning.
@@ -103,7 +104,7 @@ final class StackStage: Stage {
     guard case .sent(let id, let status) = move.cause, var card = sent.removeValue(forKey: id),
       move.flies
     else { return nil }
-    if board.arrangement == .all {
+    if board.arrangement != .stack {
       // You may have scrolled since it was sent.
       guard let place = placeInSight(of: id) else { return nil }
       card.place = place
@@ -115,8 +116,9 @@ final class StackStage: Stage {
   private func goes(_ card: Picture, to icon: WindowParts.Spot) {
     if window.isCalm() {
       motion.fade(card.picture, at: card.place)
-    } else if let icon = window.places[icon] {
-      motion.suck(card.picture, from: card.place, to: CGPoint(x: icon.midX, y: icon.midY))
+    } else if let place = window.places[icon] {
+      motion.suck(card.picture, from: card.place, to: CGPoint(x: place.midX, y: place.midY))
+      window.flies(to: icon, in: Motion.suckTime)
     }
   }
 

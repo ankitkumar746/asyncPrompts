@@ -1,8 +1,9 @@
 import DeskCore
 import SwiftUI
 
-/// What a card that can be answered says, and where it is answered: the options,
-/// the text field and the buttons.
+/// What a card says, and where it is answered: the options, the text field and the
+/// buttons. A closed card has only the text, in the same view, so it stays where you
+/// read it when the card is closed.
 struct AnswerArea: View {
   let desk: Desk
   let item: Item
@@ -22,6 +23,7 @@ struct AnswerArea: View {
 
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    let isOpen = item.status != .resolved
     let isLong = CardText.isLong(item, in: window)
     FitColumn {
       if style == .listed {
@@ -29,21 +31,21 @@ struct AnswerArea: View {
         Scroller(most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
           CardText(item: item)
         }
-        .padding(.bottom, 12)
-        choices(draft).padding(.bottom, 12)
+        .padding(.bottom, isOpen ? 12 : 0)
+        if isOpen { choices(draft).padding(.bottom, 12) }
       } else {
         ScrollViewReader { text in
           Scroller(isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
             VStack(alignment: .leading, spacing: 12) {
               CardText(item: item)
-              choices(draft)
+              if isOpen { choices(draft) }
             }
           }
           .onChange(of: window.pickedByKey) { window.pickedByKey.map { text.scrollTo($0) } }
         }
-        .padding(.bottom, 12).givesWay()
+        .padding(.bottom, isOpen ? 12 : 0).givesWay()
       }
-      if isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
+      if isOpen, isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
     }
     .onChange(of: field) {
       if field == nil { board.leave(item.id) } else { board.enter(item.id) }

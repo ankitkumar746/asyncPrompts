@@ -65,6 +65,8 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     panel.makeFirstResponder(nil)
     stage?.cleared()
     parts?.sight.isHidden = true
+    parts?.isChoosing = false
+    parts?.tips.hide()
     visit.close()
     // What you type from now on is for the app you work in. Only a window that
     // goes gives the keyboard back, so it goes, and fades out without it.
@@ -83,6 +85,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     guard let panel else { return }
     parts?.sight.end()
     stage?.cleared()
+    parts?.tips.hide()
     panel.delegate = nil
     panel.onKey = nil
     panel.onSwipe = nil
@@ -116,6 +119,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
   private func build(in place: Place) -> Panel {
     let parts = WindowParts(board, visit: visit, pictures: pictures, hub: hub)
     parts.close = { [weak self] in self?.close() }
+    if isChecking { parts.tips.pasteboard = .withUniqueName() }
     let panel = Panel(level: .statusBar)
     parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }
     panel.hasShadow = false
@@ -129,6 +133,10 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     let motion = Motion(frame: NSRect(origin: .zero, size: place.screen.size))
     let root = Self.content(of: parts, in: place)
     root.addSubview(motion)
+    let pointer = PointerView(frame: root.bounds)
+    pointer.follows = !isChecking
+    pointer.onMove = { [weak self] in self?.point(at: $0) }
+    root.addSubview(pointer)
     panel.contentView = root
     let stage = StackStage(parts, motion: motion) { [weak panel] in panel?.seenText }
     board.stage = stage

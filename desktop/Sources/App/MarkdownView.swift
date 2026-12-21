@@ -79,7 +79,7 @@ struct MarkdownView: View {
     case .quote(let text):
       MarkdownWords(text: text).foregroundStyle(Type.ink3).padding(.leading, 13)
         .overlay(alignment: .leading) { Type.rule.frame(width: 2) }
-    case .code(let text, _): MarkdownCode(text: text)
+    case .code(let text, _, let hasColours): MarkdownCode(text: text, hasColours: hasColours)
     case .diagram:
       OpenPageButton(title: "Diagram: open on the web page", action: onOpenPage)
     case .table(let rows): MarkdownTable(rows: rows, onOpenPage: onOpenPage)

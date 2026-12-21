@@ -22,7 +22,7 @@ struct Overlay: View {
     let isStack = window.board.arrangement == .stack
     let headline = Headline(
       desk, hub: window.hub, isLoaded: window.visit.isLoaded,
-      isStackEmpty: isStack ? window.board.slots.isEmpty : nil)
+      in: window.board.arrangement, isStackEmpty: isStack && window.board.slots.isEmpty)
     ZStack(alignment: .top) {
       Color.black.opacity(0.001).onTapGesture {
         // The first click of a double-click may have sent a taller card that lay here.
@@ -32,8 +32,12 @@ struct Overlay: View {
       VStack(spacing: 0) {
         Text(verbatim: headline.title).font(Type.serif(46, 500)).foregroundStyle(.white).shade()
           .lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
-        Group {
-          if let note = headline.note { Text(verbatim: note) } else { OtherProjects(desk: desk) }
+        ZStack {  // keeps its height when it is empty
+          if let note = headline.note {
+            Text(verbatim: note)
+          } else if window.board.arrangement.isHome {
+            OtherProjects(desk: desk)
+          }
         }
         .font(Type.ui(14.5)).foregroundStyle(.white).shade().frame(height: 24).padding(.top, 4)
         Bar(desk: desk, width: width).padding(.top, 12)
@@ -50,25 +54,35 @@ struct Overlay: View {
         }
         .padding(.bottom, floor + Self.footHeight + Self.footGap)
       }
-      .padding(.top, 48)
+      .padding(.top, 48).read(first: 3)
       VStack(spacing: Self.footGap) {
         Spacer()
         FloorLine(width: min(size.width * 0.8, width * 1.5))
-        KeyRow()
+        KeyRow().spot(.keys, in: window)
       }
-      .padding(.bottom, floor)
+      .padding(.bottom, floor).read(first: 1)
       HStack {
-        SideIcons().padding(.leading, left)
+        DockIcons(desk: desk).padding(.leading, left)
         Spacer()
       }
-      .frame(maxHeight: .infinity)
+      .frame(maxHeight: .infinity).read(first: 2)
+      TipLayer(desk: desk)
+      if window.isChoosing { ProjectMenu(desk: desk, size: size, floor: floor) }
     }
     .frame(width: size.width, height: size.height)
     .environment(\.colorScheme, .light).buttonStyle(.plain)
     .linkTips { window.namedLink = $0 }
     // Only a card opens links, and only those it looked at first (`CardBody`).
     .environment(\.openURL, OpenURLAction { _ in .discarded })
-    .accessibilityAction(.escape) { window.close() }
+    .accessibilityAction(.escape) { window.escape() }
+  }
+}
+
+extension View {
+  /// VoiceOver reads what is in it together, and the highest number first; else it
+  /// would go by the place on screen, and read the icons in the middle of a card.
+  fileprivate func read(first priority: Double) -> some View {
+    accessibilityElement(children: .contain).accessibilitySortPriority(priority)
   }
 }
 
@@ -99,8 +113,12 @@ private struct KeyRow: View {
   @Environment(WindowParts.self) private var window
 
   private var isStack: Bool { window.board.arrangement == .stack }
+  private var back: String {
+    if window.board.arrangement.isHome { return "back to work" }
+    return window.board.home == .stack ? "back to the stack" : "back to all cards"
+  }
   private var keys: [(key: String, does: String)] {
-    let always = [("⌘ ↵", "send"), ("esc", "back to work")]
+    let always = [("⌘ ↵", "send"), ("esc", back)]
     guard isStack else { return always }
     let front = window.board.slots.first?.item
     let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
@@ -123,6 +141,6 @@ private struct KeyRow: View {
     .accessibilityLabel(
       "Command Return sends the card you are on. "
         + (isStack ? "The arrow keys bring the next or the last card. " : "")
-        + "Escape goes back to work.")
+        + "Escape goes \(back).")
   }
 }

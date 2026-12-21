@@ -518,10 +518,19 @@ import Testing
     let options = [Option(id: "one", label: "One"), Option(id: "two", label: "Two")]
     load([try TestDesk.fresh("a") { $0.options = options }])
     #expect(board.accepts(.answer, at: .now + PressRule.pause))  // it has just opened
-    try change("a") { $0.title = "Said better" }
     #expect(board.accepts(.answer))
     try change("a") { $0.options = options.reversed() }
     #expect(!board.accepts(.answer))
+  }
+
+  @Test func `Command+Return waits, like the button, when Claude has just rewritten the card`() throws {
+    try load("ab")
+    #expect(board.accepts(.answer, at: .now + PressRule.pause))  // it has just opened
+    try change("b") { $0.title = "Another question" }
+    #expect(board.accepts(.answer))
+    try change("a") { $0.title = "Another question" }
+    #expect(!board.accepts(.answer))
+    #expect(board.accepts(.answer, at: .now + PressRule.pause))
   }
 
   @Test func `there is something to turn to only while another card waits in the stack`() throws {
@@ -579,11 +588,72 @@ import Testing
     #expect(stage.said.last?.hasPrefix("a needsAgent") == true)
   }
 
+  @Test func `a note on a card Claude works on already flies nowhere`() async throws {
+    board.show(.all)
+    try load("ab")
+    try change("a") { $0.status = .needsAgent }
+    board.fold("a")
+    desk.onScreen = ["a"]
+    try takeAnswer(on: "a")
+    board.write("One more thing", on: try held("a"))
+    await board.send("a")
+    #expect(answers == ["One more thing"])
+    #expect(stage.moves.last?.flies == false)
+  }
+
+  // MARK: the lists behind the icons
+
+  @Test func `an icon lists its own cards, and a second press leads back`() throws {
+    var remembered: [Arrangement] = []
+    board.onArrange = { remembered.append($0) }
+    try load("abc")
+    try change("b") { $0.status = .needsAgent }
+    try change("c") { $0.status = .resolved }
+    func titles() -> [String] { board.sections.map(\.title) }
+    board.show(.all)
+    #expect(titles() == ["Needs you", "Claude is working", "Resolved"])
+    board.toggle(.working)
+    #expect(titles() == ["Claude is working"])
+    board.toggle(.resolved)
+    #expect(titles() == ["Resolved"])
+    board.toggle(.resolved)
+    #expect(board.arrangement == .all)
+    // Only these two are what you choose to see when the window opens.
+    #expect(remembered == [.all, .all])
+  }
+
+  @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws {
+    try load("ab")
+    for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
+    board.toggle(.working)
+    board.write("Half a tho", on: try held("b"))
+    try change("b") { $0.status = .needsHuman }
+    #expect(board.sections.flatMap(\.items).map(\.id) == ["a", "b"])
+    board.leave("b")
+    #expect(board.sections.flatMap(\.items).map(\.id) == ["a"])
+  }
+
   // MARK: the headline
+
+  @Test func `the lists behind the icons say what they are, and when they are empty`() throws {
+    desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 1)]))
+    try load("ab")
+    func headline(_ list: Arrangement) -> Headline {
+      Headline(desk, hub: .live, isLoaded: true, in: list)
+    }
+    #expect(headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now."))
+    #expect(headline(.resolved) == Headline(title: "Resolved", instead: "Nothing here right now."))
+    try change("b") { $0.status = .needsAgent }
+    #expect(headline(.working) == Headline(title: "Claude is working"))
+    desk.filter = [1]
+    #expect(headline(.working).instead == "No cards with this priority.")
+  }
 
   @Test func `says why the stack is empty`() throws {
     func words(isLoaded: Bool = true) -> String? {
-      Headline(desk, hub: .live, isLoaded: isLoaded, isStackEmpty: board.slots.isEmpty).instead
+      Headline(
+        desk, hub: .live, isLoaded: isLoaded, in: .stack, isStackEmpty: board.slots.isEmpty
+      ).instead
     }
     desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 1)]))
     board.apply(.cards(project: TestDesk.project, ids: ["a", "b"]))

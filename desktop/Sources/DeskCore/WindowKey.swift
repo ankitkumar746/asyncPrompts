@@ -4,17 +4,26 @@ public enum Arrangement: String, Sendable {
   case stack
   /// Every card, in a list.
   case all
+  /// Only those Claude works on, or the closed ones: the lists behind the icons.
+  case working, resolved
+
+  /// What the window opens as again; the other two are only looked into.
+  public var isHome: Bool { self == .stack || self == .all }
 }
 
 /// What a key press does in the cards' window.
 public enum WindowKey: Equatable, Sendable {
   public enum Scroll: Sendable { case lineUp, lineDown, pageUp, pageDown }
   public enum Key: Equatable, Sendable {
-    case escape, enter, up, down, left, right, pageUp, pageDown, other
+    case escape, enter, up, down, left, right, pageUp, pageDown, r, other
     case digit(Int)
   }
 
   case close
+  /// From a list behind an icon to the cards before it.
+  case back
+  /// Asks the hub for the cards again.
+  case reload
   /// Sends the card in use.
   case send
   case newLine
@@ -40,7 +49,8 @@ public enum WindowKey: Equatable, Sendable {
       return
     }
     switch key {
-    case .escape: self = .close
+    case .escape: self = arrangement.isHome ? .close : .back
+    case .r where command: self = isRepeat ? .ignored : .reload
     // Held down, it would send whatever is typed next.
     case .enter where command: self = isRepeat ? .ignored : .send
     case .enter: self = typing ? .newLine : .passedOn
@@ -54,7 +64,7 @@ public enum WindowKey: Equatable, Sendable {
     case .digit(let number) where number > 0 && !command && arrangement == .stack:
       // Held down, it would pick and unpick.
       self = isRepeat ? .ignored : .pick(number)
-    case .digit, .other: self = .passedOn
+    case .digit, .r, .other: self = .passedOn
     }
   }
 }

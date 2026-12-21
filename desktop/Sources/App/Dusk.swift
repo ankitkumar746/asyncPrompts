@@ -62,22 +62,3 @@ struct FadedList: View {
       .background(alignment: .bottom) { Dusk(reach: window.reach).frame(width: width) }
   }
 }
-
-/// A thin, still line of light just above the Dock. Cards fade out into it.
-struct FloorLine: View {
-  let width: CGFloat
-
-  var body: some View {
-    ZStack {
-      Ellipse().fill(
-        RadialGradient(
-          colors: [.white.opacity(0.22), .clear], center: .center, startRadius: 0,
-          endRadius: width / 2)
-      ).frame(height: 13)
-      LinearGradient(
-        colors: [.clear, .white.opacity(0.75), .clear], startPoint: .leading, endPoint: .trailing
-      ).frame(height: 1)
-    }
-    .frame(width: width, height: 2).allowsHitTesting(false).accessibilityHidden(true)
-  }
-}

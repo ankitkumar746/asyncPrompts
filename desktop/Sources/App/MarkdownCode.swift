@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MarkdownCode: View {
   let text: String
+  let hasColours: Bool
   var body: some View {
     NearSight { isNear in
       if isNear {
@@ -24,7 +25,7 @@ struct MarkdownCode: View {
   private var coloured: AttributedString {
     var all = AttributedString()
     var at = text.startIndex
-    for part in CodeParts.find(in: text) {
+    for part in hasColours ? CodeParts.find(in: text) : [] {
       all += AttributedString(text[at..<part.range.lowerBound])
       var piece = AttributedString(text[part.range])
       piece.swiftUI.foregroundColor = color(of: part.kind)

@@ -32,7 +32,8 @@ import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
-import { stackChecks } from './desktop-check-stack.js';
+import { listChecks } from './desktop-check-lists.js';
+import { stackChecks, type World } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
 import {
   checkFolderPrefix,
@@ -317,7 +318,7 @@ describe('the built Mac app', () => {
 });
 
 // Before anything has chosen "All cards", so it also shows what comes first.
-stackChecks({
+const world: World = {
   dir: () => dir,
   home: () => home,
   app: () => app,
@@ -334,7 +335,9 @@ stackChecks({
     writeFileSync(file, largePng());
     return file;
   },
-});
+};
+stackChecks(world);
+listChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;
@@ -1039,6 +1042,26 @@ describe("the cards' window, with all cards in a list", () => {
     expect((await driven.state()).sections).toEqual({ 'Claude is working': ['moves'] });
     for (let i = 0; i < 14; i++) await scroll(-40);
     await state((now) => expect(now.sections).toEqual({ 'Needs you': ['moves'] }));
+    client.close();
+    await show('window');
+  }, 60_000);
+
+  it('leaves the text you read in sight when the card is closed elsewhere', async () => {
+    const { client } = await ask('closes', [card('closes'), card('other')]);
+    const text = Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`);
+    const args = { item_id: 'closes', text: text.join('\n\n') };
+    await call(client, join(dir, 'closes'), 'reply', args);
+    await show('closes');
+    await state((now) => expect(now.whole).toHaveLength(2));
+    await pause(500);
+    const scroll = scrollIn('closes');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    await driven.tell('resolve elsewhere', { card: 'closes' });
+    await state((now) => expect(now.resolved).toEqual(['closes']));
+    await pause(400);
+    expect((await driven.state()).sections).toEqual({ 'Needs you': ['closes', 'other'] });
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
     client.close();
     await show('window');
   }, 60_000);

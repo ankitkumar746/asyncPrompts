@@ -50,13 +50,17 @@ public enum CodeParts {
     "if", "else", "for", "new", "class", "func", "def",
   ]
 
-  /// None in a large block: text in one colour takes about a third of the memory.
+  /// Not in a large block: text in one colour takes about a third of the memory.
   /// `most` is how many signs have room in the block; so many took 19 MB in colour.
+  public static func hasRoom(for code: String, most: Int = 8000) -> Bool {
+    let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(\.count)
+    return lines.count * (lines.max() ?? 0) <= most
+  }
+
   public static func find(in code: String, most: Int = 8000) -> [(
     range: Range<String.Index>, kind: Kind
   )] {
-    let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(\.count)
-    guard lines.count * (lines.max() ?? 0) <= most else { return [] }
+    guard hasRoom(for: code, most: most) else { return [] }
     var found: [(Range<String.Index>, Kind)] = []
     var at = code.startIndex
     while at < code.endIndex {

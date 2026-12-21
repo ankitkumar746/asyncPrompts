@@ -16,12 +16,15 @@ import Observation
     self.desk = desk
     self.hub = hub
     self.arrangement = arrangement
+    home = arrangement
     self.browse = browse
   }
 
   // MARK: the stack (see BoardStack.swift)
 
   public internal(set) var arrangement: Arrangement
+  /// Where a list behind an icon leads back to.
+  public internal(set) var home: Arrangement
   /// Told when you choose another arrangement.
   @ObservationIgnored public var onArrange: ((Arrangement) -> Void)?
   /// Each project's order, also while another one is shown.
@@ -164,7 +167,8 @@ import Observation
         sections[index].items.insert(item, at: last.map { $0 + 1 } ?? 0)
       }
     }
-    return sections.filter { !$0.items.isEmpty }
+    let only = [Arrangement.working: "Claude is working", .resolved: "Resolved"][arrangement]
+    return sections.filter { !$0.items.isEmpty && (only == nil || only == $0.title) }
   }
 
   /// They are no longer in front of you, whatever they were held for.
@@ -215,7 +219,7 @@ import Observation
     if isRead {
       hold(id, \.isRead)
       if kept[id] == nil { keep(of: item) }
-    } else if arrangement == .all, held.contains(where: { $0.id == id && $0.isRead }) {
+    } else if arrangement != .stack, held.contains(where: { $0.id == id && $0.isRead }) {
       letGo(id, \.isRead)
       // It may move now, but not close under your eyes. In the stack it would leave
       // altogether, so there it stays in front until you turn.
@@ -299,7 +303,7 @@ import Observation
     let hasMore = !desk[draft: id].isEmpty
     let status = desk.status(of: id)
     if hasArrived, let status, status != .needsHuman, !hasMore || cursor != id {
-      restack(.sent(id, status)) {
+      restack(.sent(id, status), hasMoved: status != item.status) {
         leaving.remove(id)
         if cursor == id { dropCursor() }
         moveOn(id)
@@ -319,7 +323,7 @@ import Observation
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.
   public var marked: String? {
-    guard arrangement == .all, let inUse, let item = open(inUse), canSend(item),
+    guard arrangement != .stack, let inUse, let item = open(inUse), canSend(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
     return inUse

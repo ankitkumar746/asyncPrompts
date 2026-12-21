@@ -25,6 +25,27 @@ import Testing
     #expect(key(.enter, in: cards, command: true, isRepeat: true, typing: true) == .ignored)
   }
 
+  @Test(arguments: [Arrangement.working, .resolved])
+  func `Escape leads back from a list behind an icon, which else is like all cards`(
+    in cards: Arrangement
+  ) {
+    #expect(key(.escape, in: cards) == .back)
+    #expect(key(.escape, in: cards, typing: true) == .back)
+    for pressed in Self.moving + [.enter, .digit(1)] {
+      #expect(key(pressed, in: cards) == key(pressed, in: .all))
+    }
+  }
+
+  @Test(arguments: [Arrangement.stack, .all, .resolved])
+  func `Command+R asks for the cards again, once, also while you type`(in cards: Arrangement) {
+    #expect(key(.r, in: cards, command: true) == .reload)
+    #expect(key(.r, in: cards, command: true, typing: true) == .reload)
+    #expect(key(.r, in: cards, command: true, isRepeat: true) == .ignored)
+    #expect(key(.r, in: cards) == .passedOn)
+    #expect(key(.r, in: cards, typing: true) == .passedOn)
+    #expect(key(.r, in: cards, command: true, composing: true) == .passedOn)
+  }
+
   @Test(arguments: [Arrangement.stack, .all])
   func `letters that are still being chosen keep every key`(in cards: Arrangement) {
     for pressed in Self.moving + [.enter, .escape, .digit(1)] {

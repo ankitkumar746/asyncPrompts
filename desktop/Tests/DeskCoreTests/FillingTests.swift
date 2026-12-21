@@ -31,23 +31,29 @@ import Testing
     #expect((3000...8000).contains(text.characters.count))
   }
 
-  @Test func `code and tables are cut by their lines`() throws {
-    let code = (1...500).map { "line \($0)" }.joined(separator: "\n")
-    let rows = (1...500).map { [AttributedString("\($0)")] }
-    let seen = [Block.code(text: code, language: "swift")].filling(600)
-    guard case .code(let text, "swift") = try #require(seen.first) else {
-      Issue.record("no code")
-      return
+  @Test func `code is cut by its lines, and as colourful as the whole`() throws {
+    func cut(_ lines: Int) throws -> (text: String, hasColours: Bool) {
+      let code = (1...lines).map { "let line = \"\($0)\" // and some more of it" }
+      let whole = Block.code(text: code.joined(separator: "\n"), language: "swift")
+      guard case .code(let text, "swift", let hasColours) = try #require([whole].filling(600).first)
+      else { throw CancellationError() }
+      return (text, hasColours && !CodeParts.find(in: text).isEmpty)
     }
-    #expect(text.hasPrefix("line 1\nline 2\n"))
-    #expect((38...60).contains(text.split(separator: "\n").count))
-    let table = [Block.table(rows: rows)].filling(600)
-    guard case .table(let cut) = try #require(table.first) else {
-      Issue.record("no table")
-      return
-    }
-    #expect(cut.first == rows.first)
-    #expect((25...60).contains(cut.count))
+    let long = try cut(500)
+    #expect(long.text.hasPrefix("let line = \"1\" // and some more of it\nlet"))
+    #expect((38...60).contains(long.text.split(separator: "\n").count))
+    // The card draws no colours in so much code.
+    #expect(!long.hasColours)
+    #expect(try cut(60).hasColours)
+  }
+
+  /// Its columns are as wide as the widest cells, wherever those are.
+  @Test func `a table is there as a whole, and counts only the rows that are drawn`() {
+    let rows = (1...500).map { [AttributedString("\($0)"), AttributedString("b")] }
+    let table = Block.table(rows: Array(rows.prefix(60)))
+    #expect([table].filling(200) == [table])
+    let wide = Block.table(rows: rows.map { Array(repeating: $0[0], count: 20) })  // draws 10
+    #expect([wide, words(1)].filling(400) == [wide, words(1)])
   }
 
   @Test func `of many messages only as many as could be seen`() {

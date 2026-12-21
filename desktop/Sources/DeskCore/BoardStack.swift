@@ -73,8 +73,15 @@ extension Board {
     restack(.left) { letGoOfAll { _ in true } }
     self.arrangement = arrangement
     stage?.cleared()
-    onArrange?(arrangement)
+    if arrangement.isHome {
+      home = arrangement
+      onArrange?(arrangement)
+    }
   }
+
+  /// A press on an icon: its list, or back from there.
+  public func toggle(_ list: Arrangement) { show(arrangement == list ? home : list) }
+  public func goBack() { show(home) }
 
   // MARK: turning
 
@@ -102,7 +109,8 @@ extension Board {
   private func shown(_ items: [Item]) -> [String] { items.filter(desk.shows).map(\.id) }
 
   /// Does what may change the stack, and has the window show how it changed.
-  func restack(_ cause: StackMove.Cause, _ change: () -> Void) {
+  /// `hasMoved`: false for a card that was sent and stays with Claude.
+  func restack(_ cause: StackMove.Cause, hasMoved: Bool = true, _ change: () -> Void) {
     let before = slots
     let writing = cursor
     let seen = desk.onScreen
@@ -115,9 +123,9 @@ extension Board {
     let after = slots
     let front = before.first?.item.id
     if front == after.first?.item.id {
-      // A number would pick an option that has only just come.
+      // It would answer something you can't have read yet. The buttons wait too.
       if let old = before.first?.item, let new = after.first?.item,
-        old.isBrief != new.isBrief || old.options != new.options
+        old.isBrief != new.isBrief || old.version != new.version
       {
         keys.cardCame(at: .now, whileWriting: false)
       }
@@ -134,8 +142,9 @@ extension Board {
     if case .sent(let id, _) = cause {
       isWorthShowing = true
       flies =
-        arrangement == .stack
-        ? front == id : seen.contains(id) && (writing == nil || writing == id)
+        hasMoved
+        && (arrangement == .stack
+          ? front == id : seen.contains(id) && (writing == nil || writing == id))
     }
     if isWorthShowing {
       stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies))
@@ -146,7 +155,7 @@ extension Board {
 
   /// Whether a key is meant for the front card; see `KeyRule`.
   public func accepts(_ key: KeyRule.Key, at time: ContinuousClock.Instant = .now) -> Bool {
-    arrangement == .all || keys.accepts(key, at: time)
+    arrangement != .stack || keys.accepts(key, at: time)
   }
 
   /// Picks the front card's option with this number, counted from 1, or takes

@@ -75,11 +75,11 @@ struct Scroller<Content: View>: View {
           if seen.hasMoreBelow { cover.scaleEffect(y: -1).frame(height: CutText.edge) }
         }
     } else if isPicture {
-      CutText {
+      CutText(isFull: isFull) {
         content
         cover.scaleEffect(y: -1)
       }
-      .frame(maxHeight: most).clipped()
+      .frame(height: isFull ? most : nil).frame(maxHeight: most).clipped()
     } else {
       ScrollView { content }.scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: More.self) { text in
@@ -124,10 +124,13 @@ struct Scroller<Content: View>: View {
 /// edge where there is more of it. `ViewThatFits` would build a long text twice.
 private struct CutText: Layout {
   static let edge: CGFloat = 36
+  /// As in `ScrollerHeight`: as tall as it may get, though it holds less.
+  let isFull: Bool
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
     let text = subviews[0].sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-    return CGSize(width: text.width, height: min(text.height, proposal.height ?? text.height))
+    let height = isFull ? ScrollerHeight.full : text.height
+    return CGSize(width: text.width, height: min(height, proposal.height ?? height))
   }
 
   func placeSubviews(
@@ -147,13 +150,15 @@ private struct CutText: Layout {
 private struct ScrollerHeight: ViewModifier {
   let most: CGFloat?
   let isFull: Bool
+  /// More than any window has room for.
+  nonisolated static let full: CGFloat = 5000
   func body(content: Content) -> some View {
     if let most {
       content.frame(height: isFull ? most : nil)
         .frame(maxHeight: most).fixedSize(horizontal: false, vertical: true)
     } else {
       // `FitColumn` gives it less than it asks for.
-      content.frame(minHeight: 0, idealHeight: isFull ? 5000 : nil)
+      content.frame(minHeight: 0, idealHeight: isFull ? Self.full : nil)
     }
   }
 }

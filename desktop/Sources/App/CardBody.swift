@@ -38,11 +38,6 @@ struct CardBody: View {
       Group {
         if item.isBrief {
           loading
-        } else if item.status == .resolved {
-          Scroller(
-            most: CardText.most, isFull: CardText.isLong(item, in: window),
-            onScroll: { window.board.reads(item.id, $0) }
-          ) { CardText(item: item) }
         } else if isPicture || window.built != .top {
           AnswerArea(desk: desk, item: item, style: style)
         }
@@ -141,6 +136,7 @@ struct CardText: View {
           .environment(\.isInLazyStack, true).padding(.vertical, 2)
       } else {
         VStack(alignment: .leading, spacing: 12) { texts(talk) }
+          .environment(\.isInLazyStack, Self.isLong(item, in: window))  // the same gaps
           .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
       }
     }

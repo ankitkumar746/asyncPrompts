@@ -46,6 +46,7 @@ final class CheckRun {
   private var cardsHeard = 0
   private var frames: FrameCount?
   private var moves: MoveWatch?
+  private var memory: MemoryWatch?
   /// As the app itself does it.
   private let findPlace: () -> CardsWindow.Place?
   /// The view under the pointer of the last order.
@@ -117,9 +118,30 @@ final class CheckRun {
       item.isBrief = true
       item.options = nil
       desk.current.map { board.apply(.card(project: $0, item)) }
+    case ("resolve elsewhere", var item?):
+      // As when you agree on the web page.
+      item.status = .resolved
+      item.resolution.state = .resolved
+      item.resolution.by = .human
+      item.resolution.at = item.updatedAt
+      item.version += 1
+      desk.current.map { board.apply(.card(project: $0, item)) }
+    case ("watch memory", _): memory = MemoryWatch()
+    case ("most memory", _):
+      defer { memory = nil }
+      return String(memory?.end() ?? 0)
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
+    case ("hover", _):
+      let view = app.window.panel?.contentView?.subviews.lazy.compactMap { $0 as? PointerView }.first
+      if let mouse = order.mouse, let event = move(to: mouse) {
+        view?.mouseMoved(with: event)
+      } else {
+        view?.onMove?(nil)
+      }
+    case ("copied", _):
+      return app.window.parts?.tips.pasteboard.string(forType: .string) ?? "nothing"
     case ("wheel", _):
       return "\(wheel(by: Int32(order.text) ?? 0, inCard: !order.card.isEmpty))"
     case ("picture", _):
@@ -190,7 +212,7 @@ final class CheckRun {
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
       "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
-      "right": (124, "\u{f703}"),
+      "right": (124, "\u{f703}"), "r": (15, "r"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -228,6 +250,15 @@ final class CheckRun {
       if isClick { NSApp.postEvent(event, atStart: false) } else { point(with: event, in: panel) }
     }
     return true
+  }
+
+  /// The pointer comes to this point of the window.
+  private func move(to mouse: MouseOrder) -> NSEvent? {
+    guard let panel = app.window.panel else { return nil }
+    return NSEvent.mouseEvent(
+      with: .mouseMoved, location: NSPoint(x: mouse.x, y: panel.frame.height - mouse.y),
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
   }
 
   private func point(with event: NSEvent, in panel: NSPanel) {
@@ -287,6 +318,8 @@ final class CheckRun {
     var tops: [String: Double]
     /// Where the card began that flies to its icon now.
     var flightTop: Double?
+    /// How tall its picture is.
+    var flightHeight: Double?
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
@@ -311,6 +344,23 @@ final class CheckRun {
     var drafts: [String: Draft]
     var errors: [String: String]
     var webTrouble: [String: String]
+    var projects: [String]
+    /// The words of the info box that is shown.
+    var tip: String?
+    var isCopied: Bool
+    var isChoosing: Bool
+    var waves: Int
+    /// Cards that landed on the hourglass and on the tick, and those in the air.
+    var landed: [Int]
+    var flying: Int
+    /// How far the list's cards reach into the dark above the line, and whether
+    /// they run under the bar.
+    var reach: Double
+    var under: Double
+    /// Where things lie in the window: left, top, width, height.
+    var spots: [String: [Double]]
+    /// From the bottom of the keys to the Dock; to the edge without one.
+    var aboveDock: Double
     /// Memory in MB, as Activity Monitor counts it, and processor time in seconds.
     var memory: Double
     var processor: Double
@@ -319,8 +369,19 @@ final class CheckRun {
   private func state() throws -> String {
     let headline = Headline(
       desk, hub: app.window.hub, isLoaded: app.visit.isLoaded,
-      isStackEmpty: board.arrangement == .stack ? board.slots.isEmpty : nil)
+      in: board.arrangement, isStackEmpty: board.slots.isEmpty)
     let cards = desk.needs + desk.working + desk.resolved
+    let parts = app.window.parts
+    func corners(_ place: CGRect) -> [Double] {
+      [place.minX, place.minY, place.width, place.height].map(Double.init)
+    }
+    var spots = Dictionary(
+      uniqueKeysWithValues: (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) })
+    spots["box"] = parts?.places[.projectBox].map(corners)
+    spots["keys"] = parts?.places[.keys].map(corners)
+    let screen = app.window.panel?.screen
+    let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
+    let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
       arrangement: board.arrangement.rawValue,
@@ -335,6 +396,7 @@ final class CheckRun {
           app.window.parts?.places[.card(card.id)].map { (card.id, Double($0.minY)) }
         }),
       flightTop: app.window.panel?.motion?.flightTop,
+      flightHeight: app.window.panel?.motion?.flightHeight,
       window: app.window.panel?.windowNumber,
       project: desk.projects.first { $0.key == desk.current }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
@@ -350,12 +412,19 @@ final class CheckRun {
       whole: cards.filter { !$0.isBrief }.map(\.id),
       drafts: Dictionary(uniqueKeysWithValues: cards.map { ($0.id, desk[draft: $0.id]) })
         .filter { !$0.value.isEmpty },
-      errors: desk.errors, webTrouble: board.webTrouble, memory: Self.memory,
+      errors: desk.errors, webTrouble: board.webTrouble,
+      projects: desk.projects.map(\.name),
+      tip: parts?.tips.shown?.words, isCopied: parts?.tips.isCopied == true,
+      isChoosing: parts?.isChoosing == true, waves: parts?.waves ?? 0,
+      landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
+      flying: parts?.flying.values.reduce(0, +) ?? 0, reach: Double(parts?.reach ?? 0),
+      under: Double(parts?.under ?? 0), spots: spots,
+      aboveDock: Double(dock > 10 ? below - dock : below), memory: Self.memory,
       processor: Self.processor)
     return String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
   }
 
-  private static var memory: Double {
+  nonisolated static var memory: Double {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(
       MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)

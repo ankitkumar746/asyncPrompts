@@ -1,5 +1,6 @@
 import AppKit
 import DeskCore
+import Synchronization
 
 // For `CheckRun`: swipes of the app's own making, and what the motion costs.
 
@@ -74,9 +75,34 @@ final class FrameCount: NSObject {
   func end() -> String {
     link?.invalidate()
     let late = gaps.filter { $0 > 25 }
+    let form = #"{"frames":%d,"moving":%d,"late":%d,"worst":%.0f,"processor":%.3f,"work":%.0f}"#
     return String(
-      format: #"{"frames":%d,"moving":%d,"late":%d,"worst":%.0f,"processor":%.3f,"work":%.0f}"#, gaps.count,
-      moving,       late.count, gaps.max() ?? 0, CheckRun.processor - processor, CheckRun.work - work)
+      format: form, gaps.count, moving, late.count, gaps.max() ?? 0,
+      CheckRun.processor - processor, CheckRun.work - work)
+  }
+}
+
+/// The most memory the app takes until `end`. Looks every half a millisecond from
+/// beside the main thread, which is busy just when it takes the most.
+nonisolated final class MemoryWatch: Sendable {
+  private let most = Mutex(0.0)
+  private let isOver = Mutex(false)
+
+  init() {
+    let watch = Thread { [self] in
+      while !isOver.withLock({ $0 }) {
+        let now = CheckRun.memory
+        most.withLock { $0 = max($0, now) }
+        usleep(500)
+      }
+    }
+    watch.qualityOfService = .userInteractive
+    watch.start()
+  }
+
+  func end() -> Double {
+    isOver.withLock { $0 = true }
+    return most.withLock { $0 }
   }
 }
 
@@ -91,7 +117,7 @@ final class MoveWatch: NSObject {
   private var faded: [CFTimeInterval] = []
 
   init?(in panel: Panel?) {
-    guard let cards = panel?.contentView?.subviews.last(where: { !($0 is Motion) }),
+    guard let cards = panel?.contentView?.subviews.last(where: { !($0 is Motion || $0 is PointerView) }),
       let layer = cards.layer
     else { return nil }
     root = layer
@@ -139,5 +165,12 @@ extension Motion {
     let all = canvas.sublayers?.compactMap { $0.animation(forKey: "play") as? CAAnimationGroup }
     let fit = all?.lazy.compactMap { $0.animations?.first as? CAKeyframeAnimation }.first
     return (fit?.values?.first as? NSValue).map { Double($0.caTransform3DValue.m42) }
+  }
+  var flightHeight: Double? {
+    let sheet = canvas.sublayers?.first {
+      let all = $0.animation(forKey: "play") as? CAAnimationGroup
+      return all?.animations?.first is CAKeyframeAnimation
+    }
+    return sheet.map { Double($0.bounds.height) }
   }
 }

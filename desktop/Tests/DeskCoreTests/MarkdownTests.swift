@@ -11,7 +11,7 @@ private func allWords(_ blocks: [Block]) -> [String] {
   blocks.map { block in
     switch block {
     case .text(let t), .quote(let t), .heading(_, let t), .item(_, _, let t): words(t)
-    case .code(let t, _): t
+    case .code(let t, _, _): t
     case .diagram(let source): source
     case .table(let rows): rows.map { $0.map(words).joined(separator: "|") }.joined(separator: "/")
     case .rule: "---"

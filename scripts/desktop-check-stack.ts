@@ -398,15 +398,16 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
     const mb = (memory: number) => `${memory.toFixed(1)} MB`;
 
     /** Waits until nothing moves; the most memory until then. */
-    const stopped = async () => {
-      let most = 0;
-      await until(async () => {
-        const now = await driven.state();
-        most = Math.max(most, now.memory);
-        expect(now).toMatchObject({ isMoving: false, moving: 0 });
-      });
-      return most;
+    const stopped = () => state((now) => expect(now).toMatchObject({ isMoving: false, moving: 0 }));
+    /** The most memory it took at any moment of this, until nothing moves any more. */
+    const mostMemory = async (act: () => Promise<unknown>) => {
+      await driven.tell('watch memory');
+      await act();
+      await stopped();
+      return Number(await driven.tell('most memory'));
     };
+    /** Scrolls the text of the front card: its picture is made in another way then. */
+    const scrollFront = () => driven.tell('wheel', { text: '300' });
 
     it('turns smoothly, also with long cards', { timeout: 180_000 }, async () => {
       // A new app, as one that VoiceOver has read does more from then on.
@@ -470,9 +471,9 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       let most = 0;
       const lines: string[] = [];
       for (let i = 0; i < 2 * stack.length; i++) {
+        if (i >= stack.length) await scrollFront();
         await driven.tell('count frames');
-        await driven.tell('flip');
-        most = Math.max(most, await stopped());
+        most = Math.max(most, await mostMemory(() => driven.tell('flip')));
         const { late, worst, work, moving }: Frames = JSON.parse(await driven.tell('frames'));
         const now = await driven.state();
         lines.push(`to ${now.stack[0]}: ${late} late, the worst ${worst} ms, work ${work}`);
@@ -483,6 +484,52 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       }
       console.log(`${lines.join('\n')}\nat most ${mb(most)}`);
       expect(most).toBeLessThan(60);
+    });
+
+    it('draws every picture as tall as its card, also in a tall window', async () => {
+      const code = Array.from({ length: 90 }, (_, i) => `const line${i} = "${i}";`).join('\n');
+      const rows = Array.from(
+        { length: 24 },
+        (_, i) => `| ${i} | ${i === 22 ? 'long '.repeat(40) : 'x'} |`,
+      );
+      const bodies: Record<string, string> = {
+        code: `\`\`\`ts\n${code}\n\`\`\``,
+        table: `| a | b |\n|---|---|\n${rows.join('\n')}`,
+        text: `${'Some words of a paragraph. '.repeat(12)}\n\n`.repeat(6),
+      };
+      const names = ['talk', ...Object.keys(bodies)];
+      const { tell } = await show(
+        'stack heights',
+        names.map((id) => choice(id, { body: bodies[id] })),
+      );
+      for (let i = 1; i <= 45; i++) await tell('reply', { item_id: 'talk', text: `Message ${i}` });
+      await driven.tell('click');
+      await driven.tell('resize', { text: '2160' });
+      await driven.tell('click');
+      try {
+        await openDetails(...Object.keys(bodies));
+        await driven.tell('earlier', { card: 'talk' });
+        const heights: [string, number][] = [];
+        for (const id of names) {
+          await driven.tell('bring', { card: id });
+          await settled(id);
+          const height = (await driven.state()).front[3] ?? 0;
+          await sendFront();
+          let flightHeight = 0;
+          await state((now) => {
+            flightHeight = now.flightHeight ?? 0;
+            expect(flightHeight).toBeGreaterThan(0);
+          });
+          console.log(`the picture of ${id}: ${flightHeight} high, the card ${height}`);
+          heights.push([id, Math.round(flightHeight - height)]);
+          await stopped();
+        }
+        expect(heights).toEqual(names.map((id) => [id, 0]));
+      } finally {
+        await driven.tell('click');
+        await driven.tell('resize', { text: '' });
+        await driven.tell('click');
+      }
     });
 
     it('takes little memory, also for long cards in a tall window, and none while still', {
@@ -525,12 +572,11 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         const open = await driven.state();
         let during = 0;
         for (let i = 0; i < 4; i++) {
-          await driven.tell('flip');
-          during = Math.max(during, await stopped());
+          if (i === 2) await scrollFront();
+          during = Math.max(during, await mostMemory(() => driven.tell('flip')));
         }
         await pause(450); // sooner, no press on "Send" counts
-        await sendFront();
-        during = Math.max(during, await stopped());
+        during = Math.max(during, await mostMemory(sendFront));
         await pause(700);
         const after = await driven.state();
         await pause(4000);
@@ -725,8 +771,11 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         tell('reply', { item_id: id, text: 'On it.', status: 'working' });
       expect((await watch(leaves('b'))).moved).toBeGreaterThan(8);
       await driven.tell('calm', { text: 'on' });
+      const stack = async () => (await driven.state()).stack.join();
       const goes = await watch(leaves('c'));
+      expect(await stack()).not.toContain('c line');
       const comes = await watch(() => tell('reply', { item_id: 'c', text: 'And this?' }));
+      expect(await stack()).toContain('c line');
       console.log('cards behind, with "Reduce motion":', JSON.stringify({ goes, comes }));
       for (const { moved, faded } of [goes, comes]) {
         expect(moved).toBeLessThanOrEqual(3);

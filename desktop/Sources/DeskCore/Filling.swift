@@ -37,8 +37,8 @@ extension Block {
     switch self {
     case .text(let text), .heading(_, let text), .item(_, _, let text), .quote(let text):
       CGFloat(text.characters.count / Lowest.letters + 1) * Lowest.line
-    case .code(let text, _): CGFloat(text.count { $0 == "\n" } + 1) * Lowest.codeLine
-    case .table(let rows): CGFloat(rows.count) * Lowest.line
+    case .code(let text, _, _): CGFloat(text.count { $0 == "\n" } + 1) * Lowest.codeLine
+    case .table(let rows): CGFloat(TablePart(of: rows).rows.count) * Lowest.line
     case .diagram: Lowest.line
     case .rule: 1
     }
@@ -57,12 +57,14 @@ extension Block {
     case .item(let marker, let depth, let text):
       .item(marker: marker, depth: depth, text: cut(text))
     case .quote(let text): .quote(cut(text))
-    case .code(let text, let language):
+    case .code(let text, let language, let hasColours):
       .code(
         text: text.split(separator: "\n", omittingEmptySubsequences: false)
-          .prefix(lines(Lowest.codeLine)).joined(separator: "\n"), language: language)
-    case .table(let rows): .table(rows: Array(rows.prefix(lines(Lowest.line))))
-    case .diagram, .rule: self
+          .prefix(lines(Lowest.codeLine)).joined(separator: "\n"), language: language,
+        hasColours: hasColours && CodeParts.hasRoom(for: text))
+    // The widest cell says how wide a column is, wherever it is; and no more
+    // than 200 cells are drawn anyway.
+    case .table, .diagram, .rule: self
     }
   }
 }

@@ -7,7 +7,8 @@ public enum Block: Equatable, Sendable {
   /// `depth` is 0 for a top-level list. `marker` is empty for a second paragraph in the same item.
   case item(marker: String, depth: Int, text: AttributedString)
   case quote(AttributedString)
-  case code(text: String, language: String?)
+  /// `hasColours`: false for the beginning of so much code that it gets none.
+  case code(text: String, language: String?, hasColours: Bool = true)
   /// The source of a ```mermaid block.
   case diagram(String)
   /// The first row is the header. Every row has the same number of cells.

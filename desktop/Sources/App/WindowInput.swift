@@ -21,16 +21,23 @@ extension CardsWindow {
   /// True when the key was meant for the window, not for what is in it.
   func press(_ event: NSEvent) -> Bool {
     guard visit.isOpen else { return true }  // Kept out of sight, it has no use for keys.
+    if parts?.isChoosing == true {
+      // The list of projects lies over everything else.
+      if Self.key(event) == .escape { parts?.isChoosing = false }
+      return !event.modifierFlags.contains(.command)
+    }
     let field = field
     let meaning = WindowKey(
       Self.key(event), in: board.arrangement,
       command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
       typing: field != nil, composing: field?.hasMarkedText() == true)
-    if meaning != .close, field == nil || meaning == .send, !board.accepts(meaning.rule) {
+    if ![.close, .back, .reload].contains(meaning), field == nil || meaning == .send, !board.accepts(meaning.rule) {
       return true
     }
     switch meaning {
     case .close: close()
+    case .back: parts?.goBack()
+    case .reload: parts?.reload()
     case .send:
       showRealCards()
       Task { await board.sendInUse() }
@@ -75,15 +82,25 @@ extension CardsWindow {
     case kVK_RightArrow: .right
     case kVK_PageUp: .pageUp
     case kVK_PageDown: .pageDown
+    case kVK_ANSI_R: .r
     default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
     }
+  }
+
+  // MARK: the pointer
+
+  /// From the window's upper left corner; nil when it is not in there.
+  func point(at pointer: CGPoint?) {
+    guard visit.isOpen, let parts else { return }
+    parts.tips.point(
+      at: parts.isChoosing ? nil : pointer, in: parts.infoPlaces, box: parts.places[.projectBox])
   }
 
   // MARK: swipes and the mouse wheel
 
   /// True when it was meant for the stack, not for a text under the pointer.
   func swipe(_ event: NSEvent) -> Bool {
-    guard visit.isOpen, board.arrangement == .stack else { return false }
+    guard visit.isOpen, board.arrangement == .stack, parts?.isChoosing != true else { return false }
     // As the fingers move, whichever way the texts follow them.
     let distance =
       event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
@@ -120,7 +137,7 @@ extension WindowKey {
     switch self {
     case .send, .pick: .answer
     case .flip: .flip
-    case .close, .newLine, .scroll, .ignored, .passedOn: .other
+    case .close, .back, .reload, .newLine, .scroll, .ignored, .passedOn: .other
     }
   }
 }

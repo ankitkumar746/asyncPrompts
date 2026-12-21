@@ -33,6 +33,7 @@ export interface AppState {
   tops: Record<string, number>;
   /** Where the card began that flies to its icon now. */
   flightTop?: number;
+  flightHeight?: number;
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
@@ -61,6 +62,24 @@ export interface AppState {
   drafts: Record<string, Draft>;
   errors: Record<string, string>;
   webTrouble: Record<string, string>;
+  projects: string[];
+  /** What the info box says that is shown. */
+  tip?: string;
+  isCopied: boolean;
+  /** The list of projects is open. */
+  isChoosing: boolean;
+  /** How often one ran along the line above the Dock. */
+  waves: number;
+  /** Cards that landed on the hourglass, and on the tick. */
+  landed: number[];
+  flying: number;
+  /** How far the list reaches into the dark above the line; 1 once it runs under the bar. */
+  reach: number;
+  under: number;
+  /** Left, top, width and height in the window, by the words of the info box. */
+  spots: Record<string, number[]>;
+  /** From the bottom of the keys to the Dock; to the edge without one. */
+  aboveDock: number;
   /** In MB, as Activity Monitor counts it. */
   memory: number;
   /** In seconds, since the app started. */
