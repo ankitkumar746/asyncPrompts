@@ -868,7 +868,8 @@ describe("the cards' window", () => {
     }, 20_000);
     // While it comes, the app holds it as the hub's message, as JSON and as a file.
     const { memory: arriving } = await driven.state();
-    // macOS takes back what is no longer used a little later.
+    // macOS takes back what is no longer used a little later, on some days much later.
+    // That a long line stays out of the app's usual memory: LineBufferTests.
     let settled = arriving;
     for (let i = 0; i < 30 && settled >= 50; i++) {
       await pause(1000);

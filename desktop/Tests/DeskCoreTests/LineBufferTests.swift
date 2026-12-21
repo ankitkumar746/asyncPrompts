@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Testing
 
@@ -48,6 +49,15 @@ import Testing
     #expect(found == [long, Data("short".utf8)])
     #expect(try add(long, to: &lines).isEmpty)
     #expect(throws: LineBuffer.TooLong.self) { try add(long, to: &lines) }
+  }
+
+  @Test func `a long line does not lie in the app's usual memory, a short one does`() throws {
+    var lines = LineBuffer(limit: 1_000_000)
+    let found = try add(Data(count: 900_000) + Data("\n".utf8), to: &lines)
+      + add(Data(count: 9_000) + Data("\n".utf8), to: &lines)
+    // The size macOS knows of a block from there; 0 for any other.
+    let usual = found.map { $0.withUnsafeBytes { malloc_size($0.baseAddress) } }
+    #expect(usual.map { $0 > 0 } == [false, true])
   }
 
   /// From 256 KB on, a line is kept in memory of its own.
