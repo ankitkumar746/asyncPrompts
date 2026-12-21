@@ -20,16 +20,16 @@ import Observation
   /// Of the cards that don't wait for the human; those are always open.
   private var unfolded: Set<String> = []
   private var details: Set<String> = []
-  /// The first message shown of a conversation (see `Talk`).
-  private var talkStart: [String: Int] = [:]
+  private var kept: [String: Talk.Kept] = [:]
   private var longTalks: Set<String> = []
 
   public func isUnfolded(_ item: Item) -> Bool {
-    item.status == .needsHuman || unfolded.contains(item.id) || held?.id == item.id
+    item.status == .needsHuman || unfolded.contains(item.id)
+      || held.contains { $0.id == item.id }
   }
   public func fold(_ id: String) {
-    if held?.id == id {
-      held = nil
+    if held.contains(where: { $0.id == id }) {
+      held.removeAll { $0.id == id }
       unfolded.remove(id)
     } else {
       unfolded.formSymmetricDifference([id])
@@ -39,11 +39,15 @@ import Observation
   public func hasDetailsOpen(_ id: String) -> Bool { details.contains(id) }
   public func foldDetails(_ id: String) { details.formSymmetricDifference([id]) }
 
-  public func talk(on item: Item) -> Talk { Talk(item, from: talkStart[item.id]) }
+  public func talk(on item: Item) -> Talk { Talk(item, keeping: kept[item.id]) }
   public func showEarlier(_ item: Item) {
-    guard let first = talk(on: item).firstOfNextStep else { return }
-    talkStart[item.id] = first
+    keep(talk(on: item).nextStep, of: item)
     if talk(on: item).shown.count > Talk.step { longTalks.insert(item.id) }
+  }
+  /// What is shown of the conversation now stays, with `more` of it.
+  private func keep(_ more: [Int] = [], of item: Item) {
+    let shown = talk(on: item).shown.map(\.seq)
+    kept[item.id] = .init(seqs: Set(shown + more), after: item.thread.last?.seq ?? 0)
   }
   /// More than one step was shown when you last opened more of it. New messages
   /// don't change that: a long one is built in another way, and would jump.
@@ -53,9 +57,9 @@ import Observation
   public func forget() {
     unfolded = []
     details = []
-    talkStart = [:]
+    kept = [:]
     longTalks = []
-    held = nil
+    held = []
     inUse = nil
     webTrouble = [:]
   }
@@ -73,7 +77,7 @@ import Observation
       desk.apply(event)
     }
     // Nothing is left to write on.
-    if let held, desk.resolved.contains(where: { $0.id == held.id }) { self.held = nil }
+    if let cursor, desk.resolved.contains(where: { $0.id == cursor }) { letGo(cursor, \.hasCursor) }
   }
 
   // MARK: the list
@@ -83,15 +87,31 @@ import Observation
     public var items: [Item]
   }
 
-  /// The card with the cursor in it, and where it was when you came to it. In
-  /// another place it would get a new view, and the cursor would be lost.
+  /// A card with the cursor in it, or whose text is scrolled, and where it was when
+  /// that began. In another place it would get a new view, and lose both.
   private struct Held {
     var id: String
     var section: String
     /// The cards above it in its section.
     var above: [String]
+    var hasCursor = false
+    var isRead = false
   }
-  private var held: Held?
+  private var held: [Held] = []
+
+  private func hold(_ id: String, _ why: WritableKeyPath<Held, Bool>) {
+    if let index = held.firstIndex(where: { $0.id == id }) { return held[index][keyPath: why] = true }
+    guard let section = sections.first(where: { $0.items.contains { $0.id == id } }) else { return }
+    let above = section.items.prefix { $0.id != id }.map(\.id)
+    var card = Held(id: id, section: section.title, above: above)
+    card[keyPath: why] = true
+    held.append(card)
+  }
+  private func letGo(_ id: String, _ why: WritableKeyPath<Held, Bool>) {
+    guard let index = held.firstIndex(where: { $0.id == id }) else { return }
+    held[index][keyPath: why] = false
+    if !held[index].hasCursor, !held[index].isRead { held.remove(at: index) }
+  }
 
   /// The cards the filter lets through; sections without any are left out.
   public var sections: [Section] {
@@ -100,36 +120,54 @@ import Observation
       Section(title: "Claude is working", items: desk.working.filter(desk.shows)),
       Section(title: "Resolved", items: desk.resolved.filter(desk.shows)),
     ]
-    if let held, let item = sections.flatMap(\.items).first(where: { $0.id == held.id }) {
+    for card in held {
+      guard let item = sections.flatMap(\.items).first(where: { $0.id == card.id }) else { continue }
       for index in sections.indices {
-        sections[index].items.removeAll { $0.id == held.id }
-        guard sections[index].title == held.section else { continue }
-        let last = sections[index].items.lastIndex { held.above.contains($0.id) }
+        sections[index].items.removeAll { $0.id == card.id }
+        guard sections[index].title == card.section else { continue }
+        let last = sections[index].items.lastIndex { card.above.contains($0.id) }
         sections[index].items.insert(item, at: last.map { $0 + 1 } ?? 0)
       }
     }
     return sections.filter { !$0.items.isEmpty }
   }
 
+  /// The card was sent: it goes where it belongs, also when its text is scrolled.
+  private func moveOn(_ id: String) {
+    guard let index = held.firstIndex(where: { $0.id == id }) else { return }
+    var card = held.remove(at: index)
+    card.hasCursor = false
+    // It belongs where it is: you may read on.
+    let isAtHome = sections.contains { $0.title == card.section && $0.items.contains { $0.id == id } }
+    if card.isRead, isAtHome { held.append(card) }
+  }
+
+  private var cursor: String? { held.first(where: \.hasCursor)?.id }
+
   /// The cursor is in one of the card's fields now.
   public func enter(_ id: String) {
-    guard held?.id != id else { return }
-    if let held { leave(held.id) }
-    guard let section = sections.first(where: { $0.items.contains { $0.id == id } }) else { return }
-    let above = section.items.prefix { $0.id != id }.map(\.id)
-    held = Held(id: id, section: section.title, above: above)
+    guard cursor != id else { return }
+    if let cursor { leave(cursor) }
+    hold(id, \.hasCursor)
   }
 
   /// The cursor has left the card: it goes where it belongs.
   public func leave(_ id: String) {
-    guard held?.id == id else { return }
-    held = nil
+    guard cursor == id else { return }
+    letGo(id, \.hasCursor)
     // Words that aren't sent would vanish in a folded card.
     if !desk[draft: id].isEmpty { unfolded.insert(id) }
   }
 
   /// The window closes.
-  func leaveAll() { if let held { leave(held.id) } }
+  func leaveAll() { if let cursor { leave(cursor) } }
+
+  /// The text of the card is scrolled away from its top, or no longer.
+  public func reads(_ id: String, _ isRead: Bool) {
+    guard isRead else { return letGo(id, \.isRead) }
+    hold(id, \.isRead)
+    if kept[id] == nil, let item = card(id) { keep(of: item) }
+  }
 
   // MARK: answering
 
@@ -188,10 +226,11 @@ import Observation
     await answer()
     guard desk.errors[id] == nil else { return }
     if inUse == id { inUse = nil }
-    if desk[draft: id].isEmpty { leave(id) }
+    if desk[draft: id].isEmpty { moveOn(id) }
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
+  private func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
 
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.

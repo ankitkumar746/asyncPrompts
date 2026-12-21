@@ -65,34 +65,67 @@ import Testing
     #expect(!board.isUnfolded(try held("a")))
   }
 
+  /// Messages with these numbers, from Claude or, where it says so, from the human.
+  private func say(_ seqs: ClosedRange<Int>, by human: Set<Int> = []) -> [Message] {
+    seqs.map {
+      Message(
+        id: "m\($0)", seq: $0, author: human.contains($0) ? .human : .agent, event: .reply, at: $0,
+        text: "x")
+    }
+  }
+  private func shown(_ id: String) throws -> [Int] {
+    board.talk(on: try held(id)).shown.map(\.seq)
+  }
+
   @Test func `earlier messages come in steps and stay, and all is folded again after forget`()
     throws
   {
-    func say(_ seqs: ClosedRange<Int>) -> [Message] {
-      seqs.map { Message(id: "m\($0)", seq: $0, author: .agent, event: .reply, at: $0, text: "x") }
-    }
     load(try TestDesk.card("a") { $0.thread = say(0...50) })
     board.foldDetails("a")
     board.showEarlier(try held("a"))
-    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(30...50))
+    #expect(try shown("a") == Array(30...50))
     try change("a") { $0.thread += say(51...53) }
-    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(30...53))
+    #expect(try shown("a") == Array(30...53))
     board.showEarlier(try held("a"))
-    #expect(board.talk(on: try held("a")).shown.map(\.seq) == Array(10...53))
+    #expect(try shown("a") == Array(10...53))
     for _ in 1...3 { board.showEarlier(try held("a")) }
     #expect(board.talk(on: try held("a")).folded == 0)
     #expect(board.hasDetailsOpen("a"))
     board.use("a")
     board.forget()
     #expect(!board.hasDetailsOpen("a"))
-    #expect(board.talk(on: try held("a")).shown.map(\.seq) == [53])
+    #expect(try shown("a") == [53])
     #expect(board.inUse == nil)
   }
 
+  @Test func `what was shown as the latest of one side stays too once you opened more`() throws {
+    load(
+      try TestDesk.card("a") { $0.thread = say(0...3, by: [2, 3]) },
+      try TestDesk.card("b") { $0.thread = say(0...50, by: [1]) })
+    #expect(try shown("a") == [1, 3])
+    board.showEarlier(try held("a"))
+    board.showEarlier(try held("b"))
+    try change("a") { $0.thread += say(4...4) }
+    try change("b") { $0.thread += say(51...51, by: [51]) }
+    #expect(try shown("a") == [1, 2, 3, 4])
+    #expect(try shown("b") == [1] + Array(30...51))
+  }
+
+  @Test func `what you have begun to read stays, and all that comes after it`() throws {
+    load(
+      try TestDesk.card("a") { $0.thread = say(0...9) }, try TestDesk.card("b") { $0.thread = say(0...0) })
+    board.reads("a", true)
+    board.reads("b", true)
+    try change("a") { $0.thread += say(10...12) }
+    try change("b") { $0.thread += say(1...2) }
+    #expect(try shown("a") == [9, 10, 11, 12])
+    #expect(try shown("b") == [1, 2])
+    board.reads("a", false)
+    #expect(try shown("a") == [9, 10, 11, 12])
+    #expect(board.talk(on: try held("a")).folded == 8)
+  }
+
   @Test func `whether a conversation is long is settled when you open more of it`() throws {
-    func say(_ seqs: ClosedRange<Int>) -> [Message] {
-      seqs.map { Message(id: "m\($0)", seq: $0, author: .agent, event: .reply, at: $0, text: "x") }
-    }
     load(
       try TestDesk.card("a") { $0.thread = say(0...Talk.step) },
       try TestDesk.card("b") { $0.thread = say(0...Talk.step + 1) })
@@ -103,7 +136,7 @@ import Testing
     #expect(board.isLongTalk("b"))
     // Built in another way, the text you read would jump.
     try change("a") { $0.thread += say(Talk.step + 1...Talk.step + 9) }
-    #expect(board.talk(on: try held("a")).shown.count > Talk.step)
+    #expect(try shown("a").count > Talk.step)
     #expect(!board.isLongTalk("a"))
     board.forget()
     #expect(!board.isLongTalk("b"))
@@ -206,6 +239,66 @@ import Testing
     #expect(lists == ["Needs you": ["a"]])
     test.hub.whileAsked = {}
     await board.send("a")
+    #expect(lists == ["Claude is working": ["a"]])
+  }
+
+  @Test func `a card you are reading stays where it is until you are back at its top`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b") { $0.status = .needsAgent })
+    board.fold("b")
+    board.reads("b", true)
+    try change("b") { $0.status = .needsHuman }
+    #expect(lists == ["Needs you": ["a"], "Claude is working": ["b"]])
+    // Writing on another one changes nothing about it, nor does writing on this one.
+    board.enter("a")
+    board.leave("a")
+    board.enter("b")
+    board.leave("b")
+    #expect(lists == ["Needs you": ["a"], "Claude is working": ["b"]])
+    board.reads("b", false)
+    #expect(lists == ["Needs you": ["a", "b"]])
+  }
+
+  @Test func `one card you read and one you write on both stay`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"), try TestDesk.card("c"))
+    board.reads("a", true)
+    board.enter("b")
+    try change("a") { $0.status = .resolved }
+    try change("b") { $0.status = .needsAgent }
+    #expect(lists == ["Needs you": ["a", "b", "c"]])
+    #expect(board.isUnfolded(try held("a")))
+    board.leave("b")
+    #expect(lists == ["Needs you": ["a", "c"], "Claude is working": ["b"]])
+    board.fold("a")
+    #expect(lists["Resolved"] == ["a"])
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
+  @Test func `a card you sent moves on, also when you read far down in it`() async throws {
+    let card = try TestDesk.card("a")
+    load(card)
+    test.hub.answer = { _ in
+      var sent = card
+      sent.version += 1
+      sent.status = .needsAgent
+      return #"{"item":\#(String(decoding: try JSONEncoder().encode(sent), as: UTF8.self))}"#
+    }
+    board.reads("a", true)
+    board.write("One", on: try held("a"))
+    await board.send("a")
+    #expect(lists == ["Claude is working": ["a"]])
+    #expect(!board.isUnfolded(try held("a")))
+    // Sent from there it stays there, and so does what you read.
+    board.fold("a")
+    board.reads("a", true)
+    test.hub.answer = { _ in
+      var sent = card
+      sent.version += 2
+      sent.status = .needsAgent
+      return #"{"item":\#(String(decoding: try JSONEncoder().encode(sent), as: UTF8.self))}"#
+    }
+    board.write("Two", on: try held("a"))
+    await board.send("a")
+    try change("a") { $0.status = .needsHuman }
     #expect(lists == ["Claude is working": ["a"]])
   }
 

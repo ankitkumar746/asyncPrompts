@@ -95,8 +95,8 @@ private struct CardText: View {
     let talk = window.board.talk(on: item)
     // Each message takes memory, so of many only those in sight are built. A
     // stack that does so doesn't know its height; but so many fill any card.
-    let isLong = window.board.isLongTalk(item.id) && !isPicture
-    Scroller(most: most, isFull: isLong) {
+    let isLong = window.board.isLongTalk(item.id) && talk.shown.count > Talk.step && !isPicture
+    Scroller(most: most, isFull: isLong, onScroll: { window.board.reads(item.id, $0) }) {
       if isLong {
         LazyVStack(alignment: .leading, spacing: 12) { texts(talk) }
           .environment(\.isInLazyStack, true).padding(.vertical, 2)
@@ -105,6 +105,7 @@ private struct CardText: View {
           .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 2)
       }
     }
+    .onDisappear { if !isPicture { window.board.reads(item.id, false) } }
   }
 
   @ViewBuilder private func texts(_ talk: Talk) -> some View {

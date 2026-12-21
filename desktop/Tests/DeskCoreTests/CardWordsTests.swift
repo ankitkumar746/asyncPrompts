@@ -75,7 +75,7 @@ import Testing
   { Message(id: "m\(seq)", seq: seq, author: author, event: event, at: seq, text: text) }
 
   private func talk(
-    _ messages: [Message], from first: Int? = nil, _ change: (inout Item) -> Void = { _ in }
+    _ messages: [Message], keeping kept: Talk.Kept? = nil, _ change: (inout Item) -> Void = { _ in }
   )
     throws -> Talk
   {
@@ -83,7 +83,7 @@ import Testing
       $0.thread = [said(0, .agent, nil, .post)] + messages
       change(&$0)
     }
-    return Talk(item, from: first)
+    return Talk(item, keeping: kept)
   }
 
   @Test func `shows the latest from each side, in order, and counts the rest`() throws {
@@ -100,20 +100,14 @@ import Testing
     let messages = (1...30).map { said($0, .agent, "\($0)") }
     let closed = try talk(messages)
     #expect(closed.shown.map(\.seq) == [30])
-    #expect(closed.firstOfNextStep == 30 - Talk.step)
-    let once = try talk(messages, from: closed.firstOfNextStep)
+    #expect(closed.nextStep == Array(10...29))
+    let once = try talk(messages, keeping: .init(seqs: Set(10...30), after: 30))
     #expect(once.shown.map(\.seq) == Array(10...30))
     #expect(once.folded == 9)
-    let twice = try talk(messages, from: once.firstOfNextStep)
+    #expect(once.nextStep == Array(1...9))
+    let twice = try talk(messages, keeping: .init(seqs: Set(1...30), after: 30))
     #expect(twice.folded == 0)
-    #expect(twice.firstOfNextStep == nil)
-  }
-
-  @Test func `a new message takes none away that you opened`() throws {
-    let messages = (1...6).map { said($0, .agent, "\($0)") }
-    #expect(try talk(messages, from: 4).shown.map(\.seq) == [4, 5, 6])
-    #expect(
-      try talk(messages + [said(7, .agent, "New")], from: 4).shown.map(\.seq) == [4, 5, 6, 7])
+    #expect(twice.nextStep == [])
   }
 
   @Test func `a card nobody wrote on has no conversation`() throws {
@@ -135,11 +129,12 @@ import Testing
       said(1, .agent, "First", .propose), said(2, .human, "No"), said(3, .agent, "Fixed"),
       said(4, .agent, "Second", .propose),
     ]
-    let open = try talk(messages, from: 1) {
+    let all = Talk.Kept(seqs: [], after: 0)
+    let open = try talk(messages, keeping: all) {
       $0.resolution = Resolution(state: .proposed, by: .agent)
     }
     #expect(open.shown.map(\.seq) == [1, 2, 3])
-    #expect(try talk(messages, from: 1).shown.map(\.seq) == [1, 2, 3, 4])
+    #expect(try talk(messages, keeping: all).shown.map(\.seq) == [1, 2, 3, 4])
   }
 
   // MARK: addresses and keys

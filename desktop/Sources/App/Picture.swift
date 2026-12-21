@@ -25,6 +25,8 @@ struct Scroller<Content: View>: View {
   let most: CGFloat
   /// `most` tall whatever is in it.
   var isFull = false
+  /// Told when the text leaves its top, and when it is back there.
+  var onScroll: (Bool) -> Void = { _ in }
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
   private let more = State(initialValue: More())
@@ -50,6 +52,7 @@ struct Scroller<Content: View>: View {
             above: top > 1, below: text.contentSize.height - top - text.containerSize.height > 1)
         } action: {
           more.wrappedValue = $1
+          if $0.above != $1.above { onScroll($1.above) }
         }
         .mask(fade(more.wrappedValue))
         .frame(height: isFull ? most : nil)

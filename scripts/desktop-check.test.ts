@@ -948,12 +948,12 @@ describe("the cards' window", () => {
 
   it.each([
     // The oldest that are shown stand in the list as one row for each paragraph.
-    { id: 'news', said: 60, isLong: (i: number) => i >= 15 && i <= 30, up: 25 },
+    { id: 'news', said: 60, isLong: (i: number) => i >= 15 && i <= 30 },
     // Of more than 20 only those in sight are built.
-    { id: 'few', said: 17, isLong: (i: number) => i % 4 === 0, up: 25 },
+    { id: 'few', said: 17, isLong: (i: number) => i % 4 === 0 },
   ])(
     'leaves a conversation of $said messages where you read it when Claude writes',
-    async ({ id, said, isLong, up }) => {
+    async ({ id, said, isLong }) => {
       const { client } = await ask(id, [card(id)]);
       const say = (text: string) => call(client, join(dir, id), 'reply', { item_id: id, text });
       const long = Array.from({ length: 25 }, (_, k) => `Part ${k} ${'of a long one '.repeat(k)}`);
@@ -966,7 +966,7 @@ describe("the cards' window", () => {
       await pause(500);
       const scroll = scrollIn(id);
       for (let i = 0; i < 60; i++) await scroll(400);
-      for (let i = 0; i < up; i++) await scroll(-40);
+      for (let i = 0; i < 25; i++) await scroll(-40);
       const before = await textInSight();
       const moved: number[] = [];
       for (let i = 1; i <= 8; i++) {
@@ -982,6 +982,34 @@ describe("the cards' window", () => {
     },
     60_000,
   );
+
+  it('leaves a card you read in its place when Claude answers on it', async () => {
+    const { client } = await ask('moves', [card('moves')]);
+    const say = (text: string) =>
+      call(client, join(dir, 'moves'), 'reply', { item_id: 'moves', text });
+    await say(Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`).join('\n\n'));
+    await show('moves');
+    await state((now) => expect(now.whole).toEqual(['moves']));
+    await driven.tell('write', { card: 'moves', text: 'Go on' });
+    await driven.tell('send', { card: 'moves' });
+    await state((now) => expect(now.sections).toEqual({ 'Claude is working': ['moves'] }));
+    await driven.tell('fold', { card: 'moves' });
+    await pause(500);
+    const scroll = scrollIn('moves');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    for (const text of ['On it', 'One more question']) {
+      await say(text);
+      await state((now) => expect(now.needs).toEqual(['moves']));
+      await pause(400);
+      expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    }
+    expect((await driven.state()).sections).toEqual({ 'Claude is working': ['moves'] });
+    for (let i = 0; i < 14; i++) await scroll(-40);
+    await state((now) => expect(now.sections).toEqual({ 'Needs you': ['moves'] }));
+    client.close();
+    await show('window');
+  }, 60_000);
 
   it('shows a card with 500 messages and one with a large picture', async () => {
     const picture = join(folder, 'large.png');

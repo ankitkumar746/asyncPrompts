@@ -8,21 +8,27 @@ public struct Talk: Equatable {
   public let shown: [Message]
   /// How many earlier ones are still folded.
   public let folded: Int
-  /// Where the conversation begins (`from`) once one more step is shown.
-  public let firstOfNextStep: Int?
+  /// The `seq`s of the earlier ones that one more press shows.
+  public let nextStep: [Int]
 
-  /// `from`: the `seq` of the first earlier message to show. Not how many: then
-  /// each new message would take the oldest away, and move what you read.
-  public init(_ item: Item, from first: Int? = nil) {
+  /// What stays shown, whoever writes next: it is being read.
+  public struct Kept: Equatable {
+    public var seqs: Set<Int>
+    /// And every message after this one.
+    public var after: Int
+  }
+
+  public init(_ item: Item, keeping kept: Kept? = nil) {
     let said = item.thread.dropFirst().filter { !$0.isSilent && !item.isOpenProposal($0) }
     let latest = [said.last { $0.author == .human }, said.last { $0.author == .agent }]
       .compactMap { $0?.seq }
     let isShown = { (message: Message) in
-      latest.contains(message.seq) || first.map { message.seq >= $0 } == true
+      latest.contains(message.seq)
+        || kept.map { message.seq > $0.after || $0.seqs.contains(message.seq) } == true
     }
     shown = said.filter(isShown)
     folded = said.count - shown.count
-    firstOfNextStep = said.filter { !isShown($0) }.suffix(Self.step).first?.seq
+    nextStep = said.filter { !isShown($0) }.suffix(Self.step).map(\.seq)
   }
 }
 
