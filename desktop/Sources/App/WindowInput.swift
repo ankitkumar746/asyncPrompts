@@ -100,14 +100,10 @@ extension CardsWindow {
 
   /// True when it was meant for the stack, not for a text under the pointer.
   func swipe(_ event: NSEvent) -> Bool {
-    guard visit.isOpen, let parts, let panel else { return false }
-    if parts.isChoosing {
-      // Only the list of projects scrolls, and nothing under it.
-      let place = event.locationInWindow
-      let pointer = CGPoint(x: place.x, y: panel.frame.height - place.y)
-      return parts.places[.menu]?.contains(pointer) != true
+    // While you choose a project, what lies under its list takes the wheel.
+    guard visit.isOpen, let parts, board.arrangement == .stack, !parts.isChoosing else {
+      return false
     }
-    guard board.arrangement == .stack else { return false }
     // As the fingers move, whichever way the texts follow them.
     let distance =
       event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY

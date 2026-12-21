@@ -34,8 +34,8 @@ import SwiftUI
     /// The room of the stack, below the edges of the cards behind.
     case stack
     case front, working, resolved
-    /// What an info box explains, the box itself, and the list of projects.
-    case info(InfoSpot), box, menu
+    /// What an info box explains, and the box itself.
+    case info(InfoSpot), box
     /// The keys that work here, at the bottom.
     case keys
     /// A card in the list.

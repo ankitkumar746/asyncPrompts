@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 /** Part of `npm run desktop:check`: the icons, the list of projects, fades and info boxes. */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -137,6 +138,31 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       expect((await driven.state()).isOpen).toBe(true);
     });
 
+    it('let the wheel beside the list of projects move nothing', async () => {
+      await show(
+        'boxes wheel',
+        ['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => card(id)),
+      );
+      await driven.tell('arrange', { text: 'all' });
+      await state((now) => expect(now.arrangement).toBe('all'));
+      const button = await middle('Project');
+      const beside = { x: button.x + 500, y: button.y + 300 };
+      const wheel = async () => {
+        const before = (await driven.state()).scrolled;
+        const swipe = { ...beside, by: -60, across: 0, steps: 6, glide: 0, wheel: true };
+        await driven.tell('swipe', { swipe });
+        await pause(300);
+        return (await driven.state()).scrolled - before;
+      };
+      await click(button);
+      await state((now) => expect(now.isChoosing).toBe(true));
+      expect(await wheel()).toBeCloseTo(0, 0);
+      await key('escape');
+      await state((now) => expect(now.isChoosing).toBe(false));
+      // Without the list it scrolls the cards. (The list's backdrop takes the wheel.)
+      expect(Math.abs(await wheel())).toBeGreaterThan(20);
+    });
+
     it('list what is behind an icon, and lead back', async () => {
       const { reply } = await show('boxes lists', [card('a'), card('b'), card('c')]);
       await reply('b', 'working');
@@ -214,12 +240,6 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       expect((await driven.state()).stack[0]).toBe('a front');
       await click(button);
       await state((now) => expect(now.isChoosing).toBe(true));
-      // The wheel moves nothing below it.
-      const wheel = { by: -40, across: 0, steps: 6, glide: 0, wheel: true };
-      const beside = { x: button.x + 500, y: button.y + 200 };
-      expect(await driven.tell('swipe', { swipe: { ...beside, ...wheel } })).toBe('true');
-      await pause(200);
-      expect((await driven.state()).stack[0]).toBe('a front');
       await click({ x: button.x + 700, y: button.y + 300 });
       await state((now) => expect(now).toMatchObject({ isChoosing: false, isOpen: true }));
       await click(button);
@@ -253,6 +273,29 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       const places = order.map((name) => words.indexOf(name));
       expect(places).not.toContain(-1);
       expect(places).toEqual([...places].sort((a, b) => a - b));
+    });
+
+    // Last: it quits the app.
+    it('leave nothing on its own pasteboard once it quits', async () => {
+      const name = await driven.tell('pasteboard');
+      expect(name).not.toBe('');
+      const board = (code: string) =>
+        execFileSync('osascript', [
+          '-l',
+          'JavaScript',
+          '-e',
+          `ObjC.import('AppKit'); const p = $.NSPasteboard.pasteboardWithName(${JSON.stringify(name)}); ${code}`,
+        ])
+          .toString()
+          .trim();
+      board("p.clearContents; p.setStringForType($('probe'), $.NSPasteboardTypeString); ''");
+      expect(await driven.tell('copied')).toBe('probe');
+      await driven.quit();
+      try {
+        expect(board('ObjC.unwrap(p.stringForType($.NSPasteboardTypeString)) || ""')).toBe('');
+      } finally {
+        board("p.releaseGlobally; ''");
+      }
     });
   });
 }

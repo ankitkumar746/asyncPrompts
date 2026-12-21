@@ -64,6 +64,20 @@ describe('what an interrupted desktop:check left', () => {
     },
   );
 
+  it('goes, and so does its hub, before the hub has named itself in hub.json', {
+    timeout: 60_000,
+  }, async () => {
+    vi.stubEnv('ASYNC_PROMPTS_PORT', '0');
+    const dir = left(NOBODY);
+    const onSpawn = (child: ChildProcess) => void started.push(child);
+    await ensureHub(join(dir, 'home'), { timeoutMs: 30_000, onSpawn });
+    // It answers before it writes hub.json; only hub.lock names it then.
+    rmSync(join(dir, 'home', 'hub.json'));
+    await clean();
+    expect(existsSync(dir)).toBe(false);
+    await vi.waitFor(() => expect(started[0]?.exitCode).toBe(0));
+  });
+
   it('goes when its hub has ended, or never started', async () => {
     left(NOBODY, NOBODY);
     left(NOBODY - 1);

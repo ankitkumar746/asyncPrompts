@@ -16,12 +16,20 @@ export const checkFolderPrefix = `ap-check-${process.pid}-`;
 
 /** The pid in the folder's own hub.json, if that process still runs. */
 function livePid(home: string): number | undefined {
-  try {
-    const { pid } = JSON.parse(readFileSync(join(home, 'hub.json'), 'utf8'));
-    return Number.isInteger(pid) && pid > 0 && isAlive(pid) ? pid : undefined;
-  } catch {
-    return undefined;
-  }
+  const read = (name: string, pid: (text: string) => unknown) => {
+    try {
+      const found = pid(readFileSync(join(home, name), 'utf8'));
+      return Number.isInteger(found) && Number(found) > 0 ? Number(found) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  // A hub takes hub.lock first, and writes hub.json only once it answers; a
+  // hub.json may also be left by one that ended before.
+  return [
+    read('hub.json', (text) => JSON.parse(text).pid),
+    read('hub.lock', (text) => Number(text.trim())),
+  ].find((pid) => pid !== undefined && isAlive(pid));
 }
 
 /** Is this process a hub, started in this folder? Its pid may be another program's by now. */

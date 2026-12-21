@@ -723,7 +723,9 @@ private let shop = "shop"
       $0.body = "And what came last"
     }
     hub.reply(String(decoding: try JSONEncoder().encode(whole), as: UTF8.self))
-    try await Task.sleep(for: .milliseconds(20))
+    for _ in 0..<200 where desk.resolved.first(where: { $0.id == "a" })?.body != whole.body {
+      try await Task.sleep(for: .milliseconds(10))
+    }
     #expect(desk.resolved.first { $0.id == "a" }?.body == "And what came last")
     #expect(hub.cardsAsked == ["a"])
   }

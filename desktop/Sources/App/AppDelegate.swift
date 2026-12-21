@@ -68,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     window.close()
+    // Else its private pasteboard would outlive the app.
+    window.takeDown()
     board.desk.drafts.save()
   }
 

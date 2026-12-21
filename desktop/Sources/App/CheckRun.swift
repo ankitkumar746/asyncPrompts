@@ -134,6 +134,8 @@ final class CheckRun {
       } else {
         view?.onMove?(nil)
       }
+    case ("pasteboard", _):
+      return app.window.parts?.tips.pasteboard.name.rawValue ?? ""
     case ("copied", _):
       return app.window.parts?.tips.pasteboard.string(forType: .string) ?? "nothing"
     case ("wheel", _):

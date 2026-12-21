@@ -29,7 +29,7 @@ struct ProjectMenu: View {
         RoundedRectangle(cornerRadius: 12)
           .fill(Type.paper.shadow(.drop(color: .black.opacity(0.45), radius: 24, y: 14)))
       )
-      .spot(.menu, in: window).offset(x: place.minX, y: top)
+      .offset(x: place.minX, y: top)
       .accessibilityElement(children: .contain).accessibilityLabel("Projects")
       .accessibilityAddTraits(.isModal)
     }
