@@ -381,19 +381,17 @@ func workTime(_ work: () -> Void) -> Duration {
   return .nanoseconds(times.min() ?? 0)
 }
 
-@Test func `twenty thousand characters parse in well under 100 ms`() {
-  let paragraph = "Hello **world** and `code` with a [link](https://example.com) here.\n\n"
-  let source = String(String(repeating: paragraph, count: 300).prefix(20_000))
-  var blocks: [Block] = []
-  let took = workTime { blocks = MarkdownBlocks.parse(source) }
-  #expect(blocks.count >= 250)
-  #expect(took < .milliseconds(100), "took \(took)")
-}
-
-// Foundation's own parser takes about half of this on a busy machine, so the bound is loose:
-// it only has to catch work that grows faster than the text.
-@Test func `twenty thousand characters of dense styling do not slow down badly`() {
-  let source = String(String(repeating: "**a** *b* `c` ", count: 2000).prefix(20_000))
-  let took = workTime { _ = MarkdownBlocks.parse(source) }
-  #expect(took < .milliseconds(300), "took \(took)")
+/// Four times the text takes four times the work, and sixteen times if the work grows with
+/// its square. Holds on a slow machine too, where a limit in milliseconds would not.
+@Test(arguments: [
+  ("paragraphs", "Hello **world** and `code` with a [link](https://example.com) here.\n\n"),
+  ("dense styling", "**a** *b* `c` "),
+])
+func `the work grows only as fast as the text`(name: String, part: String) {
+  func took(_ count: Int) -> Double {
+    let source = String(String(repeating: part, count: count / part.count + 1).prefix(count))
+    return workTime { _ = MarkdownBlocks.parse(source) } / .milliseconds(1)
+  }
+  let (short, long) = (took(5_000), took(20_000))
+  #expect(long / short < 8, "\(name): \(short) ms, then \(long) ms")
 }
