@@ -40,6 +40,10 @@ import SwiftUI
     case keys
     /// A card in the list.
     case card(String)
+    /// A picture on a card.
+    case picture(Pictures.Key)
+    /// The one that is enlarged.
+    case enlarged
   }
   /// From the window's upper left corner.
   @ObservationIgnored var places: [Spot: CGRect] = [:]
@@ -56,6 +60,8 @@ import SwiftUI
   var isChoosing = false {
     didSet { if isChoosing { tips.hide() } }
   }
+  /// The picture that lies over everything else.
+  var enlarged: Enlarged?
   /// How often the cards were asked for again; each time a wave runs.
   private(set) var waves = 0
   /// Cards being sent, by where they were: they count there until they land.
@@ -121,7 +127,9 @@ import SwiftUI
     board.goBack()
   }
   func escape() {
-    if isChoosing {
+    if enlarged != nil {
+      shrink()
+    } else if isChoosing {
       isChoosing = false
     } else if board.arrangement.isHome {
       close()

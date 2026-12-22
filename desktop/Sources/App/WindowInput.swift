@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import DeskCore
+import SwiftUI
 
 /// Keys, swipes and clicks in the cards' window.
 extension CardsWindow {
@@ -24,6 +25,10 @@ extension CardsWindow {
     if parts?.isChoosing == true {
       // The list of projects lies over everything else.
       if Self.key(event) == .escape, !event.isARepeat { parts?.isChoosing = false }
+      return !event.modifierFlags.contains(.command)
+    }
+    if parts?.enlarged != nil {
+      if Self.key(event) == .escape, !event.isARepeat { parts?.shrink() }
       return !event.modifierFlags.contains(.command)
     }
     let field = field
@@ -92,8 +97,9 @@ extension CardsWindow {
   /// From the window's upper left corner; nil when it is not in there.
   func point(at pointer: CGPoint?) {
     guard visit.isOpen, let parts else { return }
+    let isCovered = parts.isChoosing || parts.enlarged != nil
     parts.tips.point(
-      at: parts.isChoosing ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
+      at: isCovered ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
   }
 
   // MARK: swipes and the mouse wheel
@@ -101,12 +107,13 @@ extension CardsWindow {
   /// True when it was meant for the stack, not for a text under the pointer.
   func swipe(_ event: NSEvent) -> Bool {
     // While you choose a project, what lies under its list takes the wheel.
-    guard visit.isOpen, let parts, board.arrangement == .stack, !parts.isChoosing else {
-      return false
+    guard visit.isOpen, let parts, !parts.isChoosing else { return false }
+    if let enlarged = parts.enlarged {
+      zoom(enlarged, with: event)
+      return true
     }
-    // As the fingers move, whichever way the texts follow them.
-    let distance =
-      event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+    guard event.type == .scrollWheel, board.arrangement == .stack else { return false }
+    let distance = Self.distance(of: event)
     let part: Swipe.Part =
       if event.momentumPhase != [] {
         .glide
@@ -124,6 +131,31 @@ extension CardsWindow {
     case .ignored: break
     }
     return true
+  }
+
+  /// As the fingers move, whichever way the texts follow them: more than 0 is down.
+  private static func distance(of event: NSEvent) -> CGFloat {
+    event.isDirectionInvertedFromDevice ? event.scrollingDeltaY : -event.scrollingDeltaY
+  }
+
+  /// Two fingers that move up, or apart, make the picture larger where the pointer is.
+  private func zoom(_ enlarged: Enlarged, with event: NSEvent) {
+    // Not on its way back, nor by the glide after the fingers are lifted.
+    guard enlarged.isOut, let height = panel?.frame.height else { return }
+    let pointer = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
+    if event.type == .magnify {
+      enlarged.zoom.zoom(by: 1 + event.magnification, at: pointer)
+    } else if event.momentumPhase == [], event.scrollingDeltaY != 0 {
+      let distance = Self.distance(of: event)
+      if event.hasPreciseScrollingDeltas {
+        enlarged.zoom.zoom(by: Zoom.factor(for: distance), at: pointer)
+      } else {
+        // A wheel turns in steps, and says how many lines each is.
+        withAnimation(.easeOut(duration: 0.12)) {
+          enlarged.zoom.zoom(by: Zoom.factor(for: distance * 12), at: pointer)
+        }
+      }
+    }
   }
 
   /// How far the front card's text can still scroll, if the pointer is on it. The

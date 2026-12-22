@@ -102,6 +102,17 @@ import Observation
     look(at: key, scale: scale)
   }
 
+  /// The most pixels of an enlarged one: a photo of a whole MacBook screen. 24 MB.
+  static let mostLarge: CGFloat = 6_000_000
+
+  /// The picture with all its pixels, or as many as a screen has. Not kept here:
+  /// whoever shows it lets go of it. nil when it can't be had.
+  public func large(_ key: Key) async -> CGImage? {
+    guard let reply = try? await hub.send(.image(attachment: key.attachment), in: key.project)
+    else { return nil }
+    return try? await PictureFile.read(reply, most: Self.mostLarge).image
+  }
+
   // MARK: asking
 
   private func ask() {
