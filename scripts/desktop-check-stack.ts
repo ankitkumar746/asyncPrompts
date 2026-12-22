@@ -406,6 +406,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await until(async () => expect(await spoken()).toContain('Question a?'));
       expect(await spoken()).toContain('2 more cards');
       expect((await spoken()).join()).not.toMatch(/Question [bc]/);
+      expect((await spoken()).join()).not.toMatch(/web page/);
       expect(await driven.tell('act', { text: 'Next card' })).toBe('true');
       await front('b');
       await until(async () => expect(await spoken()).toContain('Question b?'));
