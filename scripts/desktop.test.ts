@@ -189,6 +189,29 @@ describe('building, installing and removing', () => {
     expect(existsSync(other)).toBe(true);
   });
 
+  it('takes the app off the login items before it deletes it', async () => {
+    const app = fakeApp(ID);
+    const bin = join(app, 'Contents', 'MacOS');
+    const asked = join(dir, 'asked');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'asyncPrompts'), `#!/bin/sh\necho "$@" > '${asked}'\n`, {
+      mode: 0o755,
+    });
+    const said: string[] = [];
+    await remove(opts(), (line) => said.push(line));
+    expect(readFileSync(asked, 'utf8')).toBe('--forget-login\n');
+    expect(said.join('\n')).not.toContain('Login Items');
+    expect(existsSync(app)).toBe(false);
+  });
+
+  it('says where to look when that fails, and deletes the app all the same', async () => {
+    const app = fakeApp(ID); // It has no program to ask.
+    const said: string[] = [];
+    await remove(opts(), (line) => said.push(line));
+    expect(said.join('\n')).toContain('System Settings > General > Login Items');
+    expect(existsSync(app)).toBe(false);
+  });
+
   it('says what is left when macOS protects the storage', async () => {
     const app = fakeApp(ID);
     const storage = join(dir, 'C', ID);

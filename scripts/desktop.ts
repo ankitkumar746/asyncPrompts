@@ -138,8 +138,21 @@ async function swiftVersion(): Promise<string | undefined> {
 }
 
 /** Counts commits, so a later copy has a higher number. 0 in a copy without git history. */
-const buildNumber = async () =>
-  Number(await run('git', ['-C', ROOT, 'rev-list', '--count', 'HEAD']).catch(() => 0));
+const buildNumber = async (commit = 'HEAD') =>
+  Number(await run('git', ['-C', ROOT, 'rev-list', '--count', commit]).catch(() => 0));
+
+/** The installed copy's build number, and the one of the last change to the app. */
+export async function builds(folder = APPLICATIONS): Promise<{ installed?: number; last: number }> {
+  const paths = ['desktop', 'scripts/desktop.ts'];
+  const change = await run('git', ['-C', ROOT, 'rev-list', '-1', 'HEAD', '--', ...paths]).catch(
+    () => '',
+  );
+  const last = change ? await buildNumber(change) : 0;
+  const info = join(folder, APP, 'Contents', 'Info.plist');
+  if (!existsSync(info)) return { last };
+  const args = ['-extract', 'CFBundleVersion', 'raw', '-o', '-', info];
+  return { installed: Number(await run('plutil', args).catch(() => 0)), last };
+}
 
 /** Is our app at this path? Stops if another program is. */
 async function isOurs(app: string, id: string): Promise<boolean> {
@@ -360,6 +373,16 @@ export async function install(o: Place & { home: string }, say: Say): Promise<st
   return app;
 }
 
+/** Turns off "Open when you log in", which only the app itself can. A copy from before that doesn't stop by itself. */
+async function forgetLogin(app: string, say: Say): Promise<void> {
+  const program = join(app, 'Contents', 'MacOS', 'asyncPrompts');
+  await promisify(execFile)(program, ['--forget-login'], { timeout: QUIT_WAIT_MS }).catch(() =>
+    say(
+      'If asyncPrompts opens when you log in, remove it in System Settings > General > Login Items.',
+    ),
+  );
+}
+
 /** Deletes the installed app and its own storage, after saying so. */
 export async function remove(o: Place, say: Say, running = runningCopies): Promise<void> {
   const {
@@ -382,6 +405,7 @@ export async function remove(o: Place, say: Say, running = runningCopies): Promi
   if (stored) say(`  ${storage} (the app's own storage, with answers you haven't sent)`);
   if (installed) {
     await quit(app, id);
+    await forgetLogin(app, say);
     if (await isOurs(app, id)) rmSync(app, { recursive: true });
   }
   try {

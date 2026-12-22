@@ -115,6 +115,16 @@ final class CheckRun {
       if let project = desk.projects.first(where: { $0.name == order.text }) {
         app.visit.show(project.key)
       }
+    case ("menu", _):
+      // The tab's own menu; with a text, that line of it is pressed.
+      let menu = app.tabView.makeMenu()
+      if !order.text.isEmpty {
+        let index = menu.indexOfItem(withTitle: order.text)
+        guard index >= 0 else { return "no such line" }
+        menu.performActionForItem(at: index)
+      }
+      return menu.items.filter { !$0.isSeparatorItem }
+        .map { ($0.state == .on ? "✓ " : "") + $0.title }.joined(separator: " | ")
     case ("open all", _):
       opensAll = order.text != "off"
       openNew()
