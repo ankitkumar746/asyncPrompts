@@ -51,6 +51,16 @@ const skipped =
     ? 'needs a Mac'
     : !process.env.DESKTOP_CHECK && 'builds the Mac app: npm run desktop:check';
 
+/** The checks of the cards' window press buttons of several cards at once, so these must fit. */
+const ROOM = 900;
+function shortScreen(): string | false {
+  const code = "ObjC.import('AppKit'); $.NSScreen.mainScreen.visibleFrame.size.height";
+  const room = Number(execFileSync('osascript', ['-l', 'JavaScript', '-e', code]).toString());
+  return !(room >= ROOM) && `needs a screen with ${ROOM} points of room, this one has ${room}`;
+}
+/** Why the checks of the cards' window can't run. */
+const noWindow = skipped || shortScreen();
+
 let dir: string;
 let home: string;
 let app: string;
@@ -457,7 +467,7 @@ describe("the cards' window, with all cards in a list", () => {
   }
 
   beforeAll(async () => {
-    if (skipped) return;
+    if (noWindow) return;
     folder = join(dir, 'window');
     const { key, client } = await ask('window', cards);
     claude = client;
@@ -467,10 +477,10 @@ describe("the cards' window, with all cards in a list", () => {
   }, SLOW);
 
   afterAll(async () => {
-    if (!skipped) await driven?.quit();
+    if (!noWindow) await driven?.quit();
   });
 
-  beforeEach(({ skip }) => skip(Boolean(skipped), skipped || undefined));
+  beforeEach(({ skip }) => skip(Boolean(noWindow), noWindow || undefined));
 
   it('opens and closes with a click on the tab and with the shortcut', async () => {
     const number = driven.said.at(-1);
