@@ -16,8 +16,64 @@ import SwiftUI
   @ObservationIgnored private var openLinks: [String: OpenURLAction] = [:]
   /// The one whose address is shown now.
   @ObservationIgnored var namedLink: LinkAddress?
+  /// What the pictures and the cards of a turn say.
+  @ObservationIgnored let texts = SharedTexts()
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
+  /// The cards of the stack move as pictures now, and the real ones are hidden.
+  var isMoving = false
+  /// The stack before it turned, while its real cards are not built anew yet.
+  var old: [Slot]?
+  /// How much there is of the new front card, which is still hidden.
+  enum Built { case top, texts, all }
+  var built = Built.all
+  /// What you see is not the stack as it is now.
+  var isTurning: Bool { isMoving || old != nil }
+  /// Something whose place in the window is needed for a motion.
+  enum Spot: Hashable {
+    /// The room of the stack, below the edges of the cards behind.
+    case stack
+    case front, working, resolved
+    /// What an info box explains, and the box itself.
+    case info(InfoSpot), box
+    /// The keys that work here, at the bottom.
+    case keys
+    /// A card in the list.
+    case card(String)
+  }
+  /// From the window's upper left corner.
+  @ObservationIgnored var places: [Spot: CGRect] = [:]
+  /// The info boxes' own, by what they explain.
+  var infoPlaces: [InfoSpot: CGRect] {
+    var found: [InfoSpot: CGRect] = [:]
+    for spot in InfoSpot.all { found[spot] = places[.info(spot)] }
+    found[.working] = places[.working]
+    found[.resolved] = places[.resolved]
+    return found
+  }
+  @ObservationIgnored let tips = Tips()
+  /// The list of projects is open.
+  var isChoosing = false {
+    didSet { if isChoosing { tips.hide() } }
+  }
+  /// How often the cards were asked for again; each time a wave runs.
+  private(set) var waves = 0
+  /// Cards being sent, by where they were: they count there until they land.
+  private var sent: [String: Item.Status] = [:]
+  /// Those in the air.
+  @ObservationIgnored private(set) var flights: [String: Task<Void, Never>] = [:]
+  /// How many have landed on each icon.
+  private(set) var turns = 0
+  private(set) var ticks = 0
+  /// The option picked last with a key, to bring into sight.
+  var pickedByKey: String?
+  /// Takes the cursor out of its field, which then hands over letters that are
+  /// still being put together.
+  @ObservationIgnored var releaseField: () -> Void = {}
+  /// "Reduce motion" is on. The app's own check can change it.
+  @ObservationIgnored var isCalm = {
+    NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  }
   /// What the tab knows of the hub.
   var hub: TabStatus.Hub
 
@@ -43,5 +99,110 @@ import SwiftUI
     }
     openLinks[id] = action
     return action
+  }
+
+  // MARK: what takes the card you may be writing on out of sight
+
+  func show(_ project: String) {
+    releaseField()
+    visit.show(project)
+  }
+  func show(_ arrangement: Arrangement) {
+    releaseField()
+    board.show(arrangement)
+  }
+  /// A press on an icon at the left.
+  func toggle(_ list: Arrangement) {
+    releaseField()
+    board.toggle(list)
+  }
+  func goBack() {
+    releaseField()
+    board.goBack()
+  }
+  func escape() {
+    if isChoosing {
+      isChoosing = false
+    } else if board.arrangement.isHome {
+      close()
+    } else {
+      goBack()
+    }
+  }
+  func choose() {
+    releaseField()
+    isChoosing.toggle()
+  }
+  func flip(next: Bool) {
+    guard board.canTurn else { return }  // You go on writing on the only card.
+    releaseField()
+    board.flip(next: next)
+  }
+  func bring(_ card: String) {
+    guard board.slots.dropFirst().contains(where: { $0.item.id == card }) else { return }
+    releaseField()
+    board.bring(card)
+  }
+
+  // MARK: what the icons and the line show
+
+  /// Asks for the cards again. Without a hub nobody would answer, so no wave.
+  func reload() {
+    visit.reload()
+    if hub == .live { waves += 1 }
+  }
+
+  /// The number on the icon of this list.
+  func count(in list: Arrangement) -> Int {
+    let desk = board.desk
+    let (cards, status) = list == .working ? (desk.working, .needsAgent) : (desk.resolved, Item.Status.resolved)
+    return cards.count { desk.shows($0) && sent[$0.id, default: status] == status }
+  }
+
+  func sends(_ item: Item) { sent[item.id] = item.status }
+
+  /// It is on its way to an icon, which counts it when it lands.
+  func flies(_ id: String, to icon: Spot, in seconds: Double) {
+    flights[id] = Task { [weak self] in
+      try? await Task.sleep(for: .seconds(seconds))
+      guard !Task.isCancelled, let self else { return }
+      arrived(id)
+      if icon == .working { turns += 1 } else { ticks += 1 }
+    }
+  }
+
+  /// It is where the hub says, or it was not sent after all.
+  func arrived(_ id: String) {
+    flights.removeValue(forKey: id)?.cancel()
+    sent[id] = nil
+  }
+
+  /// The pictures that flew are gone.
+  func landAll() {
+    flights.values.forEach { $0.cancel() }
+    flights = [:]
+    if !sent.isEmpty { sent = [:] }
+  }
+}
+
+extension View {
+  /// Keeps `WindowParts.places` up to date.
+  func spot(_ spot: WindowParts.Spot, in window: WindowParts) -> some View {
+    modifier(SpotKeeper(spot: spot, window: window))
+  }
+}
+
+private struct SpotKeeper: ViewModifier {
+  let spot: WindowParts.Spot
+  let window: WindowParts
+  @Environment(\.isPicture) private var isPicture
+
+  func body(content: Content) -> some View {
+    content.onGeometryChange(for: CGRect.self) {
+      $0.frame(in: .global)
+    } action: {
+      // What lies somewhere in a picture is not in the window.
+      if !isPicture { window.places[spot] = $0 }
+    }
   }
 }

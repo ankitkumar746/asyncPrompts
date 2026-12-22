@@ -1,11 +1,27 @@
 import AppKit
 
+extension NSEvent {
+  /// How often the pointer was clicked for what happens now: 2 for the second
+  /// click of a double-click, nil when it was not the pointer.
+  static var clicks: Int? {
+    guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
+      // Else it is an old one, and this press came from VoiceOver.
+      ProcessInfo.processInfo.systemUptime - event.timestamp < 1
+    else { return nil }
+    return event.clickCount
+  }
+}
+
 /// A window that never activates the app, so the app you work in stays in front.
 final class Panel: NSPanel {
   /// Whether you can type in it. The app you work in is still the active one.
   var takesKeys = false
   /// Looks at each key press first; true when it was meant for the window itself.
   var onKey: ((NSEvent) -> Bool)?
+  /// The same for the mouse wheel and for swipes.
+  var onSwipe: ((NSEvent) -> Bool)?
+  /// Told of each click before anything else is.
+  var onClick: (() -> Void)?
   /// Where the app's own check says the pointer is, instead of the person's.
   var pointer: NSPoint?
 
@@ -28,7 +44,7 @@ final class Panel: NSPanel {
     animationBehavior = .none
   }
 
-  /// The list of cards: the outermost scroll view.
+  /// The list of cards, or the front card's text: the outermost scroll view.
   var list: NSScrollView? { contentView.flatMap(Self.scroller) }
 
   /// The first scroll view in a view, or the view itself.
@@ -37,7 +53,12 @@ final class Panel: NSPanel {
   }
 
   override func sendEvent(_ event: NSEvent) {
-    if event.type == .keyDown, onKey?(event) == true { return }
+    switch event.type {
+    case .keyDown where onKey?(event) == true: return
+    case .scrollWheel where onSwipe?(event) == true: return
+    case .leftMouseDown: onClick?()
+    default: break
+    }
     super.sendEvent(event)
   }
 }

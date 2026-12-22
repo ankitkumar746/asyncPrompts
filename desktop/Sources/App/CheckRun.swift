@@ -12,8 +12,10 @@ final class CheckRun {
     var text = ""
     var picture: PictureOrder?
     var mouse: MouseOrder?
+    var swipe: SwipeOrder?
+    var moments: [Double]?
 
-    enum CodingKeys: CodingKey { case `do`, card, text, picture, mouse }
+    enum CodingKeys: CodingKey { case `do`, card, text, picture, mouse, swipe, moments }
     init(from decoder: any Decoder) throws {
       let from = try decoder.container(keyedBy: CodingKeys.self)
       `do` = try from.decode(String.self, forKey: .do)
@@ -21,11 +23,15 @@ final class CheckRun {
       text = try from.decodeIfPresent(String.self, forKey: .text) ?? ""
       picture = try from.decodeIfPresent(PictureOrder.self, forKey: .picture)
       mouse = try from.decodeIfPresent(MouseOrder.self, forKey: .mouse)
+      swipe = try from.decodeIfPresent(SwipeOrder.self, forKey: .swipe)
+      moments = try from.decodeIfPresent([Double].self, forKey: .moments)
     }
   }
 
-  /// A click on the list, at a pixel of its `live` picture.
+  /// A click on the list, at a pixel of its `live` picture; or in the window, at
+  /// a point from its upper left corner.
   private struct MouseOrder: Decodable {
+    var inWindow: Bool?
     var x: CGFloat
     var y: CGFloat
     /// 0 only points there; 2 is the second click of a double-click.
@@ -38,11 +44,21 @@ final class CheckRun {
 
   /// How often the hub has sent cards.
   private var cardsHeard = 0
+  private var frames: FrameCount?
+  private var moves: MoveWatch?
+  private var memory: MemoryWatch?
+  /// Most checks of the list are about open cards: each one that waits is opened
+  /// as it comes, once. One that comes back counts as new.
+  private var opensAll = false
+  private var opened: (project: String?, cards: Set<String>) = (nil, [])
+  /// As the app itself does it.
+  private let findPlace: () -> CardsWindow.Place?
   /// The view under the pointer of the last order.
   private weak var pointed: NSView?
 
   private init(_ app: AppDelegate) {
     self.app = app
+    findPlace = app.window.findPlace
     let hear = app.model.onEvent
     app.model.onEvent = { [weak self] event in
       switch event {
@@ -75,7 +91,21 @@ final class CheckRun {
     return true
   }
 
+  private func openNew() {
+    guard opensAll else { return }
+    if opened.project != desk.current { opened = (desk.current, []) }
+    let waiting = Set(desk.needs.map(\.id))
+    opened.cards.formIntersection(waiting)
+    for id in waiting.subtracting(opened.cards) {
+      if let item = desk.needs.first(where: { $0.id == id }), !board.isUnfolded(item) {
+        board.fold(id)
+      }
+      opened.cards.insert(id)
+    }
+  }
+
   private func follow(_ order: Order) async throws -> String {
+    openNew()
     let item = (desk.needs + desk.working + desk.resolved).first { $0.id == order.card }
     switch (order.do, item) {
     case ("open", _): return try await open()
@@ -85,21 +115,80 @@ final class CheckRun {
       if let project = desk.projects.first(where: { $0.name == order.text }) {
         app.visit.show(project.key)
       }
+    case ("open all", _):
+      opensAll = order.text != "off"
+      openNew()
     case ("move the Dock", _):
       app.window.findPlace = { [find = app.window.findPlace] in
         var place = find()
         place?.floor += 50
         return place
       }
+    case ("resize", _):
+      // The next window is as if the screen were so high; without a number, as
+      // it is.
+      app.window.findPlace = { [findPlace] in
+        var place = findPlace()
+        if let height = Double(order.text) {
+          place?.screen.size = CGSize(width: (height * 1.6).rounded(), height: height)
+        }
+        return place
+      }
+    case ("load late", var item?):
+      // As when too much was on its way; the hub is asked for the rest at once.
+      item.isBrief = true
+      item.options = nil
+      desk.current.map { board.apply(.card(project: $0, item)) }
+    case ("watch memory", _):
+      _ = memory?.end()
+      memory = MemoryWatch()
+    case ("most memory", _):
+      defer { memory = nil }
+      return String(memory?.end() ?? 0)
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
+    case ("hover", _):
+      let view = app.window.panel?.contentView?.subviews.lazy.compactMap { $0 as? PointerView }.first
+      if let mouse = order.mouse, let event = move(to: mouse) {
+        view?.mouseMoved(with: event)
+      } else {
+        view?.onMove?(nil)
+      }
+    case ("pasteboard", _):
+      return app.window.parts?.tips.pasteboard.name.rawValue ?? ""
+    case ("copied", _):
+      return app.window.parts?.tips.pasteboard.string(forType: .string) ?? "nothing"
     case ("wheel", _):
       return "\(wheel(by: Int32(order.text) ?? 0, inCard: !order.card.isEmpty))"
     case ("picture", _):
       guard let picture = order.picture, let parts = app.window.parts else { return "none" }
       return picture.draw(parts, in: app.window.panel) ?? "none"
     case ("state", _): return try state()
+    case ("arrange", _):
+      guard let arrangement = Arrangement(rawValue: order.text) else { return "none" }
+      if let parts = app.window.parts { parts.show(arrangement) } else { board.show(arrangement) }
+    case ("flip", _): app.window.parts?.flip(next: order.text != "last")
+    case ("bring", let item?): app.window.parts?.bring(item.id)
+    case ("swipe", _): return "\(order.swipe.map { $0.send(to: app.window.panel) } ?? false)"
+    case ("moments", _):
+      guard let parts = app.window.parts, let panel = app.window.panel else { return "none" }
+      app.window.stage?.finish()
+      return await Moments(parts, in: panel).draw(order.moments ?? []) { [board] in
+        if let item { await board.send(item.id) } else { parts.flip(next: order.text != "last") }
+      }
+    case ("listen", _): Spoken.listen()
+    case ("spoken", _): return Spoken.all(in: app.window.panel?.contentView)
+    case ("act", _): return "\(Spoken.act(order.text, in: app.window.panel?.contentView))"
+    case ("calm", _): app.window.parts?.isCalm = { order.text == "on" }
+    case ("count frames", _): frames = FrameCount(in: app.window.panel)
+    case ("frames", _):
+      defer { frames = nil }
+      return frames?.end() ?? "none"
+    case ("watch moves", _): moves = MoveWatch(in: app.window.panel)
+    case ("moves", _):
+      defer { moves = nil }
+      return moves?.end() ?? "none"
     case ("focus", _): return "\(focus(hint: order.text))"
     case ("pick", let item?):
       if let verdict = Verdict(rawValue: order.text) {
@@ -127,6 +216,7 @@ final class CheckRun {
     let asked = ContinuousClock.now
     _ = app.tabView.accessibilityPerformPress()
     while desk.onScreen.isEmpty, .now - asked < .seconds(10) {
+      openNew()
       try await Task.sleep(for: .milliseconds(1))
     }
     CATransaction.flush()
@@ -139,7 +229,8 @@ final class CheckRun {
     let keys: [String: (code: UInt16, letters: String)] = [
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
-      "x": (7, "x"),
+      "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
+      "right": (124, "\u{f703}"), "r": (15, "r"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -157,9 +248,13 @@ final class CheckRun {
   /// stays where it is. A move goes straight to the view there and the one before:
   /// macOS tells a window only of the real pointer.
   private func press(_ mouse: MouseOrder) -> Bool {
-    guard let panel = app.window.panel, let cards = panel.list?.documentView else { return false }
-    let scale = panel.backingScaleFactor
-    let place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
+    guard let panel = app.window.panel else { return false }
+    var place = NSPoint(x: mouse.x, y: panel.frame.height - mouse.y)
+    if mouse.inWindow != true {
+      guard let cards = panel.list?.documentView else { return false }
+      let scale = panel.backingScaleFactor
+      place = cards.convert(NSPoint(x: mouse.x / scale, y: mouse.y / scale), to: nil)
+    }
     panel.pointer = place
     let isClick = mouse.click > 0
     let types: [NSEvent.EventType] = isClick ? [.leftMouseDown, .leftMouseUp] : [.mouseMoved]
@@ -173,6 +268,15 @@ final class CheckRun {
       if isClick { NSApp.postEvent(event, atStart: false) } else { point(with: event, in: panel) }
     }
     return true
+  }
+
+  /// The pointer comes to this point of the window.
+  private func move(to mouse: MouseOrder) -> NSEvent? {
+    guard let panel = app.window.panel else { return nil }
+    return NSEvent.mouseEvent(
+      with: .mouseMoved, location: NSPoint(x: mouse.x, y: panel.frame.height - mouse.y),
+      modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+      windowNumber: panel.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)
   }
 
   private func point(with event: NSEvent, in panel: NSPanel) {
@@ -217,6 +321,23 @@ final class CheckRun {
   private struct State: Encodable {
     var isOpen: Bool
     var isVisible: Bool
+    var arrangement: String
+    /// The cards of the stack that can be seen, as `id role`.
+    var stack: [String]
+    /// How many cards wait behind the front one.
+    var behind: Int
+    /// Pictures play instead of the real cards.
+    var isMoving: Bool
+    /// The layers of pictures that are there.
+    var moving: Int
+    /// Where the front card lies in the window: left, top, width, height.
+    var front: [Double]
+    /// The top edges of the cards in the list.
+    var tops: [String: Double]
+    /// Where the card began that flies to its icon now.
+    var flightTop: Double?
+    /// How tall its picture is.
+    var flightHeight: Double?
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
@@ -241,16 +362,64 @@ final class CheckRun {
     var drafts: [String: Draft]
     var errors: [String: String]
     var webTrouble: [String: String]
+    var projects: [String]
+    /// The words of the info box that is shown.
+    var tip: String?
+    var isCopied: Bool
+    var isChoosing: Bool
+    var waves: Int
+    /// The cards of the list that are open, and where each lies.
+    var open: [String]
+    var cards: [String: [Double]]
+    /// The numbers on the hourglass and on the tick.
+    var counts: [Int]
+    /// Cards that landed on the hourglass and on the tick, and those in the air.
+    var landed: [Int]
+    var flying: Int
+    /// How far the list's cards reach into the dark above the line, and whether
+    /// they run under the bar.
+    var reach: Double
+    var under: Double
+    /// Where things lie in the window: left, top, width, height.
+    var spots: [String: [Double]]
+    /// From the bottom of the keys to the Dock; to the edge without one.
+    var aboveDock: Double
     /// Memory in MB, as Activity Monitor counts it, and processor time in seconds.
     var memory: Double
     var processor: Double
   }
 
   private func state() throws -> String {
-    let headline = Headline(desk, hub: app.window.hub, isLoaded: app.visit.isLoaded)
+    let headline = Headline(
+      desk, hub: app.window.hub, isLoaded: app.visit.isLoaded,
+      in: board.arrangement, isEmpty: board.isEmpty)
     let cards = desk.needs + desk.working + desk.resolved
+    let parts = app.window.parts
+    func corners(_ place: CGRect) -> [Double] {
+      [place.minX, place.minY, place.width, place.height].map(Double.init)
+    }
+    var spots = Dictionary(
+      uniqueKeysWithValues: (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) })
+    spots["box"] = parts?.places[.box].map(corners)
+    spots["keys"] = parts?.places[.keys].map(corners)
+    let screen = app.window.panel?.screen
+    let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
+    let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
+      arrangement: board.arrangement.rawValue,
+      stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
+      isMoving: app.window.parts?.isTurning == true,
+      moving: app.window.panel?.motion?.canvas.sublayers?.count ?? 0,
+      front: app.window.parts?.places[.front].map {
+        [$0.minX, $0.minY, $0.width, $0.height].map(Double.init)
+      } ?? [],
+      tops: Dictionary(
+        uniqueKeysWithValues: cards.compactMap { card in
+          app.window.parts?.places[.card(card.id)].map { (card.id, Double($0.minY)) }
+        }),
+      flightTop: app.window.panel?.motion?.flightTop,
+      flightHeight: app.window.panel?.motion?.flightHeight,
       window: app.window.panel?.windowNumber,
       project: desk.projects.first { $0.key == desk.current }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
@@ -266,12 +435,25 @@ final class CheckRun {
       whole: cards.filter { !$0.isBrief }.map(\.id),
       drafts: Dictionary(uniqueKeysWithValues: cards.map { ($0.id, desk[draft: $0.id]) })
         .filter { !$0.value.isEmpty },
-      errors: desk.errors, webTrouble: board.webTrouble, memory: Self.memory,
+      errors: desk.errors, webTrouble: board.webTrouble,
+      projects: desk.projects.map(\.name),
+      tip: parts?.tips.shown?.words, isCopied: parts?.tips.isCopied == true,
+      isChoosing: parts?.isChoosing == true, waves: parts?.waves ?? 0,
+      open: board.sections.flatMap(\.items).filter(board.isUnfolded).map(\.id),
+      cards: Dictionary(
+        uniqueKeysWithValues: cards.compactMap { card in
+          parts?.places[.card(card.id)].map { (card.id, corners($0)) }
+        }),
+      counts: parts.map { [$0.count(in: .working), $0.count(in: .resolved)] } ?? [],
+      landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
+      flying: parts?.flights.count ?? 0, reach: Double(parts?.reach ?? 0),
+      under: Double(parts?.under ?? 0), spots: spots,
+      aboveDock: Double(dock > 10 ? below - dock : below), memory: Self.memory,
       processor: Self.processor)
     return String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
   }
 
-  private static var memory: Double {
+  nonisolated static var memory: Double {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(
       MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
@@ -283,11 +465,23 @@ final class CheckRun {
     return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : -1
   }
 
-  private static var processor: Double {
+  static var processor: Double {
     var used = rusage()
     getrusage(RUSAGE_SELF, &used)
     let seconds = used.ru_utime.tv_sec + used.ru_stime.tv_sec
     return Double(seconds) + Double(used.ru_utime.tv_usec + used.ru_stime.tv_usec) / 1e6
+  }
+
+  /// What the processor has done so far, in millions of instructions. Unlike
+  /// the time, that is the same when the Mac runs slower to save power.
+  static var work: Double {
+    var used = rusage_info_v4()
+    let result = withUnsafeMutablePointer(to: &used) {
+      $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+        proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+      }
+    }
+    return result == 0 ? Double(used.ri_instructions) / 1e6 : -1
   }
 }
 

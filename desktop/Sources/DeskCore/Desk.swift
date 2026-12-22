@@ -56,6 +56,9 @@ extension Item {
     return all(.resolved).sorted { closedAt($0) > closedAt($1) }
   }
 
+  /// Nil when there is no such card.
+  func status(of id: String) -> Item.Status? { cards[id]?.status }
+
   private func all(_ status: Item.Status) -> [Item] {
     order.compactMap { cards[$0] }.filter { $0.status == status }
   }
@@ -102,6 +105,7 @@ extension Item {
     versions = [:]
     matched = []
     notLoaded = []
+    outdated = []
     onScreen = []
   }
 
@@ -135,6 +139,15 @@ extension Item {
     var item = item
     // A brief card doesn't say whether it is pinned, and must not move for that.
     if item.isBrief && item.status != .resolved { item.pinned = cards[item.id]?.pinned }
+    if item.isBrief, item.status == .resolved, onScreen.contains(item.id),
+      let held = cards[item.id], !held.isBrief
+    {
+      // You may be reading it: its texts stay until the whole card comes.
+      item = held.withNews(from: item)
+      outdated.insert(item.id)
+    } else {
+      outdated.remove(item.id)
+    }
     cards[item.id] = item
     if matches(item) { matched.insert(item.id) }
     if !item.isBrief { notLoaded.remove(item.id) }
@@ -156,7 +169,7 @@ extension Item {
     guard listing == self.listing else { return }
     var item = item
     if let held = cards[item.id], let version = versions[item.id] {
-      let completes = item.version == version && held.isBrief && !item.isBrief
+      let completes = item.version == version && !isWhole(held) && !item.isBrief
       guard item.version > version || completes else { return }
       item.ownerGone = held.ownerGone
     }
@@ -176,8 +189,13 @@ extension Item {
   /// Cards on screen that could not be loaded whole.
   private var notLoaded: Set<String> = []
 
+  /// Cards that came brief and show the texts they had before.
+  @ObservationIgnored private var outdated: Set<String> = []
+
+  private func isWhole(_ card: Item) -> Bool { !card.isBrief && !outdated.contains(card.id) }
+
   private func askIfBrief(_ id: String) {
-    guard let current, onScreen.contains(id), cards[id]?.isBrief == true else { return }
+    guard let current, onScreen.contains(id), let card = cards[id], !isWhole(card) else { return }
     let key = CardKey(project: current, item: id)
     guard asking.insert(key).inserted else { return }
     notLoaded.remove(id)
@@ -339,5 +357,23 @@ extension HubError {
     case "path_too_long": "asyncPrompts' folder is too deep for macOS to connect to it."
     default: "That didn't work. Try again."
     }
+  }
+}
+
+extension Item {
+  /// This card with everything that a brief one says of it.
+  fileprivate func withNews(from brief: Item) -> Item {
+    var item = self
+    item.kind = brief.kind
+    item.title = brief.title
+    item.humanTitle = brief.humanTitle
+    item.status = brief.status
+    item.ownerGone = brief.ownerGone
+    item.agentPriority = brief.agentPriority
+    item.humanPriority = brief.humanPriority
+    item.resolution = brief.resolution
+    item.updatedAt = brief.updatedAt
+    item.version = brief.version
+    return item
   }
 }

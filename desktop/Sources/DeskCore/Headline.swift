@@ -12,7 +12,11 @@ public struct Headline: Equatable, Sendable {
     self.instead = instead
   }
 
-  @MainActor public init(_ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool) {
+  /// `isEmpty`: see `Board`; not needed for all cards.
+  @MainActor public init(
+    _ desk: Desk, hub: TabStatus.Hub, isLoaded: Bool, in arrangement: Arrangement = .all,
+    isEmpty: Bool = false
+  ) {
     let cards = desk.needs + desk.working + desk.resolved
     var note = TabStatus(hub: hub).note
     if cards.isEmpty, let note {
@@ -22,9 +26,15 @@ public struct Headline: Equatable, Sendable {
     }
     if hub == .asleep { note = "asyncPrompts is not running. What you write is kept." }
     let project = desk.projects.first { $0.key == desk.current }
-    // The hub's own count, so it is right before the cards are there, and the
-    // same as on the tab.
-    self.init(title: Self.count(project?.needs ?? 0), note: note)
+    let title =
+      switch arrangement {
+      case .working: "Claude is working"
+      case .resolved: "Resolved"
+      // The hub's own count, so it is right before the cards are there, and the
+      // same as on the tab.
+      case .stack, .all: Self.count(project?.needs ?? 0)
+      }
+    self.init(title: title, note: note)
     if desk.projects.isEmpty {
       instead = "Claude's cards will show up here."
     } else if cards.isEmpty {
@@ -32,8 +42,18 @@ public struct Headline: Equatable, Sendable {
         project?.unreadable == true
         ? "The saved cards of this project can't be read."
         : isLoaded ? "No cards here yet." : "Loading the cards…"
-    } else if !cards.contains(where: desk.shows) {
-      instead = "No cards with this priority."
+    } else if arrangement == .all {
+      if !cards.contains(where: desk.shows) { instead = "No cards with this priority." }
+    } else if isEmpty {
+      let (list, empty) =
+        switch arrangement {
+        case .working: (desk.working, "Nothing here right now.")
+        case .resolved: (desk.resolved, "Nothing here right now.")
+        case .stack, .all: (desk.needs, "You are all caught up.")
+        }
+      instead =
+        !isLoaded
+        ? "Loading the cards…" : list.isEmpty ? empty : "No cards with this priority."
     }
   }
 

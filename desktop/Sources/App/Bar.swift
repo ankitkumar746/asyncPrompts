@@ -2,25 +2,31 @@ import AppKit
 import DeskCore
 import SwiftUI
 
-/// The glass bar: the project, the priorities to show, and Quit.
+/// The glass bar: the project, the priorities to show, the stack or the list, and Quit.
 struct Bar: View {
   let desk: Desk
   let width: CGFloat
+  @Environment(WindowParts.self) private var window
 
   var body: some View {
     HStack(spacing: 12) {
       Text(verbatim: "asyncPrompts").font(Type.serif(20, 500, italic: true)).fixedSize()
       ProjectButton(desk: desk)
       Spacer(minLength: 0)
-      HStack(spacing: 0) { ForEach(1...3, id: \.self, content: priority) }
+      HStack(spacing: 0) { ForEach([1, 2, 3, 0], id: \.self, content: priority) }
         .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
+      HStack(spacing: 0) {
+        arrangement("Stack", .stack)
+        arrangement("All cards", .all)
+      }
+      .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
       Button {
         NSApp.terminate(nil)
       } label: {
         Image(systemName: "power").font(.system(size: 14, weight: .semibold))
           .frame(width: 32, height: 32).contentShape(.circle)
       }
-      .help("Quit asyncPrompts on the desktop (⌘Q)").accessibilityLabel("Quit")
+      .spot(.info(.quit), in: window).accessibilityLabel("Quit")
     }
     .foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 8)
     .frame(width: width, height: 52).background(Glass())
@@ -28,16 +34,25 @@ struct Bar: View {
 
   private func priority(_ level: Int) -> some View {
     let isOn = desk.filter.contains(level)
-    return Button {
+    return pill(level == 0 ? "None" : "P\(level)", isOn: isOn) {
       desk.filter.formSymmetricDifference([level])
-    } label: {
-      Text(verbatim: "P\(level)").font(Type.ui(13, 600))
+    }
+    .spot(.info(.priority(level)), in: window)
+    .accessibilityLabel("Only \(InfoSpot.priority(level).words.lowercased())")
+  }
+
+  private func arrangement(_ label: String, _ arrangement: Arrangement) -> some View {
+    pill(label, isOn: window.board.arrangement == arrangement) { window.show(arrangement) }
+  }
+
+  private func pill(_ label: String, isOn: Bool, press: @escaping () -> Void) -> some View {
+    Button(action: press) {
+      Text(verbatim: label).font(Type.ui(13, 600)).fixedSize()
         .foregroundStyle(isOn ? Type.blue : .white)
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(isOn ? Color.white.opacity(0.92) : .clear, in: .capsule)
         .contentShape(.capsule)
     }
-    .accessibilityLabel("Only \(Tags.meaning(of: level))")
     .accessibilityAddTraits(isOn ? .isSelected : [])
   }
 }
@@ -46,30 +61,17 @@ struct Bar: View {
 private struct ProjectButton: View {
   let desk: Desk
   @Environment(WindowParts.self) private var window
-  @Environment(\.isPicture) private var isPicture
 
   private var name: String { desk.projects.first { $0.key == desk.current }?.name ?? "No project" }
 
   var body: some View {
-    if isPicture {
+    Button {
+      window.choose()
+    } label: {
       label
-    } else {
-      Menu {
-        ForEach(desk.projects, id: \.key) { project in
-          Button {
-            window.visit.show(project.key)
-          } label: {
-            if project.key == desk.current { Image(systemName: "checkmark") }
-            Text(verbatim: project.needs > 0 ? "\(project.name) (\(project.needs))" : project.name)
-            Text(verbatim: project.path)
-          }
-        }
-      } label: {
-        label
-      }
-      .menuStyle(.button).menuIndicator(.hidden)
-      .accessibilityLabel(Text(verbatim: "Project \(name)"))
     }
+    .spot(.info(.project), in: window)
+    .accessibilityLabel(Text(verbatim: "Project \(name)"))
   }
 
   private var label: some View {

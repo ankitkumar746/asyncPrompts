@@ -1,7 +1,7 @@
 import DeskCore
 import SwiftUI
 
-/// Every card of the project: those that wait for you open, the others a line.
+/// Every card of the project as a line; a click opens it, and folds it again.
 struct ListView: View {
   let desk: Desk
   let width: CGFloat
@@ -13,6 +13,10 @@ struct ListView: View {
   /// The name of the coordinates that lie on the cards and scroll with them.
   nonisolated static let space = "cards"
 
+  private struct Shown: Hashable {
+    var project: String?
+    var arrangement: Arrangement
+  }
   /// What decides where the cards lie.
   private struct Place: Equatable {
     var section: String
@@ -61,9 +65,9 @@ struct ListView: View {
           window.moves.reaches($1, after: $0, at: .now)
         }
         .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
-        // Another project's card with the same id is another card, and its
+        // Another project's card with the same id is another card, and each
         // list starts at the top.
-        .id(desk.current)
+        .id(Shown(project: desk.current, arrangement: window.board.arrangement))
     }
   }
 
@@ -74,26 +78,34 @@ struct ListView: View {
 
   private var sections: some View {
     ForEach(window.board.sections, id: \.title) { section in
-      HStack(spacing: 12) {
-        Text(verbatim: section.title).font(Type.serif(23, 500))
-        Text(verbatim: "\(section.items.count)").font(Type.ui(13, 600))
-          .padding(.horizontal, 9).padding(.vertical, 3)
-          .background(.black.opacity(0.4), in: .capsule)
-        Color.white.opacity(0.4).frame(height: 1)
-      }
-      .foregroundStyle(.white).shade().padding(.top, 8)
-      .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+      // Behind an icon there is only one, and the window's title says which.
+      if window.board.arrangement.isHome { heading(section.title, section.items.count) }
       ForEach(section.items, id: \.id) { item in
         Group {
           if window.board.isUnfolded(item) {
-            CardBody(desk: desk, item: item, most: 420)
+            CardBody(desk: desk, item: item, style: .listed)
           } else {
             FoldedCard(item: item)
           }
         }
-        .background(Type.paper, in: .rect(cornerRadius: 16)).transition(.opacity)
+        .background(Type.paper, in: .rect(cornerRadius: 16))
+        // On the card itself, it would keep the list from closing up.
+        .background { Color.clear.spot(.card(item.id), in: window) }
+        .transition(.opacity)
       }
     }
+  }
+
+  private func heading(_ title: String, _ count: Int) -> some View {
+    HStack(spacing: 12) {
+      Text(verbatim: title).font(Type.serif(23, 500))
+      Text(verbatim: "\(count)").font(Type.ui(13, 600))
+        .padding(.horizontal, 9).padding(.vertical, 3)
+        .background(.black.opacity(0.4), in: .capsule)
+      Color.white.opacity(0.4).frame(height: 1)
+    }
+    .foregroundStyle(.white).shade().padding(.top, 8)
+    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
   }
 }
 
@@ -110,6 +122,7 @@ private struct FoldedCard: View {
         Tags(item: item)
         Text(verbatim: item.shownTitle).font(Type.serif(19, 500)).lineLimit(1)
         Spacer()
+        Image(systemName: "chevron.down").modifier(TopIcon()).accessibilityHidden(true)
       }
       .foregroundStyle(Type.ink).padding(.horizontal, 22).frame(height: 54).contentShape(.rect)
     }

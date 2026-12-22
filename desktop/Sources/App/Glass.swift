@@ -2,16 +2,20 @@ import AppKit
 import SwiftUI
 
 /// Apple's glass, which sees the real desktop behind the window.
+func appleGlass(radius: CGFloat, tint: CGFloat) -> NSGlassEffectView {
+  let glass = NSGlassEffectView()
+  glass.style = .clear
+  glass.cornerRadius = radius
+  glass.appearance = NSAppearance(named: .darkAqua)
+  glass.tintColor = NSColor(red: 0.12, green: 0.13, blue: 0.19, alpha: tint)
+  return glass
+}
+
 private struct AppleGlass: NSViewRepresentable {
   let radius: CGFloat
 
   func makeNSView(context: Context) -> NSGlassEffectView {
-    let glass = NSGlassEffectView()
-    glass.style = .clear
-    glass.cornerRadius = radius
-    glass.appearance = NSAppearance(named: .darkAqua)
-    glass.tintColor = NSColor(red: 0.12, green: 0.13, blue: 0.19, alpha: 0.35)
-    return glass
+    appleGlass(radius: radius, tint: 0.35)
   }
   func updateNSView(_ glass: NSGlassEffectView, context: Context) {}
 }

@@ -38,7 +38,8 @@ struct PictureOrder: Decodable {
   }
 
   /// Busy words, to see whether any of them show through.
-  private var desktop: some View {
+  private var desktop: some View { Self.desktop(height: height, bright: bright) }
+  static func desktop(height: CGFloat, bright: Bool) -> some View {
     ZStack {
       Color(white: bright ? 0.85 : 0.1)
       VStack(spacing: 9) {

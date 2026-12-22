@@ -48,12 +48,16 @@ import Observation
 
   private func leave() {
     switchTo(nil)
+    board.goBack()
     onLeave?()
   }
 
   public func show(_ project: String) {
     if project != desk.current { switchTo(project) }
   }
+
+  /// Asks for the project's cards again. Those shown stay until the new ones come.
+  public func reload() { if let project = desk.current { follow(project) } }
 
   private func switchTo(_ project: String?) {
     isLoaded = false

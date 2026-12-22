@@ -18,6 +18,28 @@ import Testing
   #expect(parsed == ["a", "# b", "a"])
 }
 
+@MainActor @Test func `a card and its picture read a text together, but don't keep it`() {
+  var parsed: [String] = []
+  func reader() -> ParsedOnce {
+    ParsedOnce {
+      parsed.append($0)
+      return MarkdownBlocks.parse($0)
+    }
+  }
+  let texts = SharedTexts()
+  func read() { _ = reader().blocks(of: "a", sharing: texts) }
+  read()
+  read()
+  #expect(parsed.count == 2)
+  texts.begin()
+  read()
+  read()
+  #expect(parsed.count == 3)
+  texts.end()
+  read()
+  #expect(parsed.count == 4)
+}
+
 // MARK: - Links in a text
 
 @Test func `a text is cut where a link starts and ends, and its other styling stays`() {

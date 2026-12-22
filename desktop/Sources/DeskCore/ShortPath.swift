@@ -1,3 +1,5 @@
+import Foundation
+
 /// The longest folder path the project box shows. Change it here; it is not a setting.
 public let shortPathLimit = 15
 
@@ -15,3 +17,12 @@ public func shortPath(_ path: String, limit: Int = shortPathLimit) -> String {
   }
   return ".../" + end
 }
+
+/// The path as another program needs it: the hub writes `~` for the home folder,
+/// which is not `NSHomeDirectory()` in the sandbox.
+public func fullPath(_ path: String, home: String = realHome) -> String {
+  path == "~" || path.hasPrefix("~/") ? home + path.dropFirst() : path
+}
+
+public let realHome: String =
+  getpwuid(getuid()).flatMap { String(validatingCString: $0.pointee.pw_dir) } ?? NSHomeDirectory()

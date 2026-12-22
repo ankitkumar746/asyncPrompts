@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private let isChecking: Bool
 
   private static let lastProject = "lastProject"
+  private static let arrangement = "arrangement"
 
   init(isChecking: Bool) {
     self.isChecking = isChecking
@@ -23,7 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let link = model.link
     // In the sandbox this is the app's own private folder.
     let drafts = URL.applicationSupportDirectory.appending(path: "asyncPrompts/drafts.json")
-    board = Board(Desk(hub: link, drafts: Drafts(file: drafts)), hub: link) { page in
+    let desk = Desk(hub: link, drafts: Drafts(file: drafts))
+    let arrangement = UserDefaults.standard.string(forKey: Self.arrangement)
+      .flatMap(Arrangement.init)
+    board = Board(desk, hub: link, arrangement: arrangement ?? .stack) { page in
       isChecking ? CheckRun.say("browser \(page.absoluteString)") : NSWorkspace.shared.open(page)
     }
     visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) { project in
@@ -33,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     pictures = Pictures(hub: link)
     window = CardsWindow(board, visit: visit, pictures: pictures, isChecking: isChecking)
     super.init()
+    board.onArrange = { UserDefaults.standard.set($0.rawValue, forKey: Self.arrangement) }
     visit.onLeave = { [weak window, pictures] in
       window?.takeDown()
       pictures.clear()
@@ -63,6 +68,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   func applicationWillTerminate(_ notification: Notification) {
     window.close()
+    // Else its private pasteboard would outlive the app.
+    window.takeDown()
     board.desk.drafts.save()
   }
 

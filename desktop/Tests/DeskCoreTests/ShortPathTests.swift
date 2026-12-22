@@ -12,3 +12,11 @@ func `a path is shortened to whole folder names`(path: String, short: String) {
   #expect(shortPath(path) == short)
   #expect(shortPath(path).count <= shortPathLimit)
 }
+
+@Test(arguments: [
+  ("~/git/shop", "/Users/me/git/shop"), ("~", "/Users/me"), ("/opt/~/shop", "/opt/~/shop"),
+  ("~other/shop", "~other/shop"),
+])
+func `the full path has the real home folder in it`(shown: String, full: String) {
+  #expect(fullPath(shown, home: "/Users/me") == full)
+}

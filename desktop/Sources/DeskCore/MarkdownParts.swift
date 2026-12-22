@@ -12,9 +12,9 @@ import Foundation
   public convenience init() { self.init(parse: MarkdownBlocks.parse) }
   init(parse: @escaping (String) -> [Block]) { self.parse = parse }
 
-  public func blocks(of source: String) -> [Block] {
+  public func blocks(of source: String, sharing texts: SharedTexts? = nil) -> [Block] {
     if let last, last.source == source { return last.blocks }
-    let blocks = parse(source)
+    let blocks = texts?.blocks(of: source, parse: parse) ?? parse(source)
     last = (source, blocks)
     return blocks
   }
@@ -50,13 +50,17 @@ public enum CodeParts {
     "if", "else", "for", "new", "class", "func", "def",
   ]
 
-  /// None in a large block: text in one colour takes about a third of the memory.
+  /// Not in a large block: text in one colour takes about a third of the memory.
   /// `most` is how many signs have room in the block; so many took 19 MB in colour.
+  public static func hasRoom(for code: String, most: Int = 8000) -> Bool {
+    let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(\.count)
+    return lines.count * (lines.max() ?? 0) <= most
+  }
+
   public static func find(in code: String, most: Int = 8000) -> [(
     range: Range<String.Index>, kind: Kind
   )] {
-    let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(\.count)
-    guard lines.count * (lines.max() ?? 0) <= most else { return [] }
+    guard hasRoom(for: code, most: most) else { return [] }
     var found: [(Range<String.Index>, Kind)] = []
     var at = code.startIndex
     while at < code.endIndex {
@@ -144,5 +148,22 @@ public enum BoxPlace {
     return CGPoint(
       x: max(0, min(target.minX, bounds.width - size.width)),
       y: under + size.height > bounds.height && over >= 0 ? over : under)
+  }
+}
+
+/// The picture of a card and the card itself need the same texts within a few
+/// frames, and to read a long one takes two of them. Holds them only for so long.
+@MainActor public final class SharedTexts {
+  private var texts: [String: [Block]]?
+
+  public init() {}
+  public func begin() { texts = [:] }
+  public func end() { texts = nil }
+
+  fileprivate func blocks(of source: String, parse: (String) -> [Block]) -> [Block] {
+    if let blocks = texts?[source] { return blocks }
+    let blocks = parse(source)
+    texts?[source] = blocks
+    return blocks
   }
 }

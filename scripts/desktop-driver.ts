@@ -18,6 +18,22 @@ export interface Draft {
 export interface AppState {
   isOpen: boolean;
   isVisible: boolean;
+  arrangement: 'stack' | 'all';
+  /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
+  stack: string[];
+  /** How many cards wait behind the front one. */
+  behind: number;
+  /** Pictures play instead of the real cards. */
+  isMoving: boolean;
+  /** The layers of pictures that are there. */
+  moving: number;
+  /** Where the front card lies in the window: left, top, width, height. */
+  front: number[];
+  /** The top edges of the cards in the list. */
+  tops: Record<string, number>;
+  /** Where the card began that flies to its icon now. */
+  flightTop?: number;
+  flightHeight?: number;
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
@@ -46,6 +62,29 @@ export interface AppState {
   drafts: Record<string, Draft>;
   errors: Record<string, string>;
   webTrouble: Record<string, string>;
+  projects: string[];
+  /** What the info box says that is shown. */
+  tip?: string;
+  isCopied: boolean;
+  /** The list of projects is open. */
+  isChoosing: boolean;
+  /** How often one ran along the line above the Dock. */
+  waves: number;
+  /** The cards of the list that are open, and where each card lies in the window. */
+  open: string[];
+  cards: Record<string, number[]>;
+  /** The numbers on the hourglass and on the tick. */
+  counts: number[];
+  /** Cards that landed on the hourglass, and on the tick. */
+  landed: number[];
+  flying: number;
+  /** How far the list reaches into the dark above the line; 1 once it runs under the bar. */
+  reach: number;
+  under: number;
+  /** Left, top, width and height in the window, by the words of the info box. */
+  spots: Record<string, number[]>;
+  /** From the bottom of the keys to the Dock; to the edge without one. */
+  aboveDock: number;
   /** In MB, as Activity Monitor counts it. */
   memory: number;
   /** In seconds, since the app started. */
@@ -65,10 +104,51 @@ export interface PictureOrder {
 
 /** A click on the list, at a pixel of its `live` picture. */
 export interface MouseOrder {
+  /** Or at a point of the window, from its upper left corner. */
+  inWindow?: boolean;
   x: number;
   y: number;
   /** 0 only points there; 2 is the second click of a double-click. */
   click: 0 | 1 | 2;
+}
+
+/** Fingers on a trackpad, or a mouse wheel, at a point of the window. */
+export interface SwipeOrder {
+  x: number;
+  y: number;
+  /** Points for each step; less than 0 when the fingers move up. */
+  by: number;
+  /** The same to the side; less than 0 when they move left. */
+  across: number;
+  steps: number;
+  /** Steps of the glide after the fingers are lifted. */
+  glide: number;
+  wheel: boolean;
+  /** As from a real trackpad: the fingers rest first, and the events come one by one. */
+  rests?: boolean;
+}
+
+/** The window's screen between "count frames" and "frames". */
+export interface Frames {
+  frames: number;
+  /** In how many of them pictures of cards moved. */
+  moving: number;
+  /** How many the app was late for, by more than half a frame. */
+  late: number;
+  /** The longest time between two, in milliseconds. */
+  worst: number;
+  /** In seconds; more when the Mac runs slower to save power. */
+  processor: number;
+  /** In millions of instructions, which are the same at any speed. */
+  work: number;
+}
+
+/** The real cards between "watch moves" and "moves", without the pictures. */
+export interface Moves {
+  /** Frames in which something moved. */
+  moved: number;
+  /** For how many seconds something faded. */
+  faded: number;
 }
 
 interface More {
@@ -76,6 +156,8 @@ interface More {
   text?: string;
   picture?: PictureOrder;
   mouse?: MouseOrder;
+  swipe?: SwipeOrder;
+  moments?: number[];
 }
 
 export const binaryOf = (bundle: string) => join(bundle, 'Contents', 'MacOS', 'asyncPrompts');

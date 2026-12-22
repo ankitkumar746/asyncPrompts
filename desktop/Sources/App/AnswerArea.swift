@@ -1,10 +1,13 @@
 import DeskCore
 import SwiftUI
 
-/// Where a card is answered: the options, the text field and the buttons.
+/// What a card says, and where it is answered: the options, the text field and the
+/// buttons. A closed card has only the text, in the same view, so it stays where you
+/// read it when the card is closed.
 struct AnswerArea: View {
   let desk: Desk
   let item: Item
+  let style: CardBody.Style
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
   @FocusState private var field: Field?
@@ -20,12 +23,50 @@ struct AnswerArea: View {
 
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    let isOpen = item.status != .resolved
+    let isLong = CardText.isLong(item, in: window)
+    FitColumn {
+      if style == .listed {
+        // Beside the text, not in it, so a long text can't hide the options.
+        Scroller(most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
+          CardText(item: item)
+        }
+        .padding(.bottom, isOpen ? 12 : 0)
+        if isOpen { choices(draft).padding(.bottom, 12) }
+      } else {
+        ScrollViewReader { text in
+          Scroller(isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
+            VStack(alignment: .leading, spacing: 12) {
+              CardText(item: item)
+              if isOpen { choices(draft) }
+            }
+          }
+          .onChange(of: window.pickedByKey) { window.pickedByKey.map { text.scrollTo($0) } }
+        }
+        .padding(.bottom, isOpen ? 12 : 0).givesWay()
+      }
+      if isOpen, isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
+    }
+    .onChange(of: field) {
+      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
+    }
+    // Resolved by someone else, or scrolled away: the cursor went with it.
+    .onDisappear { if !isPicture { board.leave(item.id) } }
+  }
+
+  private func choices(_ draft: Draft) -> some View {
     VStack(alignment: .leading, spacing: 12) {
       if item.proposesToClose {
         proposal
       } else {
         options(draft)
       }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  private func foot(_ draft: Draft, optionsChanged: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
       if optionsChanged {
         Trouble(words: "Claude changed this card since you picked. Check it and pick again.")
       }
@@ -53,17 +94,15 @@ struct AnswerArea: View {
             rule.wrappedValue.press.lies(at: $0, since: .now)
           }
           .onChange(of: shown) { rule.wrappedValue.press.changed(at: .now) }
+          // Claude has written something new, which you can't have read yet.
+          .onChange(of: item.version) { rule.wrappedValue.press.changed(at: .now) }
       }
       .padding(.top, 5)
       if let wait = item.waitNote(desk.session) {
         Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
       }
     }
-    .onChange(of: field) {
-      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
-    }
-    // Resolved by someone else, or scrolled away: the cursor went with it.
-    .onDisappear { if !isPicture { board.leave(item.id) } }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func click(into field: Field) -> some Gesture {
@@ -80,7 +119,9 @@ struct AnswerArea: View {
       OptionRow(label: "Approve", isOn: draft.verdict == .approve) {
         board.pick(.approve, on: item)
       }
+      .id(Verdict.approve.rawValue)
       OptionRow(label: "Reject", isOn: draft.verdict == .reject) { board.pick(.reject, on: item) }
+        .id(Verdict.reject.rawValue)
     } else {
       let picksMany = item.kind == .multiChoice
       ForEach(item.options ?? [], id: \.id) { option in
@@ -142,6 +183,9 @@ struct AnswerArea: View {
     let isSending = desk.isSending(item.id)
     switch shown {
     case .send:
+      if board.canTurn {
+        AnswerButton(label: "Later") { _ in true } press: { window.flip(next: true) }
+      }
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),
@@ -260,18 +304,9 @@ private struct AnswerButton: View {
   private let refused = State(initialValue: 0)
   private let isDimmed = State(initialValue: false)
 
-  /// How often the pointer was clicked for this press; nil when it was not.
-  private var clicks: Int? {
-    guard let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type),
-      // Else it is an old one, and this press came from VoiceOver.
-      ProcessInfo.processInfo.systemUptime - event.timestamp < 1
-    else { return nil }
-    return event.clickCount
-  }
-
   var body: some View {
     Button {
-      guard accepts(clicks) else {
+      guard accepts(NSEvent.clicks) else {
         dim()
         return
       }

@@ -99,6 +99,16 @@ import Testing
     #expect(followed.projects == ["a", "b"])
   }
 
+  @Test func `the cards can be asked for again`() {
+    let visit = visit()
+    visit.reload()
+    visit.apply(.projects([project("a")]))
+    visit.open()
+    visit.reload()
+    #expect(followed.projects == ["a", "a"])
+    #expect(desk.current == "a")
+  }
+
   // MARK: loading
 
   @Test func `loaded means that every card of this project has come`() throws {

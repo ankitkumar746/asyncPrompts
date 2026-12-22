@@ -32,8 +32,15 @@ import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
+import { listChecks } from './desktop-check-lists.js';
+import { stackChecks, type World } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
-import { checkFolderPrefix, removeLeftovers } from './desktop-leftovers.js';
+import {
+  checkFolderPrefix,
+  OTHERS_WAIT_MS,
+  removeLeftovers,
+  waitForOthers,
+} from './desktop-leftovers.js';
 
 const ID = 'io.github.ankitkumar746.asyncprompts.check';
 const SLOW = 300_000;
@@ -193,18 +200,23 @@ beforeAll(async () => {
   if (skipped) return;
   vi.stubEnv('ASYNC_PROMPTS_PORT', '0'); // any free one
   const tmp = realpathSync(tmpdir());
-  await removeLeftovers(tmp, console.warn, forgetApp);
-  dir = mkdtempSync(join(tmp, checkFolderPrefix));
+  const mine = mkdtempSync(join(tmp, checkFolderPrefix));
+  await waitForOthers(mine, console.warn).catch((error) => {
+    rmSync(mine, { recursive: true });
+    throw error;
+  });
+  dir = mine;
+  await removeLeftovers(tmp, console.warn, forgetApp, dir);
   home = join(dir, 'home');
   app = await build({ home, out: join(dir, 'app'), id: ID });
   await startHub();
   const { key } = await ask('shop', [card('a'), card('b')]);
   saved = join(home, 'projects', key, 'state.json');
   await vi.waitFor(() => expect(existsSync(saved)).toBe(true), 10_000);
-}, SLOW);
+}, SLOW + OTHERS_WAIT_MS);
 
 afterAll(async () => {
-  if (skipped) return;
+  if (skipped || !dir) return;
   for (const client of sessions) client.close();
   for (const child of started) await end(child);
   vi.unstubAllEnvs();
@@ -315,7 +327,29 @@ describe('the built Mac app', () => {
   });
 });
 
-describe("the cards' window", () => {
+// Before anything has chosen "All cards", so it also shows what comes first.
+const world: World = {
+  dir: () => dir,
+  home: () => home,
+  app: () => app,
+  skipped: noWindow,
+  ask,
+  call,
+  card,
+  stopHub: () => end(hub),
+  holdHub: () => void hub.kill('SIGSTOP'),
+  releaseHub: () => void hub.kill('SIGCONT'),
+  startHub,
+  largePicture: () => {
+    const file = join(dir, 'stack-large.png');
+    writeFileSync(file, largePng());
+    return file;
+  },
+};
+stackChecks(world);
+listChecks(world);
+
+describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;
   let claude: HubClient;
   let folder: string;
@@ -428,6 +462,8 @@ describe("the cards' window", () => {
     driven = new DrivenApp(app);
     started.push(driven.process);
     await until(() => expect(driven.said.at(-1)).toMatch(/^tab \d+:/), 30_000);
+    await driven.tell('arrange', { text: 'all' });
+    await driven.tell('open all');
   }
 
   beforeAll(async () => {
@@ -1021,6 +1057,43 @@ describe("the cards' window", () => {
     await show('window');
   }, 60_000);
 
+  it('leaves the text you read in sight when the card is closed elsewhere', async () => {
+    const { client } = await ask('closes', [card('closes'), card('other')]);
+    const text = Array.from({ length: 30 }, (_, i) => `Part ${i} ${'of it '.repeat(i)}`);
+    const args = { item_id: 'closes', text: text.join('\n\n') };
+    await call(client, join(dir, 'closes'), 'reply', args);
+    await show('closes');
+    await state((now) => expect(now.whole).toHaveLength(2));
+    await pause(500);
+    const scroll = scrollIn('closes');
+    for (let i = 0; i < 12; i++) await scroll(40);
+    const before = await textInSight();
+    await call(client, join(dir, 'closes'), 'resolve', {
+      item_id: 'closes',
+      action: 'propose',
+      summary: 'Done',
+    });
+    // Another window, which stands in for the web page.
+    const other = new DrivenApp(app);
+    started.push(other.process);
+    try {
+      await until(async () => {
+        await other.tell('click');
+        await other.tell('show', { text: 'closes' });
+        expect((await other.state()).needs).toContain('closes');
+      });
+      await other.tell('agree', { card: 'closes' });
+    } finally {
+      await other.quit();
+    }
+    await state((now) => expect(now.resolved).toEqual(['closes']));
+    await pause(400);
+    expect((await driven.state()).sections).toEqual({ 'Needs you': ['closes', 'other'] });
+    expect(isMovedBy(0, before, await textInSight())).toBe(true);
+    client.close();
+    await show('window');
+  }, 60_000);
+
   it('still holds a card you read after you scrolled past it and back', async () => {
     const others = ['b', 'c', 'd', 'e', 'f'];
     const { client } = await ask(
@@ -1179,8 +1252,9 @@ describe("the cards' window", () => {
     );
     expect(first).toBeLessThan(400);
     expect(median).toBeLessThan(50);
-    expect(rest.memory).toBeLessThan(15);
-    expect(open.memory).toBeLessThan(50);
+    // Of this macOS takes 12 MB for itself, or 16 for hours, also with older builds.
+    expect(rest.memory).toBeLessThan(18);
+    expect(open.memory - rest.memory).toBeLessThan(35);
     expect(still.processor - open.processor).toBeLessThan(0.05);
   });
 });

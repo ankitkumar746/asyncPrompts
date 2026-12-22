@@ -9,27 +9,47 @@ import Observation
   /// Hands an address to the browser; false when that did not work.
   @ObservationIgnored private let browse: (URL) -> Bool
 
-  public init(_ desk: Desk, hub: any HubSending, browse: @escaping (URL) -> Bool) {
+  public init(
+    _ desk: Desk, hub: any HubSending, arrangement: Arrangement = .stack,
+    browse: @escaping (URL) -> Bool
+  ) {
     self.desk = desk
     self.hub = hub
+    self.arrangement = arrangement
+    home = arrangement
     self.browse = browse
   }
 
+  // MARK: the stack (see BoardStack.swift)
+
+  public internal(set) var arrangement: Arrangement
+  /// Where a list behind an icon leads back to.
+  public internal(set) var home: Arrangement
+  /// Told when you choose another arrangement.
+  @ObservationIgnored public var onArrange: ((Arrangement) -> Void)?
+  /// Each project's order, also while another one is shown.
+  var stacks: [String: Stack] = [:]
+  /// Every card of this project has come once, so one that is missing is gone.
+  var isComplete = false
+  /// Cards whose answer is on its way. They keep their places until it is there.
+  var leaving: Set<String> = []
+  @ObservationIgnored var keys = KeyRule()
+  @ObservationIgnored public weak var stage: (any Stage)?
+
   // MARK: folding
 
-  /// Of the cards that don't wait for the human; those are always open.
+  /// In a list every card is a line until you open it.
   private var unfolded: Set<String> = []
   private var details: Set<String> = []
   private var kept: [String: Talk.Kept] = [:]
   private var longTalks: Set<String> = []
 
   public func isUnfolded(_ item: Item) -> Bool {
-    item.status == .needsHuman || unfolded.contains(item.id)
-      || held.contains { $0.id == item.id }
+    unfolded.contains(item.id) || held.contains { $0.id == item.id }
   }
   public func fold(_ id: String) {
     if held.contains(where: { $0.id == id }) {
-      held.removeAll { $0.id == id }
+      restack(.left) { held.removeAll { $0.id == id } }
       unfolded.remove(id)
     } else {
       unfolded.formSymmetricDifference([id])
@@ -64,23 +84,40 @@ import Observation
     longTalks = []
     held = []
     inUse = nil
+    chosen = []
     webTrouble = [:]
+    isComplete = false
+    leaving = []
+    keys = KeyRule()
+    stage?.cleared()
   }
 
   /// Passes the event on to the desk.
   public func apply(_ event: HubEvent) {
-    // A card that moves to "Claude is working" folds. Not one with words that
-    // aren't sent: they would vanish while the human writes.
-    if case .card(desk.current, let item) = event, item.status == .needsAgent,
-      !desk[draft: item.id].isEmpty, !desk.working.contains(where: { $0.id == item.id })
-    {
+    restack(.event) {
+      take(event)
+      if case .ready(desk.current) = event { isComplete = true }
+    }
+  }
+
+  private func take(_ event: HubEvent) {
+    if case .card(desk.current, let item) = event {
+      let waited = desk.status(of: item.id) == .needsHuman
       desk.apply(event)
-      if !desk[draft: item.id].isEmpty { unfolded.insert(item.id) }
+      if waited, desk.status(of: item.id) != .needsHuman { hasMovedOn(item.id) }
     } else {
       desk.apply(event)
     }
     // Nothing is left to write on.
     if let cursor, desk.resolved.contains(where: { $0.id == cursor }) { letGo(cursor, \.hasCursor) }
+    // In the list you may read on.
+    if arrangement == .stack { letGoOfAll { id in desk.resolved.contains { $0.id == id } } }
+  }
+
+  /// It no longer waits for you, so it folds. Not with words that aren't sent: they
+  /// would vanish while you write.
+  private func hasMovedOn(_ id: String) {
+    if desk[draft: id].isEmpty { unfolded.remove(id) }
   }
 
   // MARK: the list
@@ -132,8 +169,19 @@ import Observation
         sections[index].items.insert(item, at: last.map { $0 + 1 } ?? 0)
       }
     }
-    return sections.filter { !$0.items.isEmpty }
+    let only = [Arrangement.working: "Claude is working", .resolved: "Resolved"][arrangement]
+    return sections.filter { !$0.items.isEmpty && (only == nil || only == $0.title) }
   }
+
+  /// There is no card to see where you look now.
+  public var isEmpty: Bool { arrangement == .stack ? slots.isEmpty : sections.isEmpty }
+
+  /// They are no longer in front of you, whatever they were held for.
+  func letGoOfAll(where isPast: (String) -> Bool) {
+    if let cursor, isPast(cursor) { dropCursor() }
+    held.removeAll { isPast($0.id) }
+  }
+  var holding: Set<String> { Set(held.map(\.id)) }
 
   /// The card was sent: it goes where it belongs, also when its text is scrolled.
   private func moveOn(_ id: String) {
@@ -145,7 +193,7 @@ import Observation
     if card.isRead, isAtHome { held.append(card) }
   }
 
-  private var cursor: String? { held.first(where: \.hasCursor)?.id }
+  var cursor: String? { held.first(where: \.hasCursor)?.id }
 
   /// The cursor is in one of the card's fields now.
   public func enter(_ id: String) {
@@ -157,6 +205,11 @@ import Observation
   /// The cursor has left the card: it goes where it belongs.
   public func leave(_ id: String) {
     guard cursor == id else { return }
+    restack(.left) { dropCursor() }
+  }
+
+  private func dropCursor() {
+    guard let id = cursor else { return }
     letGo(id, \.hasCursor)
     // Words that aren't sent would vanish in a folded card.
     if !desk[draft: id].isEmpty { unfolded.insert(id) }
@@ -171,21 +224,36 @@ import Observation
     if isRead {
       hold(id, \.isRead)
       if kept[id] == nil { keep(of: item) }
-    } else if held.contains(where: { $0.id == id && $0.isRead }) {
+    } else if staysListed(item), held.contains(where: { $0.id == id && $0.isRead }) {
       letGo(id, \.isRead)
       // It may move now, but not close under your eyes.
-      if item.status != .needsHuman { unfolded.insert(id) }
+      unfolded.insert(id)
+    }
+  }
+  /// False where a card that you let go of would vanish: in the stack, and in a list
+  /// behind an icon once it belongs elsewhere. There it stays until it is out of sight.
+  private func staysListed(_ item: Item) -> Bool {
+    switch arrangement {
+    case .stack: false
+    case .all: true
+    case .working: item.status == .needsAgent
+    case .resolved: item.status == .resolved
     }
   }
   /// The text of the card is no longer in the window, scrolled or not.
-  public func isGone(_ id: String) { letGo(id, \.isRead) }
+  public func isGone(_ id: String) { restack(.left) { letGo(id, \.isRead) } }
 
   // MARK: answering
 
   /// The card the human wrote or picked on last, or clicked into; Command+Return
   /// sends it. The cursor alone is not enough: macOS may have put it there.
   public private(set) var inUse: String?
-  public func use(_ id: String) { if inUse != id { inUse = id } }
+  /// Every card that was in use and is not sent yet.
+  private(set) var chosen: Set<String> = []
+  public func use(_ id: String) {
+    chosen.insert(id)
+    if inUse != id { inUse = id }
+  }
 
   /// A press on an option, or on `Answer.other`.
   public func pick(_ option: String, on item: Item) {
@@ -234,10 +302,34 @@ import Observation
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
   private func finish(_ id: String, _ answer: () async -> Void) async {
+    guard let project = desk.current, let item = open(id), leaving.insert(id).inserted else {
+      return
+    }
+    stage?.willSend(item)
     await answer()
-    guard desk.errors[id] == nil else { return }
-    if inUse == id { inUse = nil }
-    if desk[draft: id].isEmpty { moveOn(id) }
+    // Other cards may be shown by now.
+    guard project == desk.current, leaving.contains(id) else { return }
+    let hasArrived = desk.errors[id] == nil
+    if hasArrived {
+      chosen.remove(id)
+      if inUse == id { inUse = nil }
+    }
+    let hasMore = !desk[draft: id].isEmpty
+    let status = desk.status(of: id)
+    if item.status == .needsHuman, status != .needsHuman { hasMovedOn(id) }
+    if hasArrived, let status, status != .needsHuman, !hasMore || cursor != id {
+      restack(.sent(id, status), hasMoved: status != item.status) {
+        leaving.remove(id)
+        if cursor == id { dropCursor() }
+        moveOn(id)
+      }
+    } else {
+      restack(.event) {
+        leaving.remove(id)
+        if hasArrived, !hasMore { moveOn(id) }
+      }
+      stage?.stays(id)
+    }
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
@@ -246,15 +338,18 @@ import Observation
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.
   public var marked: String? {
-    guard let inUse, let item = open(inUse), canSend(item),
+    guard arrangement != .stack, let inUse, let item = open(inUse), canSend(item),
+      isUnfolded(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
     return inUse
   }
 
-  /// Command+Return. Never for a card the human can't see.
+  /// Command+Return. Never for a card the human can't see; in the stack that is
+  /// any but the front one.
   public func sendInUse() async {
-    guard let id = inUse, desk.onScreen.contains(id) else { return }
+    let front = slots.first.map(\.item.id).flatMap { chosen.contains($0) ? $0 : nil }
+    guard let id = arrangement == .stack ? front : inUse, desk.onScreen.contains(id) else { return }
     await send(id)
   }
 

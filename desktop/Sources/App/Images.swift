@@ -20,6 +20,8 @@ private struct PictureOnCard: View {
   let name: String
   private let isInSight = State(initialValue: false)
   @Environment(\.displayScale) private var scale
+  /// `ImageRenderer` never says that a view goes, so nothing drawn there may count.
+  @Environment(\.isPicture) private var isDrawnOnly
 
   init(pictures: Pictures, key: Pictures.Key, name: String) {
     self.pictures = pictures
@@ -32,6 +34,7 @@ private struct PictureOnCard: View {
     VStack(alignment: .leading, spacing: 6) {
       content(shown)
         .onGeometryChange(for: Bool.self) { $0.isInSight() } action: {
+          guard !isDrawnOnly else { return }
           isInSight.wrappedValue = $0
           if $0 { look() } else { pictures.lookAway(from: key) }
         }
@@ -41,11 +44,12 @@ private struct PictureOnCard: View {
         .accessibilityHidden(shown.isPicture)  // the picture has the name
     }
     .onAppear {
+      guard !isDrawnOnly else { return }
       pictures.appeared(key)
       // A lazy stack brings it back where it was, and then nothing new is said about that.
       if isInSight.wrappedValue { look() }
     }
-    .onDisappear { pictures.disappeared(key) }
+    .onDisappear { if !isDrawnOnly { pictures.disappeared(key) } }
   }
 
   private func look() { pictures.look(at: key, scale: scale) }

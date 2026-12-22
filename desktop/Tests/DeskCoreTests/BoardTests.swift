@@ -15,7 +15,7 @@ import Testing
 
   init() throws {
     test = try TestDesk()
-    board = Board(test.desk, hub: test.hub) { [browser] in
+    board = Board(test.desk, hub: test.hub, arrangement: .all) { [browser] in
       browser.opened.append($0)
       return browser.works
     }
@@ -41,15 +41,40 @@ import Testing
 
   // MARK: folding
 
-  @Test func `cards that wait for you are open, the others a line until you open them`() throws {
+  @Test func `in a list every card is a line until you open it`() throws {
     load(
       try TestDesk.card("a"), try TestDesk.card("b") { $0.status = .needsAgent },
       try TestDesk.card(of: "brief", "c"))
-    #expect(try ["a", "b", "c"].map { board.isUnfolded(try held($0)) } == [true, false, false])
+    #expect(try ["a", "b", "c"].map { board.isUnfolded(try held($0)) } == [false, false, false])
+    board.fold("a")
+    #expect(board.isUnfolded(try held("a")))
+    board.fold("a")
+    #expect(!board.isUnfolded(try held("a")))
     board.fold("b")
     #expect(board.isUnfolded(try held("b")))
     board.fold("b")
     #expect(!board.isUnfolded(try held("b")))
+  }
+
+  @Test func `an open card folds when Claude has it, and comes back as a line`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    board.fold("a")
+    try change("b") { $0.title = "Another" }
+    #expect(board.isUnfolded(try held("a")))
+    try change("a") { $0.status = .needsAgent }
+    #expect(!board.isUnfolded(try held("a")))
+    try change("a") { $0.status = .needsHuman }
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
+  @Test func `a card you fold keeps its words, and is not sent unseen`() throws {
+    load(try TestDesk.card("a"), try TestDesk.card("b"))
+    board.fold("a")
+    board.write("Half a tho", on: try held("a"))
+    board.fold("a")
+    #expect(!board.isUnfolded(try held("a")))
+    #expect(test.desk[draft: "a"].text == "Half a tho")
+    #expect(board.marked == nil)
   }
 
   @Test func `a card Claude starts on while you write stays open, with your words`() throws {
@@ -421,6 +446,7 @@ import Testing
 
   @Test func `marks the card the keys would send, when several are open`() throws {
     load(try TestDesk.card("a"), try TestDesk.card("b"))
+    for id in ["a", "b"] { board.fold(id) }
     #expect(board.marked == nil)
     board.use("a")
     #expect(board.marked == nil)  // there is nothing to send

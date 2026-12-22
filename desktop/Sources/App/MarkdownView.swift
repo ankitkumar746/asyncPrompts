@@ -14,6 +14,8 @@ struct MarkdownView: View {
   @Environment(\.isPicture) private var isPicture
   @Environment(\.accessibilityEnabled) private var hasScreenReader
   @Environment(\.isInLazyStack) private var isInLazyStack
+  @Environment(\.pictureRoom) private var pictureRoom
+  @Environment(WindowParts.self) private var window: WindowParts?
 
   init(_ source: String, onOpenPage: @escaping () -> Void) {
     self.source = source
@@ -42,7 +44,8 @@ struct MarkdownView: View {
   }
 
   private var all: some View {
-    let blocks = parsed.wrappedValue.blocks(of: source)
+    let whole = parsed.wrappedValue.blocks(of: source, sharing: window?.texts)
+    let blocks = isPicture ? pictureRoom.map(whole.filling) ?? whole : whole
     return ForEach(blocks.indices, id: \.self) { view(of: blocks[$0]) }
   }
 
@@ -76,7 +79,7 @@ struct MarkdownView: View {
     case .quote(let text):
       MarkdownWords(text: text).foregroundStyle(Type.ink3).padding(.leading, 13)
         .overlay(alignment: .leading) { Type.rule.frame(width: 2) }
-    case .code(let text, _): MarkdownCode(text: text)
+    case .code(let text, _, let hasColours): MarkdownCode(text: text, hasColours: hasColours)
     case .diagram:
       OpenPageButton(title: "Diagram: open on the web page", action: onOpenPage)
     case .table(let rows): MarkdownTable(rows: rows, onOpenPage: onOpenPage)
