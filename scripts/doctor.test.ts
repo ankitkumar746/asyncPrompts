@@ -25,7 +25,7 @@ const healthy: Facts = {
   settings: installed,
   servers: { asyncPrompts: { command: 'node', args: [SERVER] } },
   hubRunning: true,
-  desktop: { installed: 40, last: 38 },
+  desktop: { state: 'current' },
 };
 const check = (facts: Partial<Facts>, name: RegExp) => {
   const found = diagnose({ ...healthy, ...facts }).find((c) => name.test(c.name));
@@ -55,11 +55,11 @@ describe('doctor', () => {
 
   it('says when the desktop app is older than its last change, and that it is optional', () => {
     const fix = 'npm run desktop';
-    expect(check({ desktop: { installed: 37, last: 38 } }, /Desktop/)).toMatchObject({
+    expect(check({ desktop: { state: 'old' } }, /Desktop/)).toMatchObject({
       state: 'warn',
       fix,
     });
-    expect(check({ desktop: { last: 38 } }, /Desktop/)).toMatchObject({ state: 'info', fix });
+    expect(check({ desktop: { state: 'none' } }, /Desktop/)).toMatchObject({ state: 'info', fix });
     // Not a Mac.
     const names = diagnose({ ...healthy, desktop: undefined }).map((c) => c.name);
     expect(names).not.toContain('Desktop app');

@@ -22,6 +22,7 @@ import {
   entitlements,
   infoPlist,
   install,
+  installedApp,
   makeWay,
   openAgain,
   options,
@@ -58,10 +59,13 @@ function readPlist(xml: string): Record<string, unknown> {
 }
 
 /** An app folder with nothing in it but its id. */
-function fakeApp(id: string): string {
+function fakeApp(id: string, commit = 'HEAD'): string {
   const app = join(dir, 'Applications', APP);
   mkdirSync(join(app, 'Contents'), { recursive: true });
-  writeFileSync(join(app, 'Contents', 'Info.plist'), infoPlist({ id, sock: SOCK, build: 1 }));
+  writeFileSync(
+    join(app, 'Contents', 'Info.plist'),
+    infoPlist({ id, sock: SOCK, build: 1, commit }),
+  );
   return app;
 }
 
@@ -94,7 +98,7 @@ describe('the permissions', () => {
   it('the app knows its id, its build and the socket, and stays out of the Dock', (test) => {
     needsMac(test);
     const sock = '/Users/me/R&D/hub.sock';
-    expect(readPlist(infoPlist({ id: ID, sock, build: 42 }))).toMatchObject({
+    expect(readPlist(infoPlist({ id: ID, sock, build: 42, commit: 'abc' }))).toMatchObject({
       CFBundleIdentifier: ID,
       CFBundleVersion: '42',
       AsyncPromptsSocket: sock,
@@ -202,6 +206,31 @@ describe('building, installing and removing', () => {
     expect(readFileSync(asked, 'utf8')).toBe('--forget-login\n');
     expect(said.join('\n')).not.toContain('Login Items');
     expect(existsSync(app)).toBe(false);
+  });
+
+  it('never starts a copy from before the switch, which would open as usual', async () => {
+    const app = fakeApp(ID);
+    const info = join(app, 'Contents', 'Info.plist');
+    execFileSync('plutil', ['-remove', 'AsyncPromptsCommit', info]);
+    const bin = join(app, 'Contents', 'MacOS');
+    const asked = join(dir, 'asked');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'asyncPrompts'), `#!/bin/sh\ntouch '${asked}'\n`, { mode: 0o755 });
+    await remove(opts(), () => {});
+    expect(existsSync(asked)).toBe(false);
+    expect(existsSync(app)).toBe(false);
+  });
+
+  it('tells whether the installed app has the last change to it', async () => {
+    const folder = join(dir, 'Applications');
+    expect(await installedApp(folder)).toBe('none');
+    const app = fakeApp(ID);
+    expect(await installedApp(folder)).toBe('current');
+    fakeApp(ID, 'f'.repeat(40)); // Not a commit of this copy.
+    expect(await installedApp(folder)).toBeUndefined();
+    const info = join(app, 'Contents', 'Info.plist');
+    execFileSync('plutil', ['-remove', 'AsyncPromptsCommit', info]);
+    expect(await installedApp(folder)).toBe('old');
   });
 
   it('says where to look when that fails, and deletes the app all the same', async () => {

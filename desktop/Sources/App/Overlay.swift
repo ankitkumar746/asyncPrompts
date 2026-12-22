@@ -34,7 +34,10 @@ struct Overlay: View {
           .lineLimit(1).minimumScaleFactor(0.5).accessibilityAddTraits(.isHeader)
         ZStack {  // keeps its height when it is empty
           if let note = headline.note {
-            Text(verbatim: note)
+            HStack(spacing: 12) {
+              Words(text: note, opensPage: headline.pointsToPage && headline.instead == nil)
+              if headline.pointsToPage, window.board.arrangement.isHome { OtherProjects(desk: desk) }
+            }
           } else if window.board.arrangement.isHome {
             OtherProjects(desk: desk)
           }
@@ -42,7 +45,8 @@ struct Overlay: View {
         .font(Type.ui(14.5)).foregroundStyle(.white).shade().frame(height: 24).padding(.top, 4)
         Bar(desk: desk, width: width).padding(.top, 12)
         if let instead = headline.instead {
-          Text(verbatim: instead).font(Type.serif(22)).foregroundStyle(.white).shade()
+          Words(text: instead, opensPage: headline.pointsToPage)
+            .font(Type.serif(22)).foregroundStyle(.white).shade()
             .padding(.top, 60)
         }
         Group {
@@ -83,6 +87,26 @@ extension View {
   /// would go by the place on screen, and read the icons in the middle of a card.
   fileprivate func read(first priority: Double) -> some View {
     accessibilityElement(children: .contain).accessibilitySortPriority(priority)
+  }
+}
+
+/// A line of the headline; a button when the web page has more.
+private struct Words: View {
+  let text: String
+  let opensPage: Bool
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    if opensPage {
+      Button {
+        Task { await window.board.openWebPage(from: Board.headline) }
+      } label: {
+        Text(verbatim: window.board.webTrouble[Board.headline] ?? text).underline().lineLimit(1)
+      }
+      .accessibilityHint("Opens the web page")
+    } else {
+      Text(verbatim: text)
+    }
   }
 }
 

@@ -93,7 +93,11 @@ extension Item {
     case .session(current, let info): session = info
     case .cards(current, let ids): startAfresh(with: ids)
     case .card(current, let item): take(item)
-    case .cardUnreadable(current, let id?) where cards[id] == nil: notShown.insert(id)
+    case .cardUnreadable(current, let id?):
+      // Its old text may no longer be what is asked, so it goes too. What you wrote stays.
+      cards[id] = nil
+      if versions[id] != nil { versions[id] = .min }
+      notShown.insert(id)
     case .ready(current):
       let missing = versions.filter { $0.value == .min }.keys
       cards = cards.filter { !missing.contains($0.key) }

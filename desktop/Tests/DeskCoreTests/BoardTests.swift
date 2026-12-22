@@ -579,21 +579,25 @@ import Testing
     #expect(desk.notShown == ["a", "b"])
     #expect(headline().note == "2 cards can't be shown here. They are on the web page.")
     #expect(headline().instead == nil)
+    #expect(headline().pointsToPage)
     // Without any other card it stands in their place.
     desk.apply(.cards(project: project, ids: ["a"]))
     desk.apply(.ready(project: project))
-    #expect(
-      headline()
-        == Headline(
-          title: "One thing needs you",
-          instead: "1 card can't be shown here. It is on the web page."))
+    #expect(headline().title == "One thing needs you")
+    #expect(headline().note == nil)
+    #expect(headline().instead == "1 card can't be shown here. It is on the web page.")
+    #expect(headline().pointsToPage)
     // It comes after all, or is gone.
     desk.apply(.card(project: project, try TestDesk.card("a")))
     #expect(desk.notShown.isEmpty)
+    #expect(!headline().pointsToPage)
     desk.apply(.cardUnreadable(project: project, id: "new"))
     #expect(desk.notShown == ["new"])
     desk.apply(.cardUnreadable(project: project, id: "a"))
-    #expect(desk.notShown == ["new"], "This one is still shown as it was.")
+    #expect(desk.notShown == ["new", "a"], "What it asked before may have changed.")
+    #expect(desk.needs.isEmpty)
+    desk.apply(.card(project: project, try TestDesk.card("a")))
+    #expect(desk.needs.map(\.id) == ["a"])
     desk.apply(.cards(project: project, ids: ["a"]))
     #expect(desk.notShown.isEmpty)
   }

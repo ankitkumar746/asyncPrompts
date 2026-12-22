@@ -39,7 +39,8 @@ same cards.
 | Open it when you log in       | right-click the tab                                                       |
 | Quit                          | right-click the tab; open it again from `~/Applications`                  |
 
-What you write is kept until you send it, also when you close the window or quit.
+What you write is kept until you send it or the card is closed, also when you close the
+window or quit.
 
 Only on the web page: messages to Claude from the prompt bar, Summarize, renaming and
 pinning, sorting and removing projects, diagrams, usage and cost.
@@ -68,6 +69,7 @@ doesn't question an app that was built on the same Mac.
 | "Starts with your next Claude Code session"              | The hub is not running. Start a Claude Code session that uses asyncPrompts                            |
 | "Restart your Claude Code sessions to finish the update" | The hub is older than the app. Build (`npm run build`), then start a new session                      |
 | "Update: run npm run desktop"                            | The app is older than the hub                                                                         |
-| "1 card can't be shown here"                             | Answer it on the web page. If the app is out of date, `npm run desktop` may help                      |
+| "1 card can't be shown here"                             | Click that line to answer on the web page. If the app is out of date, `npm run desktop` may help      |
+| "Open when you log in" opens System Settings             | macOS did not let the app add itself. Add it there with **+**                                         |
 | ⌃⌥Space does nothing                                     | Another app has that shortcut. Click the tab instead                                                  |
 | It shows no cards, but the page does                     | You set `ASYNC_PROMPTS_HOME`. Set it in the terminal where you run `npm run desktop`, and do so again |

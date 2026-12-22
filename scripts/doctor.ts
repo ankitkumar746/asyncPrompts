@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { hubHome } from '../src/config.js';
-import { builds } from './desktop.js';
+import { installedApp } from './desktop.js';
 import { type Settings as HookSettings, hooksState } from './install-hooks.js';
 import { type Settings as LineSettings, statusLineState } from './install-statusline.js';
 
@@ -37,8 +37,8 @@ export interface Facts {
   /** MCP servers registered with Claude Code. */
   servers: Record<string, Server>;
   hubRunning: boolean;
-  /** Build numbers of the desktop app; undefined where it can't run. */
-  desktop: { installed?: number; last: number } | undefined;
+  /** The desktop app; undefined where it can't run. */
+  desktop: { state: Awaited<ReturnType<typeof installedApp>> } | undefined;
 }
 
 export interface Check {
@@ -150,18 +150,19 @@ function checkStatusLine({ root, home, settings }: Facts): Check {
   };
 }
 
-function checkDesktop({ installed, last }: { installed?: number; last: number }): Check {
+function checkDesktop({ state }: NonNullable<Facts['desktop']>): Check {
   const name = 'Desktop app';
   const fix = 'npm run desktop';
-  if (installed === undefined)
+  if (state === 'none')
     return {
       name,
       state: 'info',
       detail: 'not installed (optional: your cards over any app)',
       fix,
     };
-  if (installed < last) return { name, state: 'warn', detail: 'built before the last update', fix };
-  return { name, state: 'ok', detail: 'installed' };
+  if (state === 'old') return { name, state: 'warn', detail: 'older than its last change', fix };
+  const detail = state ? 'installed' : "installed; git can't tell whether it is up to date";
+  return { name, state: 'ok', detail };
 }
 
 export function diagnose(facts: Facts): Check[] {
@@ -260,7 +261,7 @@ async function main(args = process.argv.slice(2)): Promise<void> {
   const [claude, hubRunning, desktop] = await Promise.all([
     claudeVersion(),
     answers(join(hubHome(), 'hub.sock')),
-    process.platform === 'darwin' ? builds() : undefined,
+    process.platform === 'darwin' ? installedApp().then((state) => ({ state })) : undefined,
   ]);
   const checks = diagnose({
     root: resolve(dirname(fileURLToPath(import.meta.url)), '..'),

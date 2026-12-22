@@ -358,6 +358,9 @@ import Observation
   /// Why the web page did not open, by the card it was asked from.
   public private(set) var webTrouble: [String: String] = [:]
 
+  /// In place of a card's id: asked for from the headline.
+  public static let headline = ""
+
   /// Opens a link from a card's text: only a plain web address, nothing that could
   /// start an app or a file. If that fails the card says so.
   public func openLink(_ link: URL, from id: String) {
