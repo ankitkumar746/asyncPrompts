@@ -1,0 +1,75 @@
+# The Mac app
+
+Your cards over whatever app you are in: a small tab at the edge of the screen shows
+how many wait for you, and opens them. It is built on your own Mac from `desktop/`
+(Swift, no dependencies) and talks only to the hub on this Mac.
+
+## Install, update, remove
+
+```bash
+npm run desktop          # builds it, puts it in ~/Applications and opens it
+npm run desktop          # the same again after a git pull
+npm run desktop:remove   # deletes the app and its own storage, not your cards
+```
+
+It needs macOS 26 or later and Apple's command line tools with Swift 6.2 or later
+(`xcode-select --install`); no Xcode and no Apple account. Build asyncPrompts first
+and register it with Claude Code ([Setup](../README.md#setup-claude-code)).
+
+After an update of asyncPrompts, start one new Claude Code session: its first
+asyncPrompts call replaces the running hub, which may be too old for the app.
+
+## Use
+
+There is nothing to connect. The app shows every project the web page lists, as soon
+as a Claude Code session with asyncPrompts runs. Answer here or there: both show the
+same cards.
+
+| To                            | Do                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------- |
+| Open or close it              | click the tab at the right edge of the screen, or press ⌃⌥Space           |
+| Go to another project         | the folder menu in the bar                                                |
+| Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |
+| Pick an option                | in the stack: its number                                                  |
+| Send                          | ⌘Return                                                                   |
+| See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it |
+| See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards             |
+| Load the cards again          | ⌘R                                                                        |
+| Go back, or back to your work | Esc                                                                       |
+| Open it when you log in       | right-click the tab                                                       |
+| Quit                          | right-click the tab; open it again from `~/Applications`                  |
+
+What you write is kept until you send it or the card is closed, also when you close the
+window or quit.
+
+Only on the web page: messages to Claude from the prompt bar, Summarize, renaming and
+pinning, sorting and removing projects, diagrams, usage and cost.
+
+## What it may do
+
+macOS holds the app to this (its App Sandbox, set in `scripts/desktop.ts`):
+
+- **Connect to the hub's private socket.** Not to the network: it can't reach the internet.
+- **See that something changed in the data folder,** by name. It can't open the files in it.
+
+It asks for no Accessibility, Screen Recording or Full Disk Access. Links open in your
+browser, and only `http` and `https` ones. Unsent answers are saved in the app's own
+storage, `~/Library/Containers/io.github.ankitkumar746.asyncprompts`.
+
+**Why there is no download:** the two permissions name your own data folder, so the app
+is built for your Mac. That also means no paid Apple certificate is needed: macOS
+doesn't question an app that was built on the same Mac.
+
+## If something is wrong
+
+`npm run doctor` says whether the installed app is older than its last change.
+
+| You see                                                  | Do                                                                                                    |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| "Starts with your next Claude Code session"              | The hub is not running. Start a Claude Code session that uses asyncPrompts                            |
+| "Restart your Claude Code sessions to finish the update" | The hub is older than the app. Build (`npm run build`), then start a new session                      |
+| "Update: run npm run desktop"                            | The app is older than the hub                                                                         |
+| "1 card can't be shown here"                             | Click that line to answer on the web page. If the app is out of date, `npm run desktop` may help      |
+| "Open when you log in" opens System Settings             | macOS did not let the app add itself. Add it there with **+**                                         |
+| ⌃⌥Space does nothing                                     | Another app has that shortcut. Click the tab instead                                                  |
+| It shows no cards, but the page does                     | You set `ASYNC_PROMPTS_HOME`. Set it in the terminal where you run `npm run desktop`, and do so again |

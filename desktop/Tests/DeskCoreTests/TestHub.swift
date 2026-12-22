@@ -6,15 +6,27 @@ import Synchronization
 
 struct TestError: Error { let what: String }
 
-/// A new folder, gone again with its owner.
+/// A new folder, gone again with its owner, or at the end of the tests when
+/// something still holds on to that.
 final class TempFolder: Sendable {
+  private static let left = Mutex<Set<String>>([])
+  private static let removesAll: Void = {
+    atexit {
+      for path in TempFolder.left.withLock({ $0 }) { try? FileManager.default.removeItem(atPath: path) }
+    }
+  }()
   let path: String
   init() throws {
     let url = FileManager.default.temporaryDirectory.appending(path: "ap-\(UUID().uuidString)")
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
     path = url.path
+    _ = Self.removesAll
+    _ = Self.left.withLock { $0.insert(path) }
   }
-  deinit { try? FileManager.default.removeItem(atPath: path) }
+  deinit {
+    try? FileManager.default.removeItem(atPath: path)
+    _ = Self.left.withLock { $0.remove(path) }
+  }
 }
 
 /// What the app asked, as far as the tests look at it.

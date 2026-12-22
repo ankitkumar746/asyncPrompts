@@ -13,6 +13,13 @@ final class TabView: NSView {
   var onResize: (() -> Void)?
   var onMenu: (() -> Void)?
   var onClick: (() -> Void)?
+  private let login: LoginSwitch
+
+  init(login: LoginSwitch) {
+    self.login = login
+    super.init(frame: .zero)
+  }
+  required init?(coder: NSCoder) { nil }
 
   private var text: NSAttributedString? {
     status.number.map {
@@ -35,17 +42,23 @@ final class TabView: NSView {
   override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
 
   /// Made each time it opens, so its first line is never out of date.
-  private func makeMenu() -> NSMenu {
+  func makeMenu() -> NSMenu {
     onMenu?()
     let menu = NSMenu()
     if let note = status.note {
       menu.addItem(withTitle: note, action: nil, keyEquivalent: "")
       menu.addItem(.separator())
     }
+    let opens = menu.addItem(withTitle: login.title, action: #selector(pressLogin), keyEquivalent: "")
+    opens.target = self
+    opens.state = login.isOn ? .on : .off
+    menu.addItem(.separator())
     menu.addItem(
       withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
     return menu
   }
+
+  @objc private func pressLogin() { login.press() }
 
   override func draw(_ dirtyRect: NSRect) {
     let text = text

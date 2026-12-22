@@ -83,7 +83,7 @@ import Observation
     case .projects: missing = []
     case .missing(let project): missing.insert(project)
     case .ready(let project) where project == desk.current: isLoaded = true
-    case .session, .cards, .card, .ready: break
+    case .session, .cards, .card, .cardUnreadable, .ready: break
     }
     if isOpen, desk.current == nil { choose() }
   }

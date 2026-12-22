@@ -4,7 +4,7 @@ import DeskCore
 final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Over the menu bar's level, so a full-screen app doesn't cover it.
   private let tab = Panel(level: NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1))
-  let tabView = TabView()
+  let tabView: TabView
   /// Holds the app's one connection to the hub; the cards use it too.
   let model: TabModel
   let board: Board
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   init(isChecking: Bool) {
     self.isChecking = isChecking
+    tabView = TabView(login: LoginSwitch(isChecking ? PretendLoginItems() : MacLoginItems()))
     model = TabModel(socket: socketPath)
     let link = model.link
     // In the sandbox this is the app's own private folder.

@@ -493,6 +493,16 @@ describe("the cards' window, with all cards in a list", () => {
     expect(driven.said.at(-1)).toBe(number);
   });
 
+  it('offers to open when you log in, off until you say so', async () => {
+    const line = 'Open when you log in';
+    const menu = (text = '') => driven.tell('menu', { text });
+    expect(await menu()).toBe(`${line} | Quit`);
+    expect(await menu(line)).toBe(`${line} | Quit`);
+    expect(await menu()).toBe(`✓ ${line} | Quit`);
+    await menu(line);
+    expect(await menu()).toBe(`${line} | Quit`);
+  });
+
   it('draws a picture of itself without disturbing the window', async () => {
     await driven.tell('click');
     await driven.tell('show', { text: 'window' });

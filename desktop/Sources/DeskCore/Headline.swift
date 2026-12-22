@@ -5,6 +5,8 @@ public struct Headline: Equatable, Sendable {
   /// Under the title, while the cards shown can't be answered.
   public var note: String?
   public var instead: String?
+  /// `note` or `instead` tells of cards that only the web page can show.
+  public private(set) var pointsToPage = false
 
   init(title: String, note: String? = nil, instead: String? = nil) {
     self.title = title
@@ -34,6 +36,15 @@ public struct Headline: Equatable, Sendable {
       // same as on the tab.
       case .stack, .all: Self.count(project?.needs ?? 0)
       }
+    // Else a card that waits for you would be missing without a word.
+    let missing = desk.notShown.count
+    let unshown =
+      missing == 0
+      ? nil
+      : missing == 1
+        ? "1 card can't be shown here. It is on the web page."
+        : "\(missing) cards can't be shown here. They are on the web page."
+    let caughtUp = "You are all caught up."
     self.init(title: title, note: note)
     if desk.projects.isEmpty {
       instead = "Claude's cards will show up here."
@@ -41,7 +52,7 @@ public struct Headline: Equatable, Sendable {
       instead =
         project?.unreadable == true
         ? "The saved cards of this project can't be read."
-        : isLoaded ? "No cards here yet." : "Loading the cards…"
+        : isLoaded ? unshown ?? "No cards here yet." : "Loading the cards…"
     } else if arrangement == .all {
       if !cards.contains(where: desk.shows) { instead = "No cards with this priority." }
     } else if isEmpty {
@@ -49,12 +60,14 @@ public struct Headline: Equatable, Sendable {
         switch arrangement {
         case .working: (desk.working, "Nothing here right now.")
         case .resolved: (desk.resolved, "Nothing here right now.")
-        case .stack, .all: (desk.needs, "You are all caught up.")
+        case .stack, .all: (desk.needs, (project?.needs ?? 0) > 0 ? unshown ?? caughtUp : caughtUp)
         }
       instead =
         !isLoaded
         ? "Loading the cards…" : list.isEmpty ? empty : "No cards with this priority."
     }
+    if self.note == nil, instead != unshown { self.note = unshown }
+    pointsToPage = unshown != nil && (self.note == unshown || instead == unshown)
   }
 
   private static func count(_ needs: Int) -> String {

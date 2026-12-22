@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // What the hub and the app say to each other: one JSON message per line, as
 // src/hub/desk.ts writes and checks them. Every name used on the wire is in
@@ -403,6 +404,8 @@ public enum HubEvent: Equatable, Sendable {
   /// What was known of its cards no longer counts, versions included.
   case cards(project: String, ids: [String])
   case card(project: String, Item)
+  /// This app can't read this card; nil when not even which one it is.
+  case cardUnreadable(project: String, id: String?)
   case ready(project: String)
   /// There is no such project (any more).
   case missing(project: String)
@@ -432,6 +435,9 @@ enum HubMessage: Equatable, Sendable {
       withJSONObject: whole?["result"] ?? NSNull(),
       options: [.fragmentsAllowed, .withoutEscapingSlashes])
   }
+
+  private static let log = Logger(
+    subsystem: "io.github.ankitkumar746.asyncprompts", category: "hub")
 
   private enum Line: Decodable {
     case event(HubEvent)
@@ -468,7 +474,14 @@ enum HubMessage: Equatable, Sendable {
       case "projects": return .projects(try data())
       case "session": return .session(project: try project(), try data())
       case "cards": return .cards(project: try project(), ids: try data())
-      case "card": return .card(project: try project(), try data())
+      case "card":
+        let project = try project()
+        do { return .card(project: project, try data()) } catch {
+          log.error("a card can't be read: \(error, privacy: .private)")
+          struct Named: Decodable { var id: String }
+          let card: Named? = try? data()
+          return .cardUnreadable(project: project, id: card?.id)
+        }
       case "ready": return .ready(project: try project())
       case "missing": return .missing(project: try project())
       default: return nil

@@ -694,6 +694,11 @@ import Testing
     desk.filter = []
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
     #expect(words() == "You are all caught up.")
+    board.apply(.cardUnreadable(project: TestDesk.project, id: "c"))
+    #expect(words() == "1 card can't be shown here. It is on the web page.")
+    // It doesn't wait for you.
+    desk.apply(.projects([TestDesk.summary(TestDesk.project, needs: 0)]))
+    #expect(words() == "You are all caught up.")
     // A card you write on is still there.
     try load("ab")
     for id in ["a", "b"] { try change(id) { $0.status = .needsHuman } }

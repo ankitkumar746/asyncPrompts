@@ -25,6 +25,7 @@ const healthy: Facts = {
   settings: installed,
   servers: { asyncPrompts: { command: 'node', args: [SERVER] } },
   hubRunning: true,
+  desktop: { state: 'current' },
 };
 const check = (facts: Partial<Facts>, name: RegExp) => {
   const found = diagnose({ ...healthy, ...facts }).find((c) => name.test(c.name));
@@ -34,7 +35,7 @@ const check = (facts: Partial<Facts>, name: RegExp) => {
 
 describe('doctor', () => {
   it('passes everything on a healthy setup', () => {
-    expect(diagnose(healthy).map((c) => c.state)).toEqual(Array(7).fill('ok'));
+    expect(diagnose(healthy).map((c) => c.state)).toEqual(Array(8).fill('ok'));
   });
 
   it('fails an old or missing Node and Claude Code, comparing versions as numbers', () => {
@@ -50,6 +51,18 @@ describe('doctor', () => {
     expect(check({ claude: '2.1.110' }, /Claude Code/)).toMatchObject({ state: 'warn' });
     expect(check({ claude: '2.1.110' }, /Claude Code/).detail).toMatch(/API key needs 2\.1\.128/);
     expect(check({ claude: '2.1.128' }, /Claude Code/).state).toBe('ok');
+  });
+
+  it('says when the desktop app is older than its last change, and that it is optional', () => {
+    const fix = 'npm run desktop';
+    expect(check({ desktop: { state: 'old' } }, /Desktop/)).toMatchObject({
+      state: 'warn',
+      fix,
+    });
+    expect(check({ desktop: { state: 'none' } }, /Desktop/)).toMatchObject({ state: 'info', fix });
+    // Not a Mac.
+    const names = diagnose({ ...healthy, desktop: undefined }).map((c) => c.name);
+    expect(names).not.toContain('Desktop app');
   });
 
   it('says how to register, and spots a registration whose file is gone or elsewhere', () => {

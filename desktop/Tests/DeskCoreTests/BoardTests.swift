@@ -566,6 +566,42 @@ import Testing
     #expect(headline().instead == "No cards with this priority.")
   }
 
+  @Test func `says how many cards can't be shown, never that there are none`() throws {
+    projects(needs: 1)
+    let project = TestDesk.project
+    desk.apply(.cards(project: project, ids: ["a", "b", "c", "words"]))
+    // Written in the web page's prompt bar: no card, and nothing is wrong with it.
+    desk.apply(.card(project: project, try TestDesk.card("words") { $0.kind = .prompt }))
+    #expect(desk.notShown.isEmpty, "They may still come.")
+    desk.apply(.cardUnreadable(project: project, id: "a"))
+    desk.apply(.card(project: project, try TestDesk.card("c")))
+    desk.apply(.ready(project: project))
+    #expect(desk.notShown == ["a", "b"])
+    #expect(headline().note == "2 cards can't be shown here. They are on the web page.")
+    #expect(headline().instead == nil)
+    #expect(headline().pointsToPage)
+    // Without any other card it stands in their place.
+    desk.apply(.cards(project: project, ids: ["a"]))
+    desk.apply(.ready(project: project))
+    #expect(headline().title == "One thing needs you")
+    #expect(headline().note == nil)
+    #expect(headline().instead == "1 card can't be shown here. It is on the web page.")
+    #expect(headline().pointsToPage)
+    // It comes after all, or is gone.
+    desk.apply(.card(project: project, try TestDesk.card("a")))
+    #expect(desk.notShown.isEmpty)
+    #expect(!headline().pointsToPage)
+    desk.apply(.cardUnreadable(project: project, id: "new"))
+    #expect(desk.notShown == ["new"])
+    desk.apply(.cardUnreadable(project: project, id: "a"))
+    #expect(desk.notShown == ["new", "a"], "What it asked before may have changed.")
+    #expect(desk.needs.isEmpty)
+    desk.apply(.card(project: project, try TestDesk.card("a")))
+    #expect(desk.needs.map(\.id) == ["a"])
+    desk.apply(.cards(project: project, ids: ["a"]))
+    #expect(desk.notShown.isEmpty)
+  }
+
   @Test func `without a hub it says so, and keeps showing the cards it has`() throws {
     projects(needs: 1)
     #expect(

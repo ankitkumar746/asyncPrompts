@@ -44,6 +44,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case .session(_, let session): #expect(try lost(data, session, part: "data") == [])
     case .cards(_, let ids): #expect(try lost(data, ids, part: "data") == [])
     case .card(_, let item): #expect(try lost(data, item, part: "data") == [])
+    case .cardUnreadable: Issue.record("\(name) can't be read")
     case .ready(let project): #expect(name == "event-ready" && !project.isEmpty)
     case .missing(let project): #expect(name == "event-missing" && project == "gone")
     }
@@ -149,6 +150,13 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     #expect(try HubMessage(line: Data(#"{"t":"event","event":"weather","data":1}"#.utf8)) == nil)
     #expect(try HubMessage(line: Data(#"{"t":"push","pushId":1}"#.utf8)) == nil)
     #expect(throws: (any Error).self) { try HubMessage(line: Data("not json".utf8)) }
+  }
+
+  @Test(arguments: [(#"{"id":"a","kind":7}"#, "a"), (#"{"kind":"question"}"#, nil), ("1", nil)])
+  func `a card that can't be read says which one it is`(card: String, id: String?) throws {
+    let line = #"{"t":"event","event":"card","project":"p","data":\#(card)}"#
+    #expect(
+      try HubMessage(line: Data(line.utf8)) == .event(.cardUnreadable(project: "p", id: id)))
   }
 
   /// Each file was taken by the hub's own checks; the app must write the same.

@@ -87,7 +87,7 @@ export function entitlements(sock: string, folder: string): string {
 </array>`);
 }
 
-export function infoPlist(o: { id: string; sock: string; build: number }): string {
+export function infoPlist(o: { id: string; sock: string; build: number; commit: string }): string {
   return plist(`<key>CFBundleIdentifier</key><string>${xml(o.id)}</string>
 <key>CFBundleName</key><string>asyncPrompts</string>
 <key>CFBundleExecutable</key><string>asyncPrompts</string>
@@ -95,7 +95,8 @@ export function infoPlist(o: { id: string; sock: string; build: number }): strin
 <key>CFBundleVersion</key><string>${o.build}</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
-<key>AsyncPromptsSocket</key><string>${xml(o.sock)}</string>`);
+<key>AsyncPromptsSocket</key><string>${xml(o.sock)}</string>
+<key>${COMMIT}</key><string>${xml(o.commit)}</string>`);
 }
 
 /** What stands in the way of building, in plain words. `swift` is what `swift --version` printed. */
@@ -137,9 +138,36 @@ async function swiftVersion(): Promise<string | undefined> {
   return tools === undefined ? undefined : run('swift', ['--version']);
 }
 
+const git = (...args: string[]) => run('git', ['-C', ROOT, ...args]);
+
 /** Counts commits, so a later copy has a higher number. 0 in a copy without git history. */
-const buildNumber = async () =>
-  Number(await run('git', ['-C', ROOT, 'rev-list', '--count', 'HEAD']).catch(() => 0));
+const buildNumber = async () => Number(await git('rev-list', '--count', 'HEAD').catch(() => 0));
+
+/** Info.plist's key for the commit an app was built from; copies from before it lack it. */
+const COMMIT = 'AsyncPromptsCommit';
+
+/** One of the values in an app's Info.plist. */
+const infoOf = (app: string, key: string) =>
+  run('plutil', ['-extract', key, 'raw', '-o', '-', join(app, 'Contents', 'Info.plist')]).catch(
+    () => undefined,
+  );
+
+/** Is the installed app older than the last change to it here? Undefined if git can't tell. */
+export async function installedApp(
+  folder = APPLICATIONS,
+): Promise<'none' | 'current' | 'old' | undefined> {
+  const app = join(folder, APP);
+  if (!existsSync(app)) return 'none';
+  const built = await infoOf(app, COMMIT);
+  if (built === undefined) return 'old';
+  try {
+    const last = await git('rev-list', '-1', 'HEAD', '--', 'desktop', 'scripts/desktop.ts');
+    // How many of them the app lacks; fails for a commit that isn't in this copy.
+    return (await git('rev-list', '--count', last, `^${built}`)) === '0' ? 'current' : 'old';
+  } catch {
+    return undefined;
+  }
+}
 
 /** Is our app at this path? Stops if another program is. */
 async function isOurs(app: string, id: string): Promise<boolean> {
@@ -232,7 +260,12 @@ export async function pack(
     copyFileSync(o.binary, join(contents, 'MacOS', 'asyncPrompts'));
     for (const font of FONTS)
       copyFileSync(join(ROOT, 'node_modules', font), join(contents, 'Resources', basename(font)));
-    const info = infoPlist({ id: o.id, sock, build: await buildNumber() });
+    const info = infoPlist({
+      id: o.id,
+      sock,
+      build: await buildNumber(),
+      commit: await git('rev-parse', 'HEAD').catch(() => ''),
+    });
     writeFileSync(join(contents, 'Info.plist'), info);
     await sign(fresh, entitlements(sock, o.home));
     const undo = await beforeSwap();
@@ -360,6 +393,17 @@ export async function install(o: Place & { home: string }, say: Say): Promise<st
   return app;
 }
 
+/** Turns off "Open when you log in", which only the app itself can. */
+async function forgetLogin(app: string, say: Say): Promise<void> {
+  if ((await infoOf(app, COMMIT)) === undefined) return; // From before there was a switch.
+  const program = join(app, 'Contents', 'MacOS', 'asyncPrompts');
+  await promisify(execFile)(program, ['--forget-login'], { timeout: QUIT_WAIT_MS }).catch(() =>
+    say(
+      'If asyncPrompts opens when you log in, remove it in System Settings > General > Login Items.',
+    ),
+  );
+}
+
 /** Deletes the installed app and its own storage, after saying so. */
 export async function remove(o: Place, say: Say, running = runningCopies): Promise<void> {
   const {
@@ -382,10 +426,12 @@ export async function remove(o: Place, say: Say, running = runningCopies): Promi
   if (stored) say(`  ${storage} (the app's own storage, with answers you haven't sent)`);
   if (installed) {
     await quit(app, id);
+    await forgetLogin(app, say);
     if (await isOurs(app, id)) rmSync(app, { recursive: true });
   }
   try {
-    if (stored) rmSync(storage, { recursive: true });
+    // Looked for again: asking the app about the login items makes it.
+    if (existsSync(storage)) rmSync(storage, { recursive: true });
   } catch (error) {
     throw new Error(
       `The app's storage could not be deleted. Move it to the Trash in Finder: ${storage}\n${(error as Error).message}`,

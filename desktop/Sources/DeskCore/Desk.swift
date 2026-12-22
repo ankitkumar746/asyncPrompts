@@ -32,6 +32,9 @@ extension Item {
   private var order: [String] = []
   /// The version of each card since the last `cards` event; `.min` until it comes.
   @ObservationIgnored private var versions: [String: Int] = [:]
+  /// Cards of this project that the hub has but that can't be shown: this app can't read
+  /// them, or they never came.
+  public private(set) var notShown: Set<String> = []
   /// Counts `cards` events and changes of project, to tell results from before.
   @ObservationIgnored private var listing = 0
 
@@ -90,10 +93,18 @@ extension Item {
     case .session(current, let info): session = info
     case .cards(current, let ids): startAfresh(with: ids)
     case .card(current, let item): take(item)
-    case .ready(current): cards = cards.filter { versions[$0.key] != .min }
+    case .cardUnreadable(current, let id?):
+      // Its old text may no longer be what is asked, so it goes too. What you wrote stays.
+      cards[id] = nil
+      if versions[id] != nil { versions[id] = .min }
+      notShown.insert(id)
+    case .ready(current):
+      let missing = versions.filter { $0.value == .min }.keys
+      cards = cards.filter { !missing.contains($0.key) }
+      notShown.formUnion(missing)
     case .missing(current): current = nil
     // Still on its way when the project was switched.
-    case .session, .cards, .card, .ready, .missing: break
+    case .session, .cards, .card, .cardUnreadable, .ready, .missing: break
     }
   }
 
@@ -103,6 +114,7 @@ extension Item {
     cards = [:]
     order = []
     versions = [:]
+    notShown = []
     matched = []
     notLoaded = []
     outdated = []
@@ -118,6 +130,7 @@ extension Item {
     order = ids
     versions = Dictionary(uniqueKeysWithValues: listed.map { ($0, .min) })
     cards = cards.filter { listed.contains($0.key) }
+    notShown = []
     notLoaded = []
     failed = failed.filter { $0.key.project != current || listed.contains($0.key.item) }
     // A project whose file can't be read has no cards for now; its drafts wait.
@@ -128,13 +141,17 @@ extension Item {
 
   private func take(_ item: Item) {
     // What the human wrote in the web page's prompt bar is not a card to answer.
-    guard let current, item.kind != .prompt else { return }
+    guard let current, item.kind != .prompt else {
+      versions[item.id] = item.version  // It came, so it isn't missing.
+      return
+    }
     if let version = versions[item.id] {
       guard item.version >= version else { return }
     } else {
       order.append(item.id)
     }
     versions[item.id] = item.version
+    notShown.remove(item.id)
 
     var item = item
     // A brief card doesn't say whether it is pinned, and must not move for that.
