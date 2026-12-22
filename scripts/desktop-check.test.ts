@@ -332,7 +332,7 @@ const world: World = {
   dir: () => dir,
   home: () => home,
   app: () => app,
-  skipped,
+  skipped: noWindow,
   ask,
   call,
   card,
