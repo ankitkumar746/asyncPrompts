@@ -643,6 +643,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].map((id) => card(id)),
       );
       await driven.tell('arrange', { text: 'all' });
+      await driven.tell('open all');
       await state((now) => expect(now.onScreen).toContain('b'));
       await pause(450);
       let top = 0;
@@ -670,6 +671,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         );
       });
       expect(mostMoving(unseen)).toBe(0);
+      await driven.tell('open all', { text: 'off' });
     });
 
     it('keeps the cursor when no other card can come forward, and shows no "Later"', async () => {
@@ -817,7 +819,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await driven.tell('click');
       await state((now) => {
         expect(now).toMatchObject({ arrangement: 'all', project });
-        expect(now.onScreen.length).toBeGreaterThan(0);
+        expect(Object.keys(now.cards)).not.toEqual([]);
       });
     });
   });

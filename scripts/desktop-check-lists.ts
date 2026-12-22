@@ -57,6 +57,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
     });
     beforeEach(async ({ skip }) => {
       skip(Boolean(world.skipped), world.skipped || undefined);
+      await driven.tell('open all', { text: 'off' });
       await until(async () => {
         if (!(await driven.state()).isOpen) await driven.tell('click');
         expect((await driven.state()).isVisible).toBe(true);
@@ -72,6 +73,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
         Array.from({ length: 12 }, (_, i) => card(`a${i}`)),
       );
       await driven.tell('arrange', { text: 'all' });
+      await driven.tell('open all');
       await state((now) => expect([now.reach, now.under]).toEqual([140, 0]));
       await driven.tell('wheel', { text: '500' });
       await state((now) => expect([now.reach, now.under]).toEqual([140, 1]));
@@ -144,6 +146,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
         ['1', '2', '3', '4', '5', '6', '7', '8'].map((id) => card(id)),
       );
       await driven.tell('arrange', { text: 'all' });
+      await driven.tell('open all');
       await state((now) => expect(now.arrangement).toBe('all'));
       const button = await middle('Project');
       const beside = { x: button.x + 500, y: button.y + 300 };
@@ -161,6 +164,40 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       await state((now) => expect(now.isChoosing).toBe(false));
       // Without the list it scrolls the cards. (The list's backdrop takes the wheel.)
       expect(Math.abs(await wheel())).toBeGreaterThan(20);
+    });
+
+    it('open a card of the list with a click, and fold it with one on its heading', async () => {
+      await show('boxes fold', [card('a'), card('b')]);
+      await driven.tell('arrange', { text: 'all' });
+      await state((now) => expect(now.open).toEqual([]));
+      await pause(700); // clicks count once the list lies still
+      const place = async (id: string) => {
+        const [x = 0, y = 0, width = 0, height = 0] = (await driven.state()).cards[id] ?? [];
+        return { x, y, width, height };
+      };
+      const line = await place('a');
+      expect(line.height).toBeLessThan(60);
+      // The heading's words, the free room beside them, and beside the card's kind.
+      for (const [dx, dy] of [
+        [60, 72],
+        [600, 72],
+        [300, 34],
+      ] as const) {
+        await click({ x: line.x + 300, y: line.y + 27 });
+        await state((now) => expect(now.open).toEqual(['a']));
+        await pause(700);
+        expect((await place('a')).height).toBeGreaterThan(100);
+        await click({ x: line.x + dx, y: line.y + dy });
+        await state((now) => expect(now.open, `${dx} ${dy}`).toEqual([]));
+        await pause(700);
+      }
+      // The arrow counts once, not also as a click beside the heading.
+      await click({ x: line.x + 300, y: line.y + 27 });
+      await state((now) => expect(now.open).toEqual(['a']));
+      await pause(700);
+      await click({ x: line.x + line.width - 44, y: line.y + 34 });
+      await state((now) => expect(now.open).toEqual([]));
+      await driven.tell('arrange', { text: 'stack' });
     });
 
     it('list what is behind an icon, and lead back', async () => {

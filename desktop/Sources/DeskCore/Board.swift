@@ -38,15 +38,14 @@ import Observation
 
   // MARK: folding
 
-  /// Of the cards that don't wait for the human; those are always open.
+  /// In a list every card is a line until you open it.
   private var unfolded: Set<String> = []
   private var details: Set<String> = []
   private var kept: [String: Talk.Kept] = [:]
   private var longTalks: Set<String> = []
 
   public func isUnfolded(_ item: Item) -> Bool {
-    item.status == .needsHuman || unfolded.contains(item.id)
-      || held.contains { $0.id == item.id }
+    unfolded.contains(item.id) || held.contains { $0.id == item.id }
   }
   public func fold(_ id: String) {
     if held.contains(where: { $0.id == id }) {
@@ -102,13 +101,10 @@ import Observation
   }
 
   private func take(_ event: HubEvent) {
-    // A card that moves to "Claude is working" folds. Not one with words that
-    // aren't sent: they would vanish while the human writes.
-    if case .card(desk.current, let item) = event, item.status == .needsAgent,
-      !desk[draft: item.id].isEmpty, !desk.working.contains(where: { $0.id == item.id })
-    {
+    if case .card(desk.current, let item) = event {
+      let waited = desk.status(of: item.id) == .needsHuman
       desk.apply(event)
-      if !desk[draft: item.id].isEmpty { unfolded.insert(item.id) }
+      if waited, desk.status(of: item.id) != .needsHuman { hasMovedOn(item.id) }
     } else {
       desk.apply(event)
     }
@@ -116,6 +112,12 @@ import Observation
     if let cursor, desk.resolved.contains(where: { $0.id == cursor }) { letGo(cursor, \.hasCursor) }
     // In the list you may read on.
     if arrangement == .stack { letGoOfAll { id in desk.resolved.contains { $0.id == id } } }
+  }
+
+  /// It no longer waits for you, so it folds. Not with words that aren't sent: they
+  /// would vanish while you write.
+  private func hasMovedOn(_ id: String) {
+    if desk[draft: id].isEmpty { unfolded.remove(id) }
   }
 
   // MARK: the list
@@ -225,7 +227,7 @@ import Observation
     } else if staysListed(item), held.contains(where: { $0.id == id && $0.isRead }) {
       letGo(id, \.isRead)
       // It may move now, but not close under your eyes.
-      if item.status != .needsHuman { unfolded.insert(id) }
+      unfolded.insert(id)
     }
   }
   /// False where a card that you let go of would vanish: in the stack, and in a list
@@ -314,6 +316,7 @@ import Observation
     }
     let hasMore = !desk[draft: id].isEmpty
     let status = desk.status(of: id)
+    if item.status == .needsHuman, status != .needsHuman { hasMovedOn(id) }
     if hasArrived, let status, status != .needsHuman, !hasMore || cursor != id {
       restack(.sent(id, status), hasMoved: status != item.status) {
         leaving.remove(id)
@@ -336,6 +339,7 @@ import Observation
   /// to send, and another card is open that could be meant.
   public var marked: String? {
     guard arrangement != .stack, let inUse, let item = open(inUse), canSend(item),
+      isUnfolded(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
     return inUse

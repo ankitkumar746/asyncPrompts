@@ -47,6 +47,10 @@ final class CheckRun {
   private var frames: FrameCount?
   private var moves: MoveWatch?
   private var memory: MemoryWatch?
+  /// Most checks of the list are about open cards: each one that waits is opened
+  /// as it comes, once. One that comes back counts as new.
+  private var opensAll = false
+  private var opened: (project: String?, cards: Set<String>) = (nil, [])
   /// As the app itself does it.
   private let findPlace: () -> CardsWindow.Place?
   /// The view under the pointer of the last order.
@@ -87,7 +91,21 @@ final class CheckRun {
     return true
   }
 
+  private func openNew() {
+    guard opensAll else { return }
+    if opened.project != desk.current { opened = (desk.current, []) }
+    let waiting = Set(desk.needs.map(\.id))
+    opened.cards.formIntersection(waiting)
+    for id in waiting.subtracting(opened.cards) {
+      if let item = desk.needs.first(where: { $0.id == id }), !board.isUnfolded(item) {
+        board.fold(id)
+      }
+      opened.cards.insert(id)
+    }
+  }
+
   private func follow(_ order: Order) async throws -> String {
+    openNew()
     let item = (desk.needs + desk.working + desk.resolved).first { $0.id == order.card }
     switch (order.do, item) {
     case ("open", _): return try await open()
@@ -97,6 +115,9 @@ final class CheckRun {
       if let project = desk.projects.first(where: { $0.name == order.text }) {
         app.visit.show(project.key)
       }
+    case ("open all", _):
+      opensAll = order.text != "off"
+      openNew()
     case ("move the Dock", _):
       app.window.findPlace = { [find = app.window.findPlace] in
         var place = find()
@@ -195,6 +216,7 @@ final class CheckRun {
     let asked = ContinuousClock.now
     _ = app.tabView.accessibilityPerformPress()
     while desk.onScreen.isEmpty, .now - asked < .seconds(10) {
+      openNew()
       try await Task.sleep(for: .milliseconds(1))
     }
     CATransaction.flush()
@@ -346,6 +368,9 @@ final class CheckRun {
     var isCopied: Bool
     var isChoosing: Bool
     var waves: Int
+    /// The cards of the list that are open, and where each lies.
+    var open: [String]
+    var cards: [String: [Double]]
     /// The numbers on the hourglass and on the tick.
     var counts: [Int]
     /// Cards that landed on the hourglass and on the tick, and those in the air.
@@ -414,6 +439,11 @@ final class CheckRun {
       projects: desk.projects.map(\.name),
       tip: parts?.tips.shown?.words, isCopied: parts?.tips.isCopied == true,
       isChoosing: parts?.isChoosing == true, waves: parts?.waves ?? 0,
+      open: board.sections.flatMap(\.items).filter(board.isUnfolded).map(\.id),
+      cards: Dictionary(
+        uniqueKeysWithValues: cards.compactMap { card in
+          parts?.places[.card(card.id)].map { (card.id, corners($0)) }
+        }),
       counts: parts.map { [$0.count(in: .working), $0.count(in: .resolved)] } ?? [],
       landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
       flying: parts?.flights.count ?? 0, reach: Double(parts?.reach ?? 0),

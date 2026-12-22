@@ -29,6 +29,7 @@ struct CardBody: View {
       VStack(alignment: .leading, spacing: 0) {
         top
         Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).textSelection(.enabled)
+          .modifier(FoldsCard(id: item.id, isOn: style == .listed, isWords: true))
           .padding(.top, 13)
           .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if let trouble = window.board.webTrouble[item.id] {
@@ -36,6 +37,7 @@ struct CardBody: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
+      .modifier(FoldsCard(id: item.id, isOn: style == .listed))
       Group {
         if item.isBrief {
           loading
@@ -69,7 +71,7 @@ struct CardBody: View {
         Image(systemName: "arrow.up.right.square").modifier(TopIcon())
       }
       .help("Open on the web page").accessibilityLabel("Open on the web page")
-      if item.status != .needsHuman {
+      if style == .listed {
         Button {
           window.board.fold(item.id)
         } label: {
@@ -89,6 +91,31 @@ struct CardBody: View {
       }
     } else {
       Text("Loading the rest of this card…").font(Type.ui(14)).foregroundStyle(Type.ink3)
+    }
+  }
+}
+
+/// In a list a click on a card's heading, or beside it, folds the card. Dragging
+/// over the heading still selects its words.
+private struct FoldsCard: ViewModifier {
+  let id: String
+  let isOn: Bool
+  /// Words that can be selected take a click themselves; the buttons beside them
+  /// must not fold the card too.
+  var isWords = false
+  @Environment(WindowParts.self) private var window
+
+  func body(content: Content) -> some View {
+    let click = TapGesture().onEnded {
+      // The second click of a double-click that opened it is no wish to fold it.
+      if NSApp.currentEvent?.clickCount ?? 1 < 2 { window.board.fold(id) }
+    }
+    if !isOn {
+      content
+    } else if isWords {
+      content.simultaneousGesture(click)
+    } else {
+      content.contentShape(.rect).gesture(click)
     }
   }
 }
@@ -150,7 +177,7 @@ struct CardText: View {
   }
 }
 
-private struct TopIcon: ViewModifier {
+struct TopIcon: ViewModifier {
   func body(content: Content) -> some View {
     content.font(.system(size: 12, weight: .semibold)).foregroundStyle(Type.ink3)
       .frame(width: 24, height: 22).contentShape(.rect)

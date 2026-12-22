@@ -22,11 +22,16 @@ struct SwipeOrder: Decodable {
 
   func send(to panel: Panel?) -> Bool {
     guard let panel else { return false }
-    let phases: [(phase: Int64, glide: Int64)] =
-      wheel
-      ? Array(repeating: (0, 0), count: steps)
-      : (rests == true ? [(128, 0)] : []) + (0..<steps).map { ($0 == 0 ? 1 : 2, 0) } + [(4, 0)]
-        + Array(repeating: (0, 2), count: glide)
+    // Step by step: as one expression it takes the compiler too long.
+    var phases: [(phase: Int64, glide: Int64)] = []
+    if wheel {
+      phases = Array(repeating: (0, 0), count: steps)
+    } else {
+      if rests == true { phases.append((128, 0)) }
+      for step in 0..<steps { phases.append((step == 0 ? 1 : 2, 0)) }
+      phases.append((4, 0))
+      for _ in 0..<glide { phases.append((0, 2)) }
+    }
     var later = 0.0
     for (phase, glide) in phases {
       guard

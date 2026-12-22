@@ -1,7 +1,7 @@
 import DeskCore
 import SwiftUI
 
-/// Every card of the project: those that wait for you open, the others a line.
+/// Every card of the project as a line; a click opens it, and folds it again.
 struct ListView: View {
   let desk: Desk
   let width: CGFloat
@@ -122,6 +122,7 @@ private struct FoldedCard: View {
         Tags(item: item)
         Text(verbatim: item.shownTitle).font(Type.serif(19, 500)).lineLimit(1)
         Spacer()
+        Image(systemName: "chevron.down").modifier(TopIcon()).accessibilityHidden(true)
       }
       .foregroundStyle(Type.ink).padding(.horizontal, 22).frame(height: 54).contentShape(.rect)
     }

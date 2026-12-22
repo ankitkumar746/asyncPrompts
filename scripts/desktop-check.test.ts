@@ -453,6 +453,7 @@ describe("the cards' window, with all cards in a list", () => {
     started.push(driven.process);
     await until(() => expect(driven.said.at(-1)).toMatch(/^tab \d+:/), 30_000);
     await driven.tell('arrange', { text: 'all' });
+    await driven.tell('open all');
   }
 
   beforeAll(async () => {
