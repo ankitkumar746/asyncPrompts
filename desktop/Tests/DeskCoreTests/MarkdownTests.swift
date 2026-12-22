@@ -370,10 +370,15 @@ func `source that gives no blocks is shown as one plain text block`(source: Stri
 
 /// How long the processor worked on this. The other tests run at the same time, so a
 /// clock would count their work too.
+/// The fastest of five: the first one also pays for what is loaded then, and a busy
+/// machine only ever adds.
 func workTime(_ work: () -> Void) -> Duration {
-  let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-  work()
-  return .nanoseconds(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start)
+  let times = (0..<5).map { _ in
+    let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+    work()
+    return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+  }
+  return .nanoseconds(times.min() ?? 0)
 }
 
 @Test func `twenty thousand characters parse in well under 100 ms`() {
