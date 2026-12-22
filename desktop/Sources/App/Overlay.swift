@@ -146,7 +146,8 @@ private struct KeyRow: View {
     guard isStack else { return always }
     let front = window.board.slots.first?.item
     let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
-    let pick = options > 0 && front?.proposesToClose == false ? [("1–\(min(9, options))", "pick")] : []
+    let canPick = front.map { !$0.proposesToClose && window.board.showsOptions($0) } == true
+    let pick = options > 0 && canPick ? [("1–\(min(9, options))", "pick")] : []
     return pick + [always[0], ("scroll", "next or last card"), always[1]]
   }
 

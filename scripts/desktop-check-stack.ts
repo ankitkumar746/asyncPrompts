@@ -323,6 +323,33 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await until(() => expect(answered()).toEqual(['a']));
     });
 
+    it('shows what you picked in place of the options when Claude comes back', async () => {
+      const kind = { kind: 'single_choice', options };
+      const { tell } = await show('stack settled', [card('a', kind), card('b')]);
+      await driven.tell('listen');
+      const spoken = async () => (await driven.tell('spoken')).split(' | ');
+      await until(async () => expect(await spoken()).toContain('One'));
+      const height = (await driven.state()).front[3] ?? 0;
+      await key('2');
+      await key('command return');
+      await settled('b');
+      await tell('reply', { item_id: 'a', text: 'Done. Please test it.' });
+      await state((now) => expect(now.needs).toContain('a'));
+      await key('left');
+      await settled('a');
+      await until(async () => expect(await spoken()).toContain('You picked: Two'));
+      expect(await spoken()).not.toContain('One');
+      await key('1'); // nothing to see that it would pick
+      expect((await driven.state()).drafts.a).toBeUndefined();
+
+      expect(await driven.tell('act', { text: 'Change your answer' })).toBe('true');
+      await until(async () => expect(await spoken()).toContain('One'));
+      expect(await spoken()).not.toContain('You picked: Two');
+      await state((now) => expect(now.front[3]).toBeGreaterThan(height));
+      await key('1');
+      await state((now) => expect(now.drafts.a?.picks).toEqual(['one']));
+    });
+
     it('leaves nothing behind when the window closes or shows something else', async () => {
       await show('stack other', [card('x')]);
       await show(

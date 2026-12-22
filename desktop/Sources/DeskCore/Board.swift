@@ -43,6 +43,8 @@ import Observation
   private var details: Set<String> = []
   private var kept: [String: Talk.Kept] = [:]
   private var longTalks: Set<String> = []
+  /// Answered cards whose options you want to see again.
+  private var changing: Set<String> = []
 
   public func isUnfolded(_ item: Item) -> Bool {
     unfolded.contains(item.id) || held.contains { $0.id == item.id }
@@ -82,6 +84,7 @@ import Observation
     details = []
     kept = [:]
     longTalks = []
+    changing = []
     held = []
     inUse = nil
     chosen = []
@@ -255,6 +258,15 @@ import Observation
     if inUse != id { inUse = id }
   }
 
+  /// The options are gone once you have answered them, until you want to change that.
+  public func showsOptions(_ item: Item) -> Bool {
+    if item.settled == nil || changing.contains(item.id) { return true }
+    // What is picked and not sent must not be hidden.
+    let draft = desk[draft: item.id]
+    return !draft.picks.isEmpty || draft.verdict != nil || !draft.other.isEmpty
+  }
+  public func changeAnswer(_ id: String) { changing.insert(id) }
+
   /// A press on an option, or on `Answer.other`.
   public func pick(_ option: String, on item: Item) {
     use(item.id)
@@ -312,6 +324,7 @@ import Observation
     let hasArrived = desk.errors[id] == nil
     if hasArrived {
       chosen.remove(id)
+      changing.remove(id)
       if inUse == id { inUse = nil }
     }
     let hasMore = !desk[draft: id].isEmpty

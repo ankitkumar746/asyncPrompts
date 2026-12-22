@@ -304,6 +304,43 @@ import Testing
     #expect(desk.drafts[TestDesk.project, "b"].isEmpty)
   }
 
+  @Test func `an answered card shows its options only when you want to change the answer`() async throws {
+    let answered = try TestDesk.card(of: "single_choice", "a") {
+      let pick = Message(
+        id: "m9", seq: 9, author: .human, event: .reply, at: 9,
+        choices: [ChoiceRef(id: "bank", label: "Bank transfer")])
+      $0.thread.append(pick)
+    }
+    load([answered, try TestDesk.card(of: "single_choice", "b")])
+    #expect(board.showsOptions(try held("b")))
+    #expect(!board.showsOptions(try held("a")))
+    // You can't see what the digit would pick.
+    #expect(board.pick(number: 1) == nil)
+    #expect(desk[draft: "a"].isEmpty)
+    board.changeAnswer("a")
+    #expect(board.showsOptions(try held("a")))
+    let option = board.pick(number: 1)
+    #expect(option == "card")
+    board.pick(number: 1)  // Taken back: the options stay.
+    #expect(board.showsOptions(try held("a")))
+    board.pick(number: 1)
+    try takeAnswer(on: "a")
+    await board.send("a")
+    #expect(!board.showsOptions(answered))
+  }
+
+  @Test func `a pick that is not sent yet is never hidden`() throws {
+    load([
+      try TestDesk.card(of: "single_choice", "a") {
+        $0.thread.append(
+          Message(id: "m9", seq: 9, author: .human, event: .reply, at: 9, other: "Cash"))
+      }
+    ])
+    #expect(!board.showsOptions(try held("a")))
+    board.writeOther("Gold", on: try held("a"))
+    #expect(board.showsOptions(try held("a")))
+  }
+
   @Test func `Command+Return sends the front card, once you chose something on it`() async throws {
     try load("ab")
     desk.onScreen = ["a", "b"]

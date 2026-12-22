@@ -58,6 +58,8 @@ struct AnswerArea: View {
     VStack(alignment: .leading, spacing: 12) {
       if item.proposesToClose {
         proposal
+      } else if let settled = item.settled, !board.showsOptions(item) {
+        SettledRow(words: settled) { board.changeAnswer(item.id) }
       } else {
         options(draft)
       }
@@ -73,7 +75,7 @@ struct AnswerArea: View {
       if let trouble = desk.errors[item.id] { Trouble(words: trouble) }
       HStack(alignment: .bottom, spacing: 10) {
         AnswerField(
-          hint: item.fieldHint,
+          hint: item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…",
           text: Binding {
             draft.text
           } set: {
@@ -231,6 +233,24 @@ private struct OptionRow: View {
       .modifier(OptionBox(isOn: isOn)).contentShape(.rect)
     }
     .accessibilityAddTraits(isOn ? .isSelected : [])
+  }
+}
+
+/// What you answered, in place of the options.
+private struct SettledRow: View {
+  let words: String
+  let change: () -> Void
+
+  var body: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
+      Text(verbatim: words).foregroundStyle(Type.ink2)
+        .fixedSize(horizontal: false, vertical: true)
+      Button(action: change) {
+        Text("Change").underline().foregroundStyle(Type.blue).contentShape(.rect)
+      }
+      .accessibilityLabel("Change your answer")
+    }
+    .font(Type.ui(14.5, 500))
   }
 }
 
