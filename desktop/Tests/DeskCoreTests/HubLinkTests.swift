@@ -84,7 +84,7 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
       probe.events == [.ready(project: "café"), .missing(project: "a"), .ready(project: "b")])
   }
 
-  @Test func `a message it can't read, or doesn't know, is passed over`() async throws {
+  @Test func `a message it can't read, or doesn't know, doesn't end the connection`() async throws {
     let probe = try Probe()
     let hub = try TestHub(probe.socket)
     let app = try await probe.live(with: hub)
@@ -92,8 +92,9 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
     app.send(#"{"t":"event","event":"card","project":"a","data":{"id":"half a card"}}"# + "\n")
     app.send(#"{"t":"event","event":"weather","data":"sunny"}"# + "\n")
     app.send(#"{"t":"event","event":"ready","project":"a"}"# + "\n")
-    try await probe.until { !probe.events.isEmpty }
-    #expect(probe.events == [.ready(project: "a")])
+    try await probe.until { probe.events.count == 2 }
+    #expect(
+      probe.events == [.cardUnreadable(project: "a", id: "half a card"), .ready(project: "a")])
     #expect(probe.link.state == .live)
   }
 
