@@ -113,11 +113,11 @@ extension CardsWindow {
       } else if event.phase == [] {
         .wheel
       } else {
-        event.phase == .began ? .began : .moved
+        event.phase == .mayBegin ? .resting : event.phase == .began ? .began : .moved
       }
     let meaning = swipe.turn(
       part, by: distance, across: event.scrollingDeltaX, at: event.timestamp,
-      overText: isOverText(event.locationInWindow))
+      textRoom: textRoom(at: event.locationInWindow, toward: event.scrollingDeltaY))
     switch meaning {
     case .flip(let next): parts.flip(next: next)
     case .passedOn: return false
@@ -126,12 +126,15 @@ extension CardsWindow {
     return true
   }
 
-  /// Over the front card while its text is too long for it, or over the field
-  /// you type in.
-  private func isOverText(_ pointer: NSPoint) -> Bool {
-    if let field, field.convert(field.bounds, to: nil).contains(pointer) { return true }
-    guard let panel, panel.canScroll, let card = parts?.places[.front] else { return false }
-    return card.contains(CGPoint(x: pointer.x, y: panel.frame.height - pointer.y))
+  /// How far the front card's text can still scroll, if the pointer is on it. The
+  /// field you type in keeps what is meant for it.
+  private func textRoom(at pointer: NSPoint, toward delta: CGFloat) -> CGFloat {
+    func isOver(_ view: NSView) -> Bool { view.convert(view.bounds, to: nil).contains(pointer) }
+    if let field, isOver(field) { return .infinity }
+    guard let panel, panel.canScroll, let list = panel.list, isOver(list) else { return 0 }
+    let above = list.contentView.bounds.minY
+    let below = panel.overflow - above
+    return delta < 0 ? below : delta > 0 ? above : max(above, below)
   }
 }
 
@@ -146,7 +149,8 @@ extension WindowKey {
 }
 
 extension Panel {
-  private var overflow: CGFloat {
+  /// How much of the text is out of sight, above and below.
+  var overflow: CGFloat {
     guard let list, let text = list.documentView else { return 0 }
     return text.frame.height - list.contentView.bounds.height
   }

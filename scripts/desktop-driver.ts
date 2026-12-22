@@ -121,6 +121,8 @@ export interface SwipeOrder {
   /** Steps of the glide after the fingers are lifted. */
   glide: number;
   wheel: boolean;
+  /** As from a real trackpad: the fingers rest first, and the events come one by one. */
+  rests?: boolean;
 }
 
 /** The window's screen between "count frames" and "frames". */

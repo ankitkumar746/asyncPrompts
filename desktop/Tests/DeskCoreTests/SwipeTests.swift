@@ -17,7 +17,7 @@ import Testing
   }
   private func turn(
     _ part: Swipe.Part, by distance: CGFloat, at time: TimeInterval = 0, overText: Bool
-  ) -> Swipe.Meaning { swipe.turn(part, by: distance, at: time, overText: overText) }
+  ) -> Swipe.Meaning { swipe.turn(part, by: distance, at: time, textRoom: overText ? 500 : 0) }
   private func flips(_ meanings: [Swipe.Meaning]) -> [Swipe.Meaning] {
     meanings.filter { $0 != .ignored }
   }
@@ -54,11 +54,44 @@ import Testing
     #expect(turn(.began, by: 12, overText: true) == .passedOn)
   }
 
+  private func atEnd(_ part: Swipe.Part, room: CGFloat, at time: TimeInterval = 0)
+    -> Swipe.Meaning
+  { swipe.turn(part, by: 12, at: time, textRoom: room) }
+
+  @Test func `a swipe that begins at the end of a long card flips it`() {
+    #expect(atEnd(.began, room: 30) == .passedOn)
+    // This one only reached the end.
+    #expect((0..<20).allSatisfy { _ in atEnd(.moved, room: 0) == .passedOn })
+    let next = (0..<6).map { atEnd($0 == 0 ? .began : .moved, room: 0) }
+    #expect(flips(next) == [.flip(next: true)])
+  }
+
+  @Test func `a text a few points too long hides no words, so it doesn't stop a flip`() {
+    let all = (0..<6).map { atEnd($0 == 0 ? .began : .moved, room: 5) }
+    #expect(flips(all) == [.flip(next: true)])
+  }
+
+  @Test func `a swipe that begins askew doesn't flip a card that can scroll`() {
+    #expect(swipe.turn(.began, by: -1, at: 0, textRoom: 0) == .ignored)
+    #expect((0..<10).allSatisfy { _ in atEnd(.moved, room: 500) == .ignored })
+  }
+
+  @Test func `fingers that only rest are never for the text`() {
+    #expect(atEnd(.began, room: 500) == .passedOn)
+    #expect(swipe.turn(.resting, by: 0, at: 0, textRoom: 500) == .ignored)
+  }
+
+  @Test func `a swipe whose beginning went to the text itself counts as a new one`() {
+    #expect(atEnd(.began, room: 500, at: 10) == .passedOn)
+    let later = (0..<6).map { atEnd(.moved, room: 0, at: 11 + Double($0) / 100) }
+    #expect(flips(later) == [.flip(next: true)])
+  }
+
   // MARK: sideways, for wide code and tables
 
   private func slanted(_ steps: Int, by: CGFloat, across: CGFloat) -> [Swipe.Meaning] {
     (0..<steps).map {
-      swipe.turn($0 == 0 ? .began : .moved, by: by, across: across, at: 0, overText: false)
+      swipe.turn($0 == 0 ? .began : .moved, by: by, across: across, at: 0, textRoom: 0)
     }
   }
 
@@ -72,25 +105,25 @@ import Testing
     #expect(slanted(20, by: 8, across: -12).allSatisfy { $0 == .passedOn })
     #expect(flips(slanted(8, by: 12, across: 8)) == [.flip(next: true)])
     // It stays so when it bends.
-    _ = swipe.turn(.began, by: 2, across: 12, at: 0, overText: false)
-    #expect(swipe.turn(.moved, by: 90, across: 0, at: 0, overText: false) == .passedOn)
+    _ = swipe.turn(.began, by: 2, across: 12, at: 0, textRoom: 0)
+    #expect(swipe.turn(.moved, by: 90, across: 0, at: 0, textRoom: 0) == .passedOn)
   }
 
   @Test func `a swipe that begins without a movement is judged by the first one`() {
-    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, overText: false) == .ignored)
-    #expect(swipe.turn(.moved, by: 1, across: 9, at: 0, overText: false) == .passedOn)
-    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, overText: false) == .ignored)
-    #expect(swipe.turn(.moved, by: 40, across: 9, at: 0, overText: false) == .flip(next: true))
+    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, textRoom: 0) == .ignored)
+    #expect(swipe.turn(.moved, by: 1, across: 9, at: 0, textRoom: 0) == .passedOn)
+    #expect(swipe.turn(.began, by: 0, across: 0, at: 0, textRoom: 0) == .ignored)
+    #expect(swipe.turn(.moved, by: 40, across: 9, at: 0, textRoom: 0) == .flip(next: true))
   }
 
   @Test func `a swipe that begins a little askew still flips`() {
-    #expect(swipe.turn(.began, by: 0, across: 1, at: 0, overText: false) == .ignored)
+    #expect(swipe.turn(.began, by: 0, across: 1, at: 0, textRoom: 0) == .ignored)
     #expect(flips((1...6).map { _ in turn(.moved, by: 12, overText: false) }) == [.flip(next: true)])
   }
 
   @Test func `a wheel turned sideways flips nothing`() {
-    #expect(swipe.turn(.wheel, by: 0, across: 5, at: 10, overText: false) == .passedOn)
-    #expect(swipe.turn(.wheel, by: 5, across: 0, at: 20, overText: false) == .flip(next: true))
+    #expect(swipe.turn(.wheel, by: 0, across: 5, at: 10, textRoom: 0) == .passedOn)
+    #expect(swipe.turn(.wheel, by: 5, across: 0, at: 20, textRoom: 0) == .flip(next: true))
   }
 
   // A mouse wheel has no beginning and no end.

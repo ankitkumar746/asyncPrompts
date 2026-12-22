@@ -17,19 +17,22 @@ struct SwipeOrder: Decodable {
   /// Steps of the glide after the fingers are lifted.
   var glide: Int
   var wheel: Bool
+  /// As from a real trackpad: the fingers first rest on it, and the events come one by one.
+  var rests: Bool?
 
   func send(to panel: Panel?) -> Bool {
     guard let panel else { return false }
     let phases: [(phase: Int64, glide: Int64)] =
       wheel
       ? Array(repeating: (0, 0), count: steps)
-      : (0..<steps).map { ($0 == 0 ? 1 : 2, 0) } + [(4, 0)]
+      : (rests == true ? [(128, 0)] : []) + (0..<steps).map { ($0 == 0 ? 1 : 2, 0) } + [(4, 0)]
         + Array(repeating: (0, 2), count: glide)
+    var later = 0.0
     for (phase, glide) in phases {
       guard
         let turn = CGEvent(
-          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: phase == 4 ? 0 : by,
-          wheel2: phase == 4 ? 0 : across, wheel3: 0)
+          scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: phase & 132 == 0 ? by : 0,
+          wheel2: phase & 132 == 0 ? across : 0, wheel3: 0)
       else { return false }
       turn.setIntegerValueField(.scrollWheelEventIsContinuous, value: wheel ? 0 : 1)
       turn.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
@@ -39,7 +42,12 @@ struct SwipeOrder: Decodable {
       // Counted from the top of the main screen, as the window is there.
       turn.location = CGPoint(x: x, y: y)
       guard let event = NSEvent(cgEvent: turn) else { return false }
-      panel.sendEvent(event)
+      if rests == true {
+        later += 0.01
+        DispatchQueue.main.asyncAfter(deadline: .now() + later) { panel.sendEvent(event) }
+      } else {
+        panel.sendEvent(event)
+      }
     }
     return true
   }

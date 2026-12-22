@@ -28,7 +28,8 @@ struct CardBody: View {
     FitColumn(room: room) {
       VStack(alignment: .leading, spacing: 0) {
         top
-        Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).padding(.top, 13)
+        Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).textSelection(.enabled)
+          .padding(.top, 13)
           .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if let trouble = window.board.webTrouble[item.id] {
           Trouble(words: trouble).padding(.top, 8)

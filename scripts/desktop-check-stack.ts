@@ -239,7 +239,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       expect((await driven.state()).drafts.a?.text).toBe('x2x1');
     });
 
-    it('scrolls a long card in front, and never flips it at the end of its text', async () => {
+    it('scrolls a long card in front, and flips it with a new swipe at the end of its text', async () => {
       const body = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');
       await show('stack long', [card('a', { body }), card('b')]);
       await driven.tell('details', { card: 'a' });
@@ -252,12 +252,37 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       }
       const { scrolled } = await driven.state();
       await pause(450); // a new turn of the wheel, at the end of the text
-      await swipe(-40, { steps: 5, wheel: true });
-      await swipe(-40, { steps: 10, glide: 20 });
-      await pause(100);
       expect((await front('a')).scrolled).toBe(scrolled);
-      await key('right');
+      await swipe(-12, { rests: true, glide: 20 });
       await front('b');
+    });
+
+    it('flips a card a few points too tall, from its text, its heading and beside it', async () => {
+      const options = ['a', 'b', 'c', 'd'].map((id) => ({
+        id,
+        label: `POST /auth/${id}, 5 per minute`,
+        description: 'Slows password guessing. People behind one office share the 5.',
+      }));
+      const tall = card('tall', {
+        kind: 'multi_choice',
+        title: 'Which of these 4 endpoints should get a request limit before launch?',
+        background: `${'No endpoint limits requests today, so one client can flood it. '.repeat(3)}`,
+        recommendation: 'Login and checkout. Leave webhooks unlimited.',
+        options,
+      });
+      await show('stack just too tall', [tall, card('z')]);
+      const [x = 0, y = 0, width = 0] = (await driven.state()).front;
+      const middle = x + width / 2;
+      const places = { text: [middle, y + 300], heading: [middle, y + 70], beside: [60, y + 200] };
+      for (const [name, [at = 0, down = 0]] of Object.entries(places)) {
+        for (let i = 0; i < 2 && (await driven.state()).stack[0] === 'tall front'; i++) {
+          await swipe(-12, { rests: true, glide: 10, x: at, y: down });
+          await pause(600); // it has flipped, or has reached the end of the text
+        }
+        expect((await driven.state()).stack[0], name).toBe('z front');
+        await key('left');
+        await front('tall');
+      }
     });
 
     it('never answers the next card with the click or key meant for the last', async () => {
