@@ -1,0 +1,86 @@
+import Foundation
+import Observation
+
+/// The window's coming and going: which project it shows, and when the cards
+/// leave memory again.
+@MainActor @Observable public final class Visit {
+  public private(set) var isOpen = false
+  /// Every card of the project has come.
+  public private(set) var isLoaded = false
+  /// The project shown last, also before the app was started.
+  public private(set) var last: String?
+
+  @ObservationIgnored private let board: Board
+  private var desk: Desk { board.desk }
+  /// `HubLink.open`: asks for a project's cards, or for none.
+  @ObservationIgnored private let follow: (String?) -> Void
+  /// Projects the hub did not know, until it sends another list.
+  @ObservationIgnored private var missing: Set<String> = []
+
+  /// How long the cards are kept after the window has closed.
+  @ObservationIgnored var keep = Duration.seconds(3)
+  @ObservationIgnored private var leaving: Task<Void, Never>?
+  /// The cards have left memory.
+  @ObservationIgnored public var onLeave: (() -> Void)?
+
+  public init(_ board: Board, last: String?, follow: @escaping (String?) -> Void) {
+    self.board = board
+    self.last = last
+    self.follow = follow
+  }
+
+  public func open() {
+    leaving?.cancel()
+    isOpen = true
+    if desk.current == nil { choose() }
+  }
+
+  public func close() {
+    guard isOpen else { return }
+    isOpen = false
+    board.leaveAll()
+    desk.drafts.save()
+    leaving = Task { [weak self, keep] in
+      try? await Task.sleep(for: keep)
+      if !Task.isCancelled { self?.leave() }
+    }
+  }
+
+  private func leave() {
+    switchTo(nil)
+    onLeave?()
+  }
+
+  public func show(_ project: String) {
+    if project != desk.current { switchTo(project) }
+  }
+
+  private func switchTo(_ project: String?) {
+    isLoaded = false
+    board.forget()
+    desk.current = project
+    if let project { last = project }
+    follow(project)
+  }
+
+  /// The one shown last, else the first with a waiting card, else the first.
+  private func choose() {
+    let known = desk.projects.filter { !missing.contains($0.key) }
+    let readable = known.filter { !$0.unreadable }
+    let projects = readable.isEmpty ? known : readable
+    let chosen =
+      projects.first { $0.key == last } ?? projects.first { $0.needs > 0 } ?? projects.first
+    if let chosen { switchTo(chosen.key) }
+  }
+
+  public func apply(_ event: HubEvent) {
+    board.apply(event)
+    switch event {
+    case .projects: missing = []
+    case .missing(let project): missing.insert(project)
+    case .ready(let project) where project == desk.current: isLoaded = true
+    case .session, .cards, .card, .ready: break
+    }
+    if isOpen, desk.current == nil { choose() }
+  }
+}

@@ -1,0 +1,297 @@
+import Foundation
+import Observation
+
+/// What the human does with the cards in the window. Its buttons and keys, and
+/// the app's own check, all go through here.
+@MainActor @Observable public final class Board {
+  @ObservationIgnored public let desk: Desk
+  @ObservationIgnored private let hub: any HubSending
+  /// Hands an address to the browser; false when that did not work.
+  @ObservationIgnored private let browse: (URL) -> Bool
+
+  public init(_ desk: Desk, hub: any HubSending, browse: @escaping (URL) -> Bool) {
+    self.desk = desk
+    self.hub = hub
+    self.browse = browse
+  }
+
+  // MARK: folding
+
+  /// Of the cards that don't wait for the human; those are always open.
+  private var unfolded: Set<String> = []
+  private var details: Set<String> = []
+  private var kept: [String: Talk.Kept] = [:]
+  private var longTalks: Set<String> = []
+
+  public func isUnfolded(_ item: Item) -> Bool {
+    item.status == .needsHuman || unfolded.contains(item.id)
+      || held.contains { $0.id == item.id }
+  }
+  public func fold(_ id: String) {
+    if held.contains(where: { $0.id == id }) {
+      held.removeAll { $0.id == id }
+      unfolded.remove(id)
+    } else {
+      unfolded.formSymmetricDifference([id])
+    }
+  }
+
+  public func hasDetailsOpen(_ id: String) -> Bool { details.contains(id) }
+  public func foldDetails(_ id: String) { details.formSymmetricDifference([id]) }
+
+  public func talk(on item: Item) -> Talk { Talk(item, keeping: kept[item.id]) }
+  public func showEarlier(_ item: Item) {
+    keep(talk(on: item).nextStep, of: item)
+    if talk(on: item).shown.count > Talk.step { longTalks.insert(item.id) }
+  }
+  /// What is shown of the conversation now stays, with `more` of it.
+  private func keep(_ more: [Int] = [], of item: Item) {
+    let shown = talk(on: item).shown.map(\.seq)
+    // One that is open stands with its buttons now, but in the text once answered.
+    let proposal = item.proposesToClose ? item.thread.last { $0.event == .propose }?.seq : nil
+    kept[item.id] = .init(
+      seqs: Set(shown + more + [proposal].compactMap(\.self)), after: item.thread.last?.seq ?? 0)
+  }
+  /// More than one step was shown when you last opened more of it. New messages
+  /// don't change that: a long one is built in another way, and would jump.
+  public func isLongTalk(_ id: String) -> Bool { longTalks.contains(id) }
+
+  /// Another project is shown, or none.
+  public func forget() {
+    unfolded = []
+    details = []
+    kept = [:]
+    longTalks = []
+    held = []
+    inUse = nil
+    webTrouble = [:]
+  }
+
+  /// Passes the event on to the desk.
+  public func apply(_ event: HubEvent) {
+    // A card that moves to "Claude is working" folds. Not one with words that
+    // aren't sent: they would vanish while the human writes.
+    if case .card(desk.current, let item) = event, item.status == .needsAgent,
+      !desk[draft: item.id].isEmpty, !desk.working.contains(where: { $0.id == item.id })
+    {
+      desk.apply(event)
+      if !desk[draft: item.id].isEmpty { unfolded.insert(item.id) }
+    } else {
+      desk.apply(event)
+    }
+    // Nothing is left to write on.
+    if let cursor, desk.resolved.contains(where: { $0.id == cursor }) { letGo(cursor, \.hasCursor) }
+  }
+
+  // MARK: the list
+
+  public struct Section: Equatable {
+    public var title: String
+    public var items: [Item]
+  }
+
+  /// A card with the cursor in it, or whose text is scrolled, and where it was when
+  /// that began. In another place it would get a new view, and lose both.
+  private struct Held {
+    var id: String
+    var section: String
+    /// The cards above it in its section.
+    var above: [String]
+    var hasCursor = false
+    var isRead = false
+  }
+  private var held: [Held] = []
+
+  private func hold(_ id: String, _ why: WritableKeyPath<Held, Bool>) {
+    if let index = held.firstIndex(where: { $0.id == id }) { return held[index][keyPath: why] = true }
+    guard let section = sections.first(where: { $0.items.contains { $0.id == id } }) else { return }
+    let above = section.items.prefix { $0.id != id }.map(\.id)
+    var card = Held(id: id, section: section.title, above: above)
+    card[keyPath: why] = true
+    held.append(card)
+  }
+  private func letGo(_ id: String, _ why: WritableKeyPath<Held, Bool>) {
+    guard let index = held.firstIndex(where: { $0.id == id }) else { return }
+    held[index][keyPath: why] = false
+    if !held[index].hasCursor, !held[index].isRead { held.remove(at: index) }
+  }
+
+  /// The cards the filter lets through; sections without any are left out.
+  public var sections: [Section] {
+    var sections = [
+      Section(title: "Needs you", items: desk.needs.filter(desk.shows)),
+      Section(title: "Claude is working", items: desk.working.filter(desk.shows)),
+      Section(title: "Resolved", items: desk.resolved.filter(desk.shows)),
+    ]
+    for card in held {
+      guard let item = sections.flatMap(\.items).first(where: { $0.id == card.id }) else { continue }
+      for index in sections.indices {
+        sections[index].items.removeAll { $0.id == card.id }
+        guard sections[index].title == card.section else { continue }
+        let last = sections[index].items.lastIndex { card.above.contains($0.id) }
+        sections[index].items.insert(item, at: last.map { $0 + 1 } ?? 0)
+      }
+    }
+    return sections.filter { !$0.items.isEmpty }
+  }
+
+  /// The card was sent: it goes where it belongs, also when its text is scrolled.
+  private func moveOn(_ id: String) {
+    guard let index = held.firstIndex(where: { $0.id == id }) else { return }
+    var card = held.remove(at: index)
+    card.hasCursor = false
+    // It belongs where it is: you may read on.
+    let isAtHome = sections.contains { $0.title == card.section && $0.items.contains { $0.id == id } }
+    if card.isRead, isAtHome { held.append(card) }
+  }
+
+  private var cursor: String? { held.first(where: \.hasCursor)?.id }
+
+  /// The cursor is in one of the card's fields now.
+  public func enter(_ id: String) {
+    guard cursor != id else { return }
+    if let cursor { leave(cursor) }
+    hold(id, \.hasCursor)
+  }
+
+  /// The cursor has left the card: it goes where it belongs.
+  public func leave(_ id: String) {
+    guard cursor == id else { return }
+    letGo(id, \.hasCursor)
+    // Words that aren't sent would vanish in a folded card.
+    if !desk[draft: id].isEmpty { unfolded.insert(id) }
+  }
+
+  /// The window closes.
+  func leaveAll() { if let cursor { leave(cursor) } }
+
+  /// The text of the card is scrolled away from its top, or no longer.
+  public func reads(_ id: String, _ isRead: Bool) {
+    guard let item = card(id) else { return letGo(id, \.isRead) }
+    if isRead {
+      hold(id, \.isRead)
+      if kept[id] == nil { keep(of: item) }
+    } else if held.contains(where: { $0.id == id && $0.isRead }) {
+      letGo(id, \.isRead)
+      // It may move now, but not close under your eyes.
+      if item.status != .needsHuman { unfolded.insert(id) }
+    }
+  }
+  /// The text of the card is no longer in the window, scrolled or not.
+  public func isGone(_ id: String) { letGo(id, \.isRead) }
+
+  // MARK: answering
+
+  /// The card the human wrote or picked on last, or clicked into; Command+Return
+  /// sends it. The cursor alone is not enough: macOS may have put it there.
+  public private(set) var inUse: String?
+  public func use(_ id: String) { if inUse != id { inUse = id } }
+
+  /// A press on an option, or on `Answer.other`.
+  public func pick(_ option: String, on item: Item) {
+    use(item.id)
+    desk[draft: item.id] = Answer.toggle(option, in: desk[draft: item.id], for: item)
+  }
+  public func pick(_ verdict: Verdict, on item: Item) {
+    use(item.id)
+    desk[draft: item.id] = Answer.toggle(verdict, in: desk[draft: item.id], for: item)
+  }
+
+  // A field also says what it holds without anyone typing, so only a change counts.
+  public func write(_ text: String, on item: Item) {
+    guard text != desk[draft: item.id].text else { return }
+    use(item.id)
+    enter(item.id)
+    desk[draft: item.id].text = text
+  }
+  /// Writing in "Other" picks it, as on the web page. Not when Claude changed
+  /// the options since you picked: that would pass for having seen the new ones.
+  public func writeOther(_ text: String, on item: Item) {
+    guard text != desk[draft: item.id].other else { return }
+    use(item.id)
+    enter(item.id)
+    desk[draft: item.id].other = text
+    let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    if !optionsChanged, !draft.picks.contains(Answer.other), !text.allSatisfy(\.isWhitespace) {
+      pick(Answer.other, on: item)
+    }
+  }
+
+  public func canSend(_ item: Item) -> Bool {
+    let draft = desk[draft: item.id]
+    // "OK" to a result needs no words, but once is enough.
+    guard item.status == .needsHuman || !draft.isEmpty, !desk.isSending(item.id) else {
+      return false
+    }
+    return Answer.input(draft, for: item, clientId: "") != nil
+  }
+
+  public func send(_ id: String) async {
+    guard let item = open(id), canSend(item) else { return }
+    await finish(id) { await desk.send(id) }
+  }
+  public func agree(_ id: String) async { await finish(id) { await desk.agree(id) } }
+  public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
+
+  private func finish(_ id: String, _ answer: () async -> Void) async {
+    await answer()
+    guard desk.errors[id] == nil else { return }
+    if inUse == id { inUse = nil }
+    if desk[draft: id].isEmpty { moveOn(id) }
+  }
+
+  private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
+  private func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
+
+  /// The card to mark as the one Command+Return would send: there is something
+  /// to send, and another card is open that could be meant.
+  public var marked: String? {
+    guard let inUse, let item = open(inUse), canSend(item),
+      sections.flatMap(\.items).count(where: isUnfolded) > 1
+    else { return nil }
+    return inUse
+  }
+
+  /// Command+Return. Never for a card the human can't see.
+  public func sendInUse() async {
+    guard let id = inUse, desk.onScreen.contains(id) else { return }
+    await send(id)
+  }
+
+  // MARK: the web page
+
+  /// Why the web page did not open, by the card it was asked from.
+  public private(set) var webTrouble: [String: String] = [:]
+
+  /// Opens a link from a card's text: only a plain web address, nothing that could
+  /// start an app or a file. If that fails the card says so.
+  public func openLink(_ link: URL, from id: String) {
+    if let address = LinkAddress(link) { webTrouble[id] = trouble(opening: address.url) }
+  }
+
+  /// Opens the project's web page in the browser.
+  public func openWebPage(from id: String) async {
+    guard let project = desk.current else { return }
+    webTrouble[id] = nil
+    let trouble = await openPage(of: project)
+    if project == desk.current { webTrouble[id] = trouble }
+  }
+
+  /// Opens an address in the browser; says why that did not work, or nil.
+  private func trouble(opening page: URL) -> String? {
+    browse(page) ? nil : "Your browser could not be opened."
+  }
+
+  private func openPage(of project: String) async -> String? {
+    do {
+      let reply = try await hub.send(.link, in: project)
+      let address = try? JSONDecoder().decode(LinkResult.self, from: reply).url
+      guard let page = address.flatMap(localPage) else { throw HubError.unreadable }
+      return trouble(opening: page)
+    } catch {
+      let error = error as? HubError ?? .unreadable
+      return error.code == "gone"
+        ? "asyncPrompts can't be reached. Try again." : error.inPlainWords
+    }
+  }
+}

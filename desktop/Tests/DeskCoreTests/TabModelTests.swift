@@ -135,6 +135,23 @@ extension TestApp {
     #expect(hub.connected == 1)
   }
 
+  @Test func `the cards' window hears everything too, over the same connection`() async throws {
+    let probe = try Probe()
+    var heard: [HubEvent] = []
+    probe.model.onEvent = { heard.append($0) }
+    let hub = try probe.hub()
+    probe.model.start()
+    let app = try await hub.welcomed()
+    app.projects(2)
+    app.send(#"{"t":"event","event":"ready","project":"p0"}"# + "\n")
+    try await probe.until { heard.count == 2 }
+    #expect(heard.last == .ready(project: "p0"))
+    #expect(probe.model.status.number == 2)
+    probe.model.link.open("p0")
+    #expect(try await app.asked().project == "p0")
+    #expect(hub.connected == 1)
+  }
+
   @Test(arguments: [nil, ""])
   func `an app without a socket path says it must be built again`(socket: String?) {
     let model = TabModel(socket: socket)
