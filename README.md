@@ -200,6 +200,21 @@ printed unchanged. `npm run statusline:install -- --remove` puts it back. The
 numbers update with each Claude message, so the page shows how old they are.
 Plan limits appear after Claude's first reply in a session.
 
+### Optional: your cards on the Mac desktop
+
+A small tab at the edge of the screen shows how many cards wait for you. Click it,
+or press ⌃⌥Space, and they lie over whatever app you are in: answer, and Esc takes
+you back to your work.
+
+```bash
+npm run desktop    # builds the app on your Mac and puts it in ~/Applications
+```
+
+It needs macOS 26 or later and Apple's command line tools (`xcode-select --install`),
+no Xcode. It shows every project the page lists, with nothing to connect, and has no
+network access. `npm run desktop:remove` removes it. More in
+[docs/DESKTOP.md](docs/DESKTOP.md).
+
 ### Check your setup
 
 ```bash
@@ -207,7 +222,7 @@ npm run doctor
 ```
 
 It checks Node.js, the build, your Claude Code version, the registration, the
-busy hooks, the status line and the hub, and prints the command that fixes
+busy hooks, the status line, the hub and the Mac app, and prints the command that fixes
 each problem. It changes nothing. Run it after a Claude Code update, or when
 answers seem slow to arrive.
 
@@ -304,6 +319,7 @@ is open. Your cards stay on disk; the next session starts a new hub.
    close, and a session still on the old version says "asyncPrompts was
    upgraded: restart this Claude Code session."
 4. Open tabs belong to the old hub: ask Claude for a new link.
+5. If you use the Mac app, run `npm run desktop` again.
 
 ## Known limitations
 
