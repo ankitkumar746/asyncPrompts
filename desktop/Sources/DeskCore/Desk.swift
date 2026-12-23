@@ -27,6 +27,13 @@ extension Item {
   }
   public private(set) var session: SessionInfo?
 
+  /// The session you picked for your messages; nil for the one active last.
+  var picked: String?
+  /// The last reply to your messages that you have seen, by project.
+  public var seen: [String: Int] = [:]
+  /// Told when you have seen another one, to keep it for the next start.
+  @ObservationIgnored public var onSeen: ([String: Int]) -> Void = { _ in }
+
   private var cards: [String: Item] = [:]
   /// Every card's id, as created.
   private var order: [String] = []
@@ -63,8 +70,10 @@ extension Item {
   func status(of id: String) -> Item.Status? { cards[id]?.status }
 
   private func all(_ status: Item.Status) -> [Item] {
-    order.compactMap { cards[$0] }.filter { $0.status == status }
+    order.compactMap { cards[$0] }.filter { $0.status == status && $0.kind != .prompt }
   }
+  /// Those that keep your messages (`Messages.swift`).
+  var prompts: [Item] { order.compactMap { cards[$0] }.filter { $0.kind == .prompt } }
   private func pinnedFirst(_ status: Item.Status) -> [Item] {
     let items = all(status)
     return items.filter { $0.pinned == true } + items.filter { $0.pinned != true }
@@ -111,6 +120,7 @@ extension Item {
   private func letGo() {
     listing += 1
     session = nil
+    picked = nil
     cards = [:]
     order = []
     versions = [:]
@@ -132,7 +142,9 @@ extension Item {
     cards = cards.filter { listed.contains($0.key) }
     notShown = []
     notLoaded = []
-    failed = failed.filter { $0.key.project != current || listed.contains($0.key.item) }
+    failed = failed.filter {
+      $0.key.project != current || $0.key.item == Drafts.message || listed.contains($0.key.item)
+    }
     // A project whose file can't be read has no cards for now; its drafts wait.
     if projects.first(where: { $0.key == current })?.unreadable != true {
       drafts.removeAll(in: current, except: listed)
@@ -140,11 +152,7 @@ extension Item {
   }
 
   private func take(_ item: Item) {
-    // What the human wrote in the web page's prompt bar is not a card to answer.
-    guard let current, item.kind != .prompt else {
-      versions[item.id] = item.version  // It came, so it isn't missing.
-      return
-    }
+    guard let current else { return }
     if let version = versions[item.id] {
       guard item.version >= version else { return }
     } else {
@@ -169,11 +177,12 @@ extension Item {
     if matches(item) { matched.insert(item.id) }
     if !item.isBrief { notLoaded.remove(item.id) }
 
-    let key = CardKey(project: current, item: item.id)
-    for attempt in drafts.attempts(current, item.id) where attempt.isShown(on: item) {
+    let key = CardKey(
+      project: current, item: item.kind == .prompt ? Drafts.message : item.id)
+    for attempt in drafts.attempts(current, key.item) where attempt.isShown(on: item) {
       arrived(attempt, key)
     }
-    if item.status == .resolved {
+    if item.status == .resolved, item.kind != .prompt {
       drafts.remove(current, item.id)
       failed[key] = nil
     }
@@ -302,7 +311,7 @@ extension Item {
     cards[id].flatMap { $0.proposesToClose && !$0.isBrief && $0.status != .resolved ? $0 : nil }
   }
 
-  private func submit(_ id: String, _ new: Attempt) async {
+  func submit(_ id: String, _ new: Attempt) async {
     guard let current else { return }
     let key = CardKey(project: current, item: id)
     guard sending[key] == nil else { return }
@@ -345,7 +354,9 @@ extension Item {
     }
     // Its draft went when it was closed, so nothing can be tried again.
     let isClosed = key.project == current && cards[key.item]?.status == .resolved
-    failed[key] = (isClosed ? HubError.closed : error).inPlainWords
+    failed[key] =
+      key.item == Drafts.message
+      ? error.aboutMessages : (isClosed ? HubError.closed : error).inPlainWords
   }
 }
 
@@ -356,6 +367,16 @@ extension HubError {
   /// no earlier try with it arrived either. The other codes don't tell.
   fileprivate var provesNothingArrived: Bool {
     ["not_found", "conflict", "invalid", "invalid_state", "too_long"].contains(code)
+  }
+
+  /// For the human, when it was not a card that was refused.
+  var aboutMessages: String {
+    switch code {
+    case "not_found": "That Claude session has ended. Pick another."
+    case "invalid_state":
+      "No Claude session is open in this folder. Start one, then send again."
+    default: inPlainWords
+    }
   }
 
   /// For the human; `message` is for the log.

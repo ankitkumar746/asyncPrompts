@@ -62,7 +62,7 @@ import Foundation
     var project = ProjectSummary(
       key: key, name: key, path: "~/" + key,
       session: .init(delivery: .poll, listening: false, activity: .idle), needs: needs, working: 0,
-      resolved: 0, unreadable: false, pinned: false)
+      resolved: 0, unreadable: false, pinned: false, sessions: [])
     change(&project)
     return project
   }

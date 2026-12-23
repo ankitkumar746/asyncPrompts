@@ -4,16 +4,19 @@ import Observation
 import Synchronization
 import os
 
-/// Something sent to a card that is not known to have arrived: an answer, or a
-/// plain yes or no to closing it.
+/// Something sent that is not known to have arrived: an answer to a card, a plain
+/// yes or no to closing it, or a message to a session.
 struct Attempt: Codable, Equatable {
   var clientId: String
   var answer: ReplyInput?
   var closing: DeskAction.Closing?
+  /// Who gets a message that belongs to no card.
+  var session: String?
 
-  init(answer: ReplyInput) {
+  init(answer: ReplyInput, session: String? = nil) {
     clientId = answer.clientId
     self.answer = answer
+    self.session = session
   }
   init(closing: DeskAction.Closing) {
     clientId = UUID().uuidString
@@ -21,7 +24,10 @@ struct Attempt: Codable, Equatable {
   }
 
   func action(on item: String) -> DeskAction? {
-    answer.map { .reply(item: item, $0) }
+    if item == Drafts.message {
+      return .prompt(answer?.text ?? "", session: session, clientId: clientId)
+    }
+    return answer.map { .reply(item: item, $0) }
       ?? closing.map { .resolve(item: item, $0, clientId: clientId) }
   }
 
@@ -34,7 +40,7 @@ struct Attempt: Codable, Equatable {
   func saysTheSame(as other: Attempt) -> Bool {
     var answer = answer
     answer?.clientId = other.clientId
-    return answer == other.answer && closing == other.closing
+    return answer == other.answer && closing == other.closing && session == other.session
   }
 }
 
@@ -74,6 +80,10 @@ extension CodingUserInfoKey {
 
     var isEmpty: Bool { draft.isEmpty && attempts.isEmpty }
   }
+  /// In place of a card's id: the message you are writing to Claude. No card can
+  /// have it, because of the "/".
+  nonisolated static let message = "/message"
+
   /// How many tries without an answer are remembered per card. Beyond it the
   /// oldest is forgotten, and could arrive twice if it is sent once more.
   private static let mostAttempts = 20
@@ -161,7 +171,7 @@ extension CodingUserInfoKey {
   func remove(_ project: String, _ item: String) { change(project, item) { $0 = Entry() } }
 
   func removeAll(in project: String, except items: Set<String>) {
-    for item in entries[project, default: [:]].keys where !items.contains(item) {
+    for item in entries[project, default: [:]].keys where item != Self.message && !items.contains(item) {
       remove(project, item)
     }
   }

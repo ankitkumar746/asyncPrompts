@@ -27,7 +27,7 @@ extension TestApp {
   /// The project list, one project for each number of waiting cards.
   fileprivate func projects(_ needs: Int...) {
     let rows = needs.enumerated().map { index, needs in
-      #"{"key":"p\#(index)","name":"p","path":"~/p","session":{"delivery":"poll","listening":false,"activity":"idle"},"needs":\#(needs),"working":7,"resolved":7,"unreadable":false,"pinned":false}"#
+      #"{"key":"p\#(index)","name":"p","path":"~/p","session":{"delivery":"poll","listening":false,"activity":"idle"},"needs":\#(needs),"working":7,"resolved":7,"unreadable":false,"pinned":false,"sessions":[]}"#
     }
     send(#"{"t":"event","event":"projects","data":[\#(rows.joined(separator: ","))]}"# + "\n")
   }

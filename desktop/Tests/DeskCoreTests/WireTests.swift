@@ -9,7 +9,7 @@ private func json(_ data: Data) throws -> Any {
 
 /// What the app leaves out on purpose. Anything else the hub sends must survive
 /// reading and writing, so a field renamed in the hub can't go unnoticed.
-private let leftOut: Set<String> = ["owner", "summaryView", "sessions", "usage"]
+private let leftOut: Set<String> = ["owner", "summaryView", "usage"]
 
 /// The fields of `sent` that `kept` lost or changed.
 private func lost(_ sent: Any, _ kept: Any?, at path: String = "") -> [String] {
@@ -195,6 +195,10 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
       return act(.resolve(item: "dark-mode", .decline, clientId: "b5"))
     case "request-accept":
       return act(.resolve(item: "dark-mode", .accept, clientId: "b6"))
+    case "request-prompt":
+      return act(.prompt("Add a CSV export.", session: nil, clientId: "b7"))
+    case "request-prompt-named":
+      return act(.prompt("Add a CSV export.", session: "fedcba9876543210", clientId: "b8"))
     case "request-image": return act(.image(attachment: "0123456789abcdef0123456789abcdef"))
     case "request-link": return act(.link)
     case "request-card": return act(.card(item: "shop-name"))

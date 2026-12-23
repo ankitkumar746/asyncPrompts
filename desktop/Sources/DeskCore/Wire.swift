@@ -36,6 +36,16 @@ public enum Activity: String, OpenWord {
   case busy, idle, unknown, other
 }
 
+/// A Claude session that is open in a project's folder.
+public struct LiveSession: Codable, Equatable, Sendable, Identifiable {
+  public var id: String
+  public var startedAt: Int
+  /// The last time Claude did something in it.
+  public var lastActiveAt: Int
+  public var delivery: DeliveryHealth
+  public var activity: Activity
+}
+
 /// One row of the project list.
 public struct ProjectSummary: Codable, Equatable, Sendable {
   public struct Session: Codable, Equatable, Sendable {
@@ -58,6 +68,8 @@ public struct ProjectSummary: Codable, Equatable, Sendable {
   /// Its saved cards can't be read.
   public var unreadable: Bool
   public var pinned: Bool
+  /// The Claude sessions open in its folder, the one active last first.
+  public var sessions: [LiveSession]
 }
 
 /// The opened project's session. Times here and below are milliseconds since 1970.
@@ -291,6 +303,9 @@ public enum DeskAction: Equatable, Sendable {
   case reply(item: String, ReplyInput)
   /// Agree to Claude's proposal to close a card, or not: `CardResult`.
   case resolve(item: String, Closing, clientId: String)
+  /// A message that belongs to no card, to this session or else the one active last:
+  /// `CardResult`, with the "prompt" card that keeps it.
+  case prompt(String, session: String?, clientId: String)
   /// The whole of a brief card: `Item`. While 100 cards and images are waiting,
   /// the hub refuses more with `rate_limited`.
   case card(item: String)
@@ -302,7 +317,7 @@ public enum DeskAction: Equatable, Sendable {
 
 extension DeskAction: Encodable {
   private enum Key: String, CodingKey {
-    case `do`, item, input, action, clientId, attachment
+    case `do`, item, input, action, clientId, attachment, text, session
   }
   public func encode(to encoder: any Encoder) throws {
     var to = encoder.container(keyedBy: Key.self)
@@ -315,6 +330,11 @@ extension DeskAction: Encodable {
       try to.encode("resolve", forKey: .do)
       try to.encode(item, forKey: .item)
       try to.encode(closing, forKey: .action)
+      try to.encode(clientId, forKey: .clientId)
+    case .prompt(let text, let session, let clientId):
+      try to.encode("prompt", forKey: .do)
+      try to.encode(text, forKey: .text)
+      try to.encodeIfPresent(session, forKey: .session)
       try to.encode(clientId, forKey: .clientId)
     case .card(let item):
       try to.encode("card", forKey: .do)
