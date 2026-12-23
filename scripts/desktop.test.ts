@@ -101,6 +101,7 @@ describe('the permissions', () => {
     expect(readPlist(infoPlist({ id: ID, sock, build: 42, commit: 'abc' }))).toMatchObject({
       CFBundleIdentifier: ID,
       CFBundleVersion: '42',
+      CFBundleIconFile: 'AppIcon',
       AsyncPromptsSocket: sock,
       LSUIElement: true,
       LSMinimumSystemVersion: '26.0',
@@ -330,6 +331,11 @@ describe('the packed app', () => {
   beforeEach(needsMac);
   /** Any program will do: it is packed and signed, never opened. */
   const packed = () => pack({ binary: '/usr/bin/true', home: dir, out: join(dir, 'out'), id: ID });
+
+  it('has its icon', async () => {
+    const icon = readFileSync(join(await packed(), 'Contents', 'Resources', 'AppIcon.icns'));
+    expect(icon.subarray(0, 4).toString()).toBe('icns');
+  });
 
   it('is signed with exactly the permissions written here', async () => {
     const args = ['-d', '--entitlements', '-', '--xml', await packed()];
