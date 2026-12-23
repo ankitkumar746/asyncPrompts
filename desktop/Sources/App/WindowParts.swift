@@ -38,6 +38,8 @@ import SwiftUI
     case info(InfoSpot), box
     /// The keys that work here, at the bottom.
     case keys
+    /// The open message bar, with your messages.
+    case bar
     /// A card in the list.
     case card(String)
     /// A picture on a card.
@@ -60,6 +62,15 @@ import SwiftUI
   var isChoosing = false {
     didSet { if isChoosing { tips.hide() } }
   }
+  /// The message bar is open, and your messages over it.
+  private(set) var isWriting = false
+  var showsMessages = false {
+    didSet { if showsMessages { board.desk.sawReplies() } }
+  }
+  /// The list of sessions a message can go to is open.
+  var isPicking = false
+  /// The card a message led to, until the list has scrolled there.
+  var found: String?
   /// The picture that lies over everything else.
   var enlarged: Enlarged?
   /// How often the cards were asked for again; each time a wave runs.
@@ -129,6 +140,10 @@ import SwiftUI
   func escape() {
     if enlarged != nil {
       shrink()
+    } else if isPicking {
+      isPicking = false
+    } else if isWriting {
+      stopWriting()
     } else if isChoosing {
       isChoosing = false
     } else if board.arrangement.isHome {
@@ -140,6 +155,34 @@ import SwiftUI
   func choose() {
     releaseField()
     isChoosing.toggle()
+  }
+  /// Opens the message bar. A new reply is what you came for, so it is shown too.
+  func write() {
+    guard !isWriting else { return }
+    releaseField()
+    isChoosing = false
+    tips.hide()
+    showsMessages = board.desk.hasNewReply
+    isWriting = true
+  }
+  /// What you wrote stays for the next time.
+  func stopWriting() {
+    guard isWriting else { return }
+    releaseField()
+    isWriting = false
+    showsMessages = false
+    isPicking = false
+  }
+  /// Shows a card that came with a message.
+  func find(_ card: String) {
+    stopWriting()
+    board.find(card)
+    found = board.arrangement == .stack ? nil : card
+  }
+  func sendMessage() {
+    guard board.desk.canSendMessage else { return }
+    Task { await board.desk.sendMessage() }
+    showsMessages = true
   }
   func flip(next: Bool) {
     guard board.canTurn else { return }  // You go on writing on the only card.

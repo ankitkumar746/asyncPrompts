@@ -52,6 +52,19 @@ extension Desk {
   public struct Said: Equatable, Sendable {
     public var message: Message
     public var isGone: Bool
+
+    /// How far a message of yours has got on its way to Claude.
+    public var progress: String? {
+      guard message.author == .human else { return nil }
+      return switch message.delivery {
+      case .delivered: "delivered"
+      case .pending, .pushed:
+        isGone
+          ? "waiting: that session has ended"
+          : message.delivery == .pushed ? "sent" : "waiting"
+      case .other, nil: nil
+      }
+    }
   }
 
   // MARK: who gets them
@@ -75,6 +88,17 @@ extension Desk {
   public func name(of session: LiveSession) -> String {
     if recipients.count < 2 { return "Claude" }
     return "Session \(recipients.count { $0.startedAt < session.startedAt } + 1)"
+  }
+
+  /// What tells it from the others.
+  public func line(about session: LiveSession) -> String {
+    let started = Date(timeIntervalSince1970: Double(session.startedAt) / 1000)
+      .formatted(date: .omitted, time: .shortened)
+    return [
+      session.id == recipients.first?.id ? "latest active" : nil, "started \(started)",
+      session.delivery == .poll ? "no live delivery" : session.activity == .busy ? "busy now" : nil,
+    ]
+    .compactMap { $0 }.joined(separator: " · ")
   }
 
   // MARK: sending
@@ -102,12 +126,31 @@ extension Desk {
 
   // MARK: what was said
 
+  /// The ids of the cards that keep them.
+  public var messageCards: [String] { prompts.map(\.id) }
+
   /// Yours and Claude's, in the order they were written.
   public var messages: [Said] {
     prompts.flatMap { card in
       card.thread.map { Said(message: $0, isGone: card.ownerGone) }
     }
     .sorted { $0.message.seq < $1.message.seq }
+  }
+
+  /// The cards Claude posted after each message of yours and before the next
+  /// one, by the number of the last message of that stretch.
+  public var newCards: [Int: [Item]] {
+    let messages = messages.map(\.message)
+    let starts = messages.indices.filter { messages[$0].author == .human }
+    var found: [Int: [Item]] = [:]
+    for (start, next) in zip(starts, starts.dropFirst().map(Optional.some) + [nil]) {
+      let end = next.map { messages[$0].at } ?? .max
+      let posted = (needs + working + resolved).filter {
+        ($0.createdAt ?? 0) >= messages[start].at && ($0.createdAt ?? 0) < end
+      }
+      if !posted.isEmpty { found[messages[(next ?? messages.endIndex) - 1].seq] = posted }
+    }
+    return found
   }
 
   private var lastReply: Int {

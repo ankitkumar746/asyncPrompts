@@ -27,12 +27,13 @@ import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item, Message } from '../src/core/types.js';
-import { HubClient } from '../src/hub/client.js';
+import { HubClient, type PushHandler } from '../src/hub/client.js';
 import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
 import { listChecks } from './desktop-check-lists.js';
+import { messageChecks } from './desktop-check-message.js';
 import { stackChecks, type World } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
 import {
@@ -88,12 +89,20 @@ async function end(child: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): Pro
   await exited;
 }
 
-/** A Claude session in a project of its own, with the given cards. */
-async function ask(name: string, items: object[]): Promise<{ key: string; client: HubClient }> {
+/**
+ * A Claude session in a project of its own, with the given cards. With `onPush`
+ * it also hears what you say while it runs.
+ */
+async function ask(
+  name: string,
+  items: object[],
+  onPush?: PushHandler,
+): Promise<{ key: string; client: HubClient }> {
   const folder = join(dir, name);
   mkdirSync(folder, { recursive: true });
   const client = new HubClient();
   sessions.push(client);
+  if (onPush) client.onPush(onPush);
   await client.connect(join(home, 'hub.sock'));
   const { projectKey } = await client.hello({
     protocol: PROTOCOL_VERSION,
@@ -102,7 +111,7 @@ async function ask(name: string, items: object[]): Promise<{ key: string; client
     parentPid: process.ppid,
     cwd: folder,
     roots: [folder],
-    delivery: 'poll',
+    delivery: onPush ? 'channel' : 'poll',
     sessionName: name,
     allowOpen: false,
   });
@@ -348,6 +357,7 @@ const world: World = {
 };
 stackChecks(world);
 listChecks(world);
+messageChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;

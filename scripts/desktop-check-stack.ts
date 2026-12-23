@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item } from '../src/core/types.js';
-import type { HubClient } from '../src/hub/client.js';
+import type { HubClient, PushHandler } from '../src/hub/client.js';
 import {
   type AppState,
   DrivenApp,
@@ -18,7 +18,11 @@ export interface World {
   home: () => string;
   app: () => string;
   skipped: string | false;
-  ask: (name: string, items: object[]) => Promise<{ key: string; client: HubClient }>;
+  ask: (
+    name: string,
+    items: object[],
+    onPush?: PushHandler,
+  ) => Promise<{ key: string; client: HubClient }>;
   call: (
     client: HubClient,
     folder: string,

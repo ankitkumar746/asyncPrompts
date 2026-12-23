@@ -5,8 +5,8 @@ import Testing
 
 /// Messages that belong to no card: who gets them, what is sent, what comes back.
 @MainActor @Suite(.timeLimit(.minutes(1))) struct MessagesTests {
-  private let test: TestDesk
-  private var desk: Desk { test.desk }
+  let test: TestDesk
+  var desk: Desk { test.desk }
   private var hub: ScriptedHub { test.hub }
 
   init() throws {
@@ -95,7 +95,8 @@ import Testing
 
   // MARK: sending
 
-  @Test func `a message goes out trimmed, to the session shown, and leaves the field`() async throws {
+  @Test func `a message goes out trimmed, to the session shown, and leaves the field`() async throws
+  {
     open(Self.session("a"), Self.session("b"))
     let card = try kept(">Add a CSV export")
     hub.answer = { _ in try Self.reply(card) }
@@ -197,5 +198,58 @@ import Testing
 
   private static func reply(_ item: Item) throws -> String {
     #"{"duplicate":false,"item":\#(String(decoding: try JSONEncoder().encode(item), as: UTF8.self))}"#
+  }
+}
+
+extension MessagesTests {
+  @Test func `sessions are counted as they started, and each says what it does`() {
+    let first = LiveSession(
+      id: "a", startedAt: 1, lastActiveAt: 9, delivery: .channelLive, activity: .busy)
+    let second = LiveSession(
+      id: "b", startedAt: 5, lastActiveAt: 6, delivery: .poll, activity: .idle)
+    desk.apply(.projects([TestDesk.summary(TestDesk.project) { $0.sessions = [first] }]))
+    #expect(desk.name(of: first) == "Claude")
+    desk.apply(.projects([TestDesk.summary(TestDesk.project) { $0.sessions = [second, first] }]))
+    #expect(desk.name(of: first) == "Session 1")
+    #expect(desk.name(of: second) == "Session 2")
+    #expect(desk.line(about: first).hasSuffix("busy now"))
+    #expect(desk.line(about: second).hasPrefix("latest active · started "))
+    #expect(desk.line(about: second).hasSuffix("no live delivery"))
+  }
+
+  @Test(
+    arguments: [
+      (.pending, false, "waiting"), (.pushed, false, "sent"),
+      (.delivered, false, "delivered"), (.pending, true, "waiting: that session has ended"),
+      (.delivered, true, "delivered"), (.other, false, nil),
+    ] as [(Message.Delivery, Bool, String?)])
+  func `how far a message of yours has got`(
+    delivery: Message.Delivery, isGone: Bool, words: String?
+  ) throws {
+    var message = try #require(Fixtures.card("prompt").thread.first)
+    message.delivery = delivery
+    #expect(Desk.Said(message: message, isGone: isGone).progress == words)
+    message.author = .agent
+    #expect(Desk.Said(message: message, isGone: isGone).progress == nil)
+  }
+
+  @Test func `cards Claude posted after a message stand under its last answer`() throws {
+    func card(_ id: String, at time: Int) throws -> Item {
+      try TestDesk.fresh(id) { $0.createdAt = time }
+    }
+    var kept = try Fixtures.card("prompt")
+    let model = try #require(kept.thread.first)
+    kept.thread = [(Author.human, 10), (.agent, 12), (.agent, 14), (.human, 20)]
+      .enumerated().map { index, said in
+        var message = model
+        (message.seq, message.author, message.at) = (index + 1, said.0, said.1)
+        return message
+      }
+    let items = [
+      kept, try card("before", at: 9), try card("first", at: 10), try card("second", at: 19),
+      try card("third", at: 20),
+    ]
+    TestDesk.events(items).forEach(desk.apply)
+    #expect(desk.newCards.mapValues { $0.map(\.id) } == [3: ["first", "second"], 4: ["third"]])
   }
 }

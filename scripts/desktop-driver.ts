@@ -56,6 +56,17 @@ export interface AppState {
   enlarged?: number[];
   /** How many pixels wide the enlarged one is. */
   enlargedPixels?: number;
+  /** The message bar is open, and your messages over it. */
+  isWriting: boolean;
+  showsMessages: boolean;
+  /** What is written there and not sent yet. */
+  message: string;
+  messageError?: string;
+  /** Your messages and Claude's answers, as "You: …" and "Claude: …". */
+  said: string[];
+  /** Whether a message would reach Claude, in the words of the button on the line. */
+  listens: string;
+  hasNewReply: boolean;
   /** How many pictures of the cards the app holds. */
   pictures: number;
   needs: string[];

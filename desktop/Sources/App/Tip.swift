@@ -71,11 +71,13 @@ private struct Tip: View {
         project.spot(.box, in: window).alignmentGuide(.leading) { _ in -place.minX }
           .alignmentGuide(.top) { _ in -(place.maxY + 15) }
       } else {
-        Text(verbatim: spot.words).font(Type.ui(13.5, 500))
+        Text(verbatim: spot == .message ? desk.reach.words : spot.words).font(Type.ui(13.5, 500))
           .padding(.horizontal, 12).padding(.vertical, 7).tipBox().allowsHitTesting(false)
           .spot(.box, in: window)
           .alignmentGuide(.leading) { isBeside ? -(place.maxX + 12) : $0.width / 2 - place.midX }
-          .alignmentGuide(.top) { isBeside ? $0.height / 2 - place.midY : -(place.maxY + 17) }
+          .alignmentGuide(.top) { isBeside ? $0.height / 2 - place.midY 
+            // Below that one are the keys.
+            : spot == .message ? $0.height - place.minY + 12 : -(place.maxY + 17) }
       }
     }
     .fixedSize()

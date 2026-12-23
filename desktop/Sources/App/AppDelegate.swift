@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
   private static let lastProject = "lastProject"
   private static let arrangement = "arrangement"
+  private static let seenReplies = "seenReplies"
 
   init(isChecking: Bool) {
     self.isChecking = isChecking
@@ -38,6 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     pictures = Pictures(hub: link)
     window = CardsWindow(board, visit: visit, pictures: pictures, isChecking: isChecking)
     super.init()
+    desk.seen = UserDefaults.standard.dictionary(forKey: Self.seenReplies) as? [String: Int] ?? [:]
+    desk.onSeen = { UserDefaults.standard.set($0, forKey: Self.seenReplies) }
     board.onArrange = { UserDefaults.standard.set($0.rawValue, forKey: Self.arrangement) }
     visit.onLeave = { [weak window, pictures] in
       window?.takeDown()

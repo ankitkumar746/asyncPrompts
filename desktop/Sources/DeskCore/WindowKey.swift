@@ -15,7 +15,7 @@ public enum Arrangement: String, Sendable {
 public enum WindowKey: Equatable, Sendable {
   public enum Scroll: Sendable { case lineUp, lineDown, pageUp, pageDown }
   public enum Key: Equatable, Sendable {
-    case escape, enter, up, down, left, right, pageUp, pageDown, r, other
+    case escape, enter, up, down, left, right, pageUp, pageDown, r, slash, other
     case digit(Int)
   }
 
@@ -33,6 +33,8 @@ public enum WindowKey: Equatable, Sendable {
   case flip(next: Bool)
   /// Picks the front card's option with this number, or takes the pick away.
   case pick(Int)
+  /// Opens the bar for a message that belongs to no card.
+  case message
   /// Does nothing, and nobody else gets it.
   case ignored
   /// For the field, button or menu it was meant for.
@@ -66,7 +68,39 @@ public enum WindowKey: Equatable, Sendable {
     case .digit(let number) where number > 0 && !command && arrangement == .stack:
       // Held down, it would pick and unpick.
       self = isRepeat ? .ignored : .pick(number)
-    case .digit, .r, .other: self = .passedOn
+    case .slash where !command: self = isRepeat ? .ignored : .message
+    case .digit, .r, .slash, .other: self = .passedOn
     }
+  }
+}
+
+/// What a key press does while the message bar is open.
+public enum MessageKey: Equatable, Sendable {
+  case send, newLine
+  /// Back to the card.
+  case close
+  /// Your messages, over the bar.
+  case show(Bool)
+  /// Does nothing, and nobody else gets it.
+  case ignored
+  /// For the text, or the button it was meant for.
+  case passedOn
+
+  /// `isEmpty`: nothing is written yet, so the arrows have no lines to move in.
+  /// For `composing` see `WindowKey`.
+  public init(
+    _ key: WindowKey.Key, command: Bool, isRepeat: Bool, composing: Bool, isEmpty: Bool,
+    showsMessages: Bool
+  ) {
+    self =
+      switch key {
+      case _ where composing: .passedOn
+      case .escape: isRepeat ? .ignored : .close
+      case .enter where command: isRepeat ? .ignored : .send
+      case .enter: .newLine
+      case .up where isEmpty && !showsMessages: .show(true)
+      case .down where isEmpty && showsMessages: .show(false)
+      default: .passedOn
+      }
   }
 }

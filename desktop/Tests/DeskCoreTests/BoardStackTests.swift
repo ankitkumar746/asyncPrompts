@@ -304,7 +304,9 @@ import Testing
     #expect(desk.drafts[TestDesk.project, "b"].isEmpty)
   }
 
-  @Test func `an answered card shows its options only when you want to change the answer`() async throws {
+  @Test func `an answered card shows its options only when you want to change the answer`()
+    async throws
+  {
     let answered = try TestDesk.card(of: "single_choice", "a") {
       let pick = Message(
         id: "m9", seq: 9, author: .human, event: .reply, at: 9,
@@ -429,7 +431,8 @@ import Testing
   }
 
   @Test(arguments: [true, false])
-  func `a refused answer leaves the card where it is, with its error`(hasCursor: Bool) async throws {
+  func `a refused answer leaves the card where it is, with its error`(hasCursor: Bool) async throws
+  {
     try load("ab")
     board.write("Yes", on: try held("a"))
     if !hasCursor { board.leave("a") }
@@ -560,7 +563,9 @@ import Testing
     #expect(!board.accepts(.answer))
   }
 
-  @Test func `Command+Return waits, like the button, when Claude has just rewritten the card`() throws {
+  @Test func `Command+Return waits, like the button, when Claude has just rewritten the card`()
+    throws
+  {
     try load("ab")
     #expect(board.accepts(.answer, at: .now + PressRule.pause))  // it has just opened
     try change("b") { $0.title = "Another question" }
@@ -673,7 +678,8 @@ import Testing
     #expect(shown() == [])
   }
 
-  @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws {
+  @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws
+  {
     try load("ab")
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
     board.toggle(.working)
@@ -700,7 +706,9 @@ import Testing
         desk, hub: .live, isLoaded: true, in: board.arrangement, isEmpty: board.sections.isEmpty
       ).instead
     }
-    #expect(headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now."))
+    #expect(
+      headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now.")
+    )
     #expect(headline(.resolved) == Headline(title: "Resolved", instead: "Nothing here right now."))
     try change("b") { $0.status = .needsAgent }
     #expect(headline(.working) == Headline(title: "Claude is working"))
@@ -742,5 +750,51 @@ import Testing
     board.enter("a")
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
     #expect(words() == nil)
+  }
+
+  // MARK: a card that a message links to
+
+  @Test func `a card that waits for you comes to the front, also from another list`() throws {
+    try load("abc")
+    board.find("c")
+    #expect(order == "cab")
+    board.show(.resolved)
+    board.find("b")
+    #expect(board.arrangement == .stack)
+    #expect(order == "bca")
+  }
+
+  @Test func `in all cards it is opened, and stays open`() throws {
+    try load("ab")
+    board.show(.all)
+    board.find("b")
+    board.find("b")
+    #expect(board.arrangement == .all)
+    #expect(try board.isUnfolded(held("b")))
+    #expect(try !board.isUnfolded(held("a")))
+  }
+
+  @Test(arguments: [(Item.Status.needsAgent, Arrangement.working), (.resolved, .resolved)])
+  func `a card that waits no more is opened in its list`(
+    status: Item.Status, list: Arrangement
+  ) throws {
+    try load("ab")
+    try change("b") { $0.status = status }
+    board.find("b")
+    #expect(board.arrangement == list)
+    #expect(try board.isUnfolded(held("b")))
+  }
+
+  @Test func `a filter that hides it is taken off; a card that is gone changes nothing`() throws {
+    load([
+      try TestDesk.fresh("a") { $0.humanPriority = 1 },
+      try TestDesk.fresh("b") { $0.humanPriority = 3 },
+    ])
+    desk.filter = [1]
+    board.find("gone")
+    #expect(desk.filter == [1])
+    board.find("b")
+    #expect(desk.filter.isEmpty)
+    #expect(order == "ba")
   }
 }

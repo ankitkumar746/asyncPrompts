@@ -35,6 +35,8 @@ same cards.
 | Enlarge a picture, and back   | double-click it                                                           |
 | Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it        |
 | Send                          | ⌘Return                                                                   |
+| Tell Claude something new     | "Message Claude" on the line at the bottom, or press /                    |
+| See what Claude answered      | the arrow in that bar, or ↑ while nothing is written                      |
 | See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it |
 | See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards             |
 | Load the cards again          | ⌘R                                                                        |
@@ -45,8 +47,14 @@ same cards.
 What you write is kept until you send it or the card is closed, also when you close the
 window or quit.
 
-Only on the web page: messages to Claude from the prompt bar, Summarize, renaming and
-pinning, sorting and removing projects, diagrams, usage and cost.
+"Message Claude" also says whether a Claude session in that folder hears you: a green dot
+when it does, an amber one while it is busy (it gets your message when it finishes), and
+"Claude isn’t listening" when [live delivery](../README.md#setup-claude-code) is off.
+With several sessions open, the bar names the one that gets the message; click its name
+to pick another.
+
+Only on the web page: Summarize, renaming and pinning, sorting and removing projects,
+diagrams, usage and cost.
 
 ## What it may do
 

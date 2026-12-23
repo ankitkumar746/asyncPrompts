@@ -31,6 +31,7 @@ extension CardsWindow {
       if Self.key(event) == .escape, !event.isARepeat { parts?.shrink() }
       return !event.modifierFlags.contains(.command)
     }
+    if parts?.isWriting == true { return pressInBar(event) }
     let field = field
     let meaning = WindowKey(
       Self.key(event), in: board.arrangement,
@@ -54,6 +55,26 @@ extension CardsWindow {
     case .pick(let number):
       showRealCards()
       parts?.pickedByKey = board.pick(number: number)
+    case .message: parts?.write()
+    case .ignored: break
+    case .passedOn: return false
+    }
+    return true
+  }
+
+  /// The same while the message bar is open.
+  private func pressInBar(_ event: NSEvent) -> Bool {
+    let meaning = MessageKey(
+      Self.key(event), command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
+      composing: field?.hasMarkedText() == true, isEmpty: board.desk.message.isEmpty,
+      showsMessages: parts?.showsMessages == true)
+    switch meaning {
+    case .send: parts?.sendMessage()
+    case .newLine:
+      guard let field else { return false }  // It may press the button that has the focus.
+      field.insertNewlineIgnoringFieldEditor(nil)
+    case .close: parts?.escape()
+    case .show(let isShown): parts?.showsMessages = isShown
     case .ignored: break
     case .passedOn: return false
     }
@@ -88,7 +109,10 @@ extension CardsWindow {
     case kVK_PageUp: .pageUp
     case kVK_PageDown: .pageDown
     case kVK_ANSI_R: .r
-    default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
+    // By what it writes: on many keyboards it is with Shift, and elsewhere.
+    default:
+      event.characters == "/"
+        ? .slash : event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
     }
   }
 
@@ -97,7 +121,7 @@ extension CardsWindow {
   /// From the window's upper left corner; nil when it is not in there.
   func point(at pointer: CGPoint?) {
     guard visit.isOpen, let parts else { return }
-    let isCovered = parts.isChoosing || parts.enlarged != nil
+    let isCovered = parts.isChoosing || parts.isWriting || parts.enlarged != nil
     parts.tips.point(
       at: isCovered ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
   }
@@ -112,6 +136,8 @@ extension CardsWindow {
       zoom(enlarged, with: event)
       return true
     }
+    // The cards wait behind the bar; your messages scroll by themselves.
+    if parts.isWriting { return !parts.showsMessages }
     guard event.type == .scrollWheel, board.arrangement == .stack else { return false }
     let distance = Self.distance(of: event)
     let part: Swipe.Part =
@@ -175,7 +201,7 @@ extension WindowKey {
     switch self {
     case .send, .pick: .answer
     case .flip: .flip
-    case .close, .back, .reload, .newLine, .scroll, .ignored, .passedOn: .other
+    case .close, .back, .reload, .newLine, .scroll, .message, .ignored, .passedOn: .other
     }
   }
 }

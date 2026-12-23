@@ -44,31 +44,41 @@ struct ListView: View {
       }
       .clipped()
     } else {
-      ScrollView { padded(LazyVStack(alignment: .leading, spacing: 12) { sections }) }
-        .onScrollGeometryChange(for: CGFloat.self) { list in
-          let hidden = list.contentSize.height - Self.below - list.contentOffset.y
-          return max(0, min(Dusk.height, hidden - list.containerSize.height + Dusk.height))
-            .rounded()
-        } action: {
-          window.reach = $1
+      ScrollViewReader { list in
+        scroller.onChange(of: window.found, initial: true) {
+          guard let found = window.found else { return }
+          list.scrollTo(found, anchor: .top)
+          window.found = nil
         }
-        .onScrollGeometryChange(for: CGFloat.self) { list in
-          max(0, min(1, (list.contentOffset.y / 2).rounded() / 20))
-        } action: {
-          window.under = $1
-        }
-        .onScrollGeometryChange(for: ListMoves.Reach.self) { list in
-          .init(
-            offset: list.contentOffset.y,
-            end: max(0, list.contentSize.height - list.containerSize.height))
-        } action: {
-          window.moves.reaches($1, after: $0, at: .now)
-        }
-        .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
-        // Another project's card with the same id is another card, and each
-        // list starts at the top.
-        .id(Shown(project: desk.current, arrangement: window.board.arrangement))
+      }
     }
+  }
+
+  private var scroller: some View {
+    ScrollView { padded(LazyVStack(alignment: .leading, spacing: 12) { sections }) }
+      .onScrollGeometryChange(for: CGFloat.self) { list in
+        let hidden = list.contentSize.height - Self.below - list.contentOffset.y
+        return max(0, min(Dusk.height, hidden - list.containerSize.height + Dusk.height))
+          .rounded()
+      } action: {
+        window.reach = $1
+      }
+      .onScrollGeometryChange(for: CGFloat.self) { list in
+        max(0, min(1, (list.contentOffset.y / 2).rounded() / 20))
+      } action: {
+        window.under = $1
+      }
+      .onScrollGeometryChange(for: ListMoves.Reach.self) { list in
+        .init(
+          offset: list.contentOffset.y,
+          end: max(0, list.contentSize.height - list.containerSize.height))
+      } action: {
+        window.moves.reaches($1, after: $0, at: .now)
+      }
+      .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
+      // Another project's card with the same id is another card, and each
+      // list starts at the top.
+      .id(Shown(project: desk.current, arrangement: window.board.arrangement))
   }
 
   private func padded(_ list: some View) -> some View {

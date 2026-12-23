@@ -96,6 +96,19 @@ extension Board {
   /// A press on a card behind.
   public func bring(_ id: String) { turn(.bring) { $0.bring(id) } }
 
+  /// Shows this card wherever it is now, and open.
+  public func find(_ id: String) {
+    guard let item = card(id) else { return }
+    if !desk.shows(item) { desk.filter = [] }
+    if desk.needs.contains(where: { $0.id == id }) {
+      goBack()
+      if arrangement == .stack { return bring(id) }
+    } else {
+      show(item.status == .resolved ? .resolved : .working)
+    }
+    if !isUnfolded(item) { fold(id) }
+  }
+
   private func turn(_ cause: StackMove.Cause, _ change: (inout Stack) -> Void) {
     guard isComplete, let project = desk.current else { return }
     restack(cause) {

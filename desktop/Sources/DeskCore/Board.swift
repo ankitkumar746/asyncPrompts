@@ -346,7 +346,7 @@ import Observation
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
-  private func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
+  func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
 
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.

@@ -89,4 +89,53 @@ import Testing
     #expect(key(.digit(2), in: .stack, command: true) == .passedOn)
     #expect(key(.digit(0), in: .stack) == .passedOn)
   }
+
+  @Test(arguments: [Arrangement.stack, .all, .working, .resolved])
+  func `a slash opens the message bar, but not while you type one`(in cards: Arrangement) {
+    #expect(key(.slash, in: cards) == .message)
+    #expect(key(.slash, in: cards, isRepeat: true) == .ignored)
+    #expect(key(.slash, in: cards, typing: true) == .passedOn)
+    #expect(key(.slash, in: cards, command: true) == .passedOn)
+  }
+}
+
+@Suite struct MessageKeyTests {
+  private func key(
+    _ key: WindowKey.Key, command: Bool = false, isRepeat: Bool = false, composing: Bool = false,
+    isEmpty: Bool = true, showsMessages: Bool = false
+  ) -> MessageKey {
+    MessageKey(
+      key, command: command, isRepeat: isRepeat, composing: composing, isEmpty: isEmpty,
+      showsMessages: showsMessages)
+  }
+
+  @Test func `Command+Return sends, once; Return writes a new line`() {
+    #expect(key(.enter, command: true, isEmpty: false) == .send)
+    #expect(key(.enter, command: true, isRepeat: true, isEmpty: false) == .ignored)
+    #expect(key(.enter, isEmpty: false) == .newLine)
+  }
+
+  @Test func `Escape goes back to the card, once, whatever is open`() {
+    #expect(key(.escape, isEmpty: false) == .close)
+    #expect(key(.escape, showsMessages: true) == .close)
+    #expect(key(.escape, isRepeat: true) == .ignored)
+  }
+
+  @Test func `the arrows open and close your messages, but move in a text`() {
+    #expect(key(.up) == .show(true))
+    #expect(key(.down, showsMessages: true) == .show(false))
+    #expect(key(.up, showsMessages: true) == .passedOn)
+    #expect(key(.down) == .passedOn)
+    #expect(key(.up, isEmpty: false) == .passedOn)
+    #expect(key(.down, isEmpty: false, showsMessages: true) == .passedOn)
+  }
+
+  @Test func `every other key is for the text, and all of them while letters are being chosen`() {
+    for pressed: WindowKey.Key in [.slash, .digit(1), .left, .r, .other] {
+      #expect(key(pressed) == .passedOn)
+    }
+    for pressed: WindowKey.Key in [.escape, .enter, .up] {
+      #expect(key(pressed, command: true, composing: true) == .passedOn)
+    }
+  }
 }

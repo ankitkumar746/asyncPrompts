@@ -10,7 +10,7 @@ struct Overlay: View {
   let left: CGFloat
 
   static let footHeight: CGFloat = 40
-  static let footGap: CGFloat = 14
+  static let footGap: CGFloat = 20
   /// Above the front card, for what shows of the cards behind it.
   private static let behind: CGFloat = 128
 
@@ -52,24 +52,34 @@ struct Overlay: View {
         Group {
           if isStack {
             StackView(desk: desk, width: width).padding(.top, Self.behind)
+              .modifier(MovesUp())
           } else {
             FadedList(desk: desk, width: width)
           }
         }
-        .padding(.bottom, floor + Self.footHeight + Self.footGap)
+        // The button on the line must not lie on the front card.
+        .padding(.bottom, floor + Self.footHeight + Self.footGap + (isStack ? 20 : 0))
       }
       .padding(.top, 48).read(first: 3)
-      VStack(spacing: Self.footGap) {
-        Spacer()
-        FloorLine(width: min(size.width * 0.8, width * 1.5))
-        KeyRow().spot(.keys, in: window).opacity(window.enlarged == nil ? 1 : 0)
-      }
-      .padding(.bottom, floor).read(first: 1)
       HStack {
         DockIcons().padding(.leading, left)
         Spacer()
       }
       .frame(maxHeight: .infinity).read(first: 2)
+      if window.isWriting {
+        Color.black.opacity(0.45).contentShape(.rect).onTapGesture { window.stopWriting() }
+          .accessibilityHidden(true).transition(.opacity)
+      }
+      VStack(spacing: Self.footGap) {
+        Spacer()
+        if window.isWriting {
+          MessageBar(desk: desk, width: width, room: min(460, size.height - floor - 330))
+        }
+        FloorLine(width: min(size.width * 0.8, width * 1.5))
+          .overlay { if !window.isWriting, desk.current != nil { MessageButton(desk: desk) } }
+        KeyRow().spot(.keys, in: window).opacity(window.enlarged == nil ? 1 : 0)
+      }
+      .padding(.bottom, floor).read(first: 1)
       TipLayer(desk: desk)
       if window.isChoosing { ProjectMenu(desk: desk, size: size, floor: floor) }
       if let enlarged = window.enlarged {
@@ -93,6 +103,21 @@ extension View {
   /// would go by the place on screen, and read the icons in the middle of a card.
   fileprivate func read(first priority: Double) -> some View {
     accessibilityElement(children: .contain).accessibilitySortPriority(priority)
+  }
+}
+
+/// The open message bar would cover the end of a tall card, so that makes room.
+private struct MovesUp: ViewModifier {
+  @Environment(WindowParts.self) private var window
+
+  private static let bar: CGFloat = 74
+
+  func body(content: Content) -> some View {
+    let card = window.places[.front]?.height ?? 0
+    let room = window.places[.stack]?.height ?? 0
+    let isUp = window.isWriting && card > room - Self.bar
+    content.offset(y: isUp ? -Self.bar : 0)
+      .animation(window.isCalm() ? nil : .easeOut(duration: 0.2), value: isUp)
   }
 }
 
@@ -156,13 +181,21 @@ private struct KeyRow: View {
         ("double-click", "back to the card"),
       ]
     }
-    let always = [("⌘ ↵", "send"), ("esc", back)]
+    if window.isWriting {
+      var keys = [("⌘ ↵", "send to Claude"), ("esc", "back to the card")]
+      // In a text the arrow moves the cursor.
+      if !window.showsMessages, window.board.desk.message.isEmpty {
+        keys.insert(("↑", "your messages"), at: 1)
+      }
+      return keys
+    }
+    let always = [("⌘ ↵", "send"), ("/", "message Claude"), ("esc", back)]
     guard isStack else { return always }
     let front = window.board.slots.first?.item
     let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
     let canPick = front.map { !$0.proposesToClose && window.board.showsOptions($0) } == true
     let pick = options > 0 && canPick ? [("1–\(min(9, options))", "pick")] : []
-    return pick + [always[0], ("scroll", "next or last card"), always[1]]
+    return pick + [always[0], always[1], ("scroll", "next or last card"), always[2]]
   }
 
   var body: some View {
@@ -177,9 +210,16 @@ private struct KeyRow: View {
     .font(Type.ui(14)).foregroundStyle(.white).padding(.leading, 12).padding(.trailing, 6)
     .frame(height: Overlay.footHeight).background(Glass(radius: 14))
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(
-      enlarged != nil ? "Escape goes back to the card." : "Command Return sends the card you are on. "
-        + (isStack ? "The arrow keys bring the next or the last card. " : "")
-        + "Escape goes \(back).")
+    .accessibilityLabel(Text(verbatim: spoken))
+  }
+
+  private var spoken: String {
+    if enlarged != nil { return "Escape goes back to the card." }
+    if window.isWriting {
+      return "Command Return sends your message to Claude. Escape goes back to the card."
+    }
+    let turn = isStack ? "The arrow keys bring the next or the last card. " : ""
+    return "Command Return sends the card you are on. Slash opens a message to Claude. "
+      + "\(turn)Escape goes \(back)."
   }
 }

@@ -208,6 +208,7 @@ final class CheckRun {
       } else {
         board.pick(order.text, on: item)
       }
+    case ("write to Claude", _): desk.message = order.text
     case ("write", let item?): board.write(order.text, on: item)
     case ("other", let item?): board.writeOther(order.text, on: item)
     case ("send", let item?): await board.send(item.id)
@@ -242,7 +243,7 @@ final class CheckRun {
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
       "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
-      "right": (124, "\u{f703}"), "r": (15, "r"),
+      "right": (124, "\u{f703}"), "r": (15, "r"), "/": (44, "/"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -371,6 +372,16 @@ final class CheckRun {
     var enlarged: [Double]?
     /// How many pixels wide the enlarged one is.
     var enlargedPixels: Int?
+    /// The message bar and your messages, if they are open.
+    var isWriting: Bool
+    var showsMessages: Bool
+    var message: String
+    var messageError: String?
+    /// What was said there, yours as "You: …".
+    var said: [String]
+    /// What the button on the line says about the session.
+    var listens: String
+    var hasNewReply: Bool
     /// How many pictures of the cards the app holds.
     var pictures: Int
     var needs: [String]
@@ -453,6 +464,12 @@ final class CheckRun {
       }.map { corners($0.value) },
       enlarged: parts?.enlarged == nil ? nil : parts?.places[.enlarged].map(corners),
       enlargedPixels: parts?.enlarged?.image.width,
+      isWriting: parts?.isWriting == true, showsMessages: parts?.showsMessages == true,
+      message: desk.message, messageError: desk.messageError,
+      said: desk.messages.map {
+        ($0.message.author == .human ? "You: " : "Claude: ") + ($0.message.text ?? "")
+      },
+      listens: desk.reach.words, hasNewReply: desk.hasNewReply,
       pictures: app.pictures.held,
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),
