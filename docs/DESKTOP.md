@@ -32,6 +32,7 @@ same cards.
 | Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |
 | Pick an option                | in the stack: its number                                                  |
 | Change an answer              | "Change" beside "You picked: …"                                           |
+| Make a card bigger, and back  | the arrows at its upper right; Esc makes it small again                   |
 | Enlarge a picture, and back   | double-click it                                                           |
 | Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it        |
 | Send                          | ⌘Return                                                                   |

@@ -9,6 +9,8 @@ struct CardBody: View {
     /// In front of the stack: it gets no taller than the room it is in, or than
     /// `room` in a picture, so the options scroll with the text if they must.
     case front(room: CGFloat?)
+    /// Nearly as large as the window (`BigCard`), with the answer beside the text.
+    case beside
   }
 
   let desk: Desk
@@ -40,7 +42,7 @@ struct CardBody: View {
       .modifier(FoldsCard(id: item.id, isOn: style == .listed))
       Group {
         if item.isBrief {
-          loading
+          Loading(desk: desk, item: item)
         } else if isPicture || window.built != .top {
           AnswerArea(desk: desk, item: item, style: style)
         }
@@ -65,6 +67,7 @@ struct CardBody: View {
           .help("⌘ ↵ sends this card").accessibilityLabel("Command Return sends this card")
       }
       Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
+      SizeButton(item: item)
       if style == .listed {
         Button {
           window.board.fold(item.id)
@@ -75,8 +78,15 @@ struct CardBody: View {
       }
     }
   }
+}
 
-  @ViewBuilder private var loading: some View {
+/// In place of the text while only the card's heading is here.
+struct Loading: View {
+  let desk: Desk
+  let item: Item
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
     if let trouble = desk.errors[item.id] {
       HStack(spacing: 12) {
         Trouble(words: trouble)
@@ -86,6 +96,27 @@ struct CardBody: View {
     } else {
       Text("Loading the rest of this card…").font(Type.ui(14)).foregroundStyle(Type.ink3)
     }
+  }
+}
+
+/// Makes the card big, or small again.
+struct SizeButton: View {
+  let item: Item
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    let isBig = window.board.big?.id == item.id
+    Button {
+      if isBig { window.makeSmall() } else { window.grow(item.id) }
+    } label: {
+      Image(
+        systemName: isBig
+          ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+      )
+      .modifier(TopIcon(isOn: isBig))
+    }
+    .help(isBig ? "Make the card small again (esc)" : "Make the card bigger")
+    .accessibilityLabel(isBig ? "Make the card small again" : "Make the card bigger")
   }
 }
 
@@ -172,9 +203,11 @@ struct CardText: View {
 }
 
 struct TopIcon: ViewModifier {
+  var isOn = false
   func body(content: Content) -> some View {
-    content.font(.system(size: 12, weight: .semibold)).foregroundStyle(Type.ink3)
-      .frame(width: 24, height: 22).contentShape(.rect)
+    content.font(.system(size: 12, weight: .semibold)).foregroundStyle(isOn ? Type.blue : Type.ink3)
+      .frame(width: 24, height: 22)
+      .background(isOn ? Type.tint : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect)
   }
 }
 

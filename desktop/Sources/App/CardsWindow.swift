@@ -67,6 +67,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     parts?.sight.isHidden = true
     parts?.isChoosing = false
     parts?.stopWriting()
+    board.shrink()
     parts?.enlarged = nil
     parts?.tips.hide()
     visit.close()

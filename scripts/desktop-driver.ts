@@ -54,6 +54,10 @@ export interface AppState {
   /** Where a picture lies on its card, and where once it is enlarged. */
   picture?: number[];
   enlarged?: number[];
+  /** The card that is big, where it lies, and how far down its text is. */
+  big?: string;
+  bigCard?: number[];
+  bigScrolled?: number;
   /** How many pixels wide the enlarged one is. */
   enlargedPixels?: number;
   /** The message bar is open, and your messages over it. */

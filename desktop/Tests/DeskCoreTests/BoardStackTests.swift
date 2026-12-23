@@ -126,6 +126,112 @@ import Testing
     #expect(order == "bc")
   }
 
+  // MARK: the big card
+
+  @Test func `one card grows, and is small again`() throws {
+    try load("ab")
+    #expect(board.big == nil)
+    board.grow("a")
+    #expect(board.big?.id == "a")
+    board.shrink()
+    #expect(board.big == nil)
+  }
+
+  @Test func `only a card you see can grow`() throws {
+    try load("ab")
+    board.grow("b")
+    #expect(board.big == nil)
+    board.grow("none")
+    #expect(board.big == nil)
+    board.show(.all)
+    board.grow("b")
+    #expect(board.big?.id == "b")
+  }
+
+  @Test func `Later shows the next card just as big, and nothing flips behind it`() throws {
+    try load("ab")
+    board.grow("a")
+    board.flip(next: true)
+    #expect(board.big?.id == "b")
+    #expect(stage.moves.last?.wasBig == true)
+    board.shrink()
+    board.flip(next: true)
+    #expect(board.big == nil)
+    #expect(stage.moves.last?.wasBig == false)
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `a big card is small again once its answer is with Claude`(_ cards: Arrangement) async throws {
+    try load("ab")
+    board.show(cards)
+    desk.onScreen = ["a"]
+    board.grow("a")
+    board.write("yes", on: try held("a"))
+    try takeAnswer(on: "a")
+    await board.sendInUse()
+    #expect(answers == ["yes"])
+    #expect(board.big == nil)
+    #expect(stage.moves.last?.wasBig == true)
+  }
+
+  @Test func `a big card stays big when its answer did not arrive`() async throws {
+    try load("ab")
+    board.grow("a")
+    board.write("yes", on: try held("a"))
+    test.hub.answer = { _ in throw HubError.unreadable }
+    await board.send("a")
+    #expect(board.big?.id == "a")
+  }
+
+  @Test func `a big card that is no longer there does not come back big`() throws {
+    try load("ab")
+    let old = try held("a")
+    board.grow("a")
+    try change("a") { $0.status = .resolved }
+    #expect(board.big == nil)
+    board.apply(.card(project: TestDesk.project, try changed("a") { $0.status = old.status }))
+    board.bring("a")
+    #expect(board.big == nil)
+  }
+
+  @Test(arguments: ["the list", "another project"])
+  func `nothing is big after`(_ way: String) throws {
+    try load("ab")
+    board.grow("a")
+    if way == "the list" { board.show(.all) } else { board.forget() }
+    #expect(board.big == nil)
+    board.show(.stack)
+    #expect(board.big == nil)
+  }
+
+  @Test func `a card you were reading stays when it grows`() throws {
+    try readOnWhileClaudeWorks()
+    board.grow("a")
+    board.isGone("a")  // the small one's text
+    #expect(board.big?.id == "a")
+    board.shrink()
+    board.isGone("a")
+    #expect(order == "bc")
+  }
+
+  @Test func `keys answer the big card, also over a list`() async throws {
+    let options = ["x", "y"].map { Option(id: $0, label: $0) }
+    load(try ["a", "b"].map { id in
+      try TestDesk.fresh(id) { ($0.kind, $0.options) = (.singleChoice, options) }
+    })
+    board.show(.all)
+    desk.onScreen = ["a", "b"]
+    board.pick("x", on: try held("a"))
+    #expect(board.pick(number: 2) == nil)
+    board.grow("b")
+    await board.sendInUse()  // a was in use, but b is what you see
+    #expect(test.hub.asked.allSatisfy { if case .reply = $0 { false } else { true } })
+    #expect(board.pick(number: 2) == "y")
+    #expect(desk[draft: "b"].picks == ["y"])
+    #expect(desk[draft: "a"].picks == ["x"])
+    #expect(board.marked == nil)
+  }
+
   // MARK: the order
 
   @Test func `the cards show once all have come, pinned ones first`() throws {

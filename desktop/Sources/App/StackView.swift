@@ -26,13 +26,16 @@ struct StackView: View {
           ? nil : .timingCurve(0.22, 0.8, 0.26, 1, duration: Motion.flipTime),
         value: behind.map { [$0.item.id, "\($0.role)"] })
       .accessibilityHidden(true)
-      if let front = slots.first {
+      if let front = slots.first, front.item.id == window.board.big?.id {
+        // Shown big instead: two of one card would take twice the memory.
+        Color.clear.frame(maxHeight: window.places[.front]?.height)
+      } else if let front = slots.first {
         CardBody(desk: desk, item: front.item, style: .front(room: nil))
           .background(
             Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 24, y: 14)),
             in: .rect(cornerRadius: 16)
           )
-          .spot(.front, in: window).id(front.item.id)
+          .spot(.front, in: window).id(front.item.id).transition(.opacity)
       }
       if !behind.isEmpty { OtherCards() }
     }

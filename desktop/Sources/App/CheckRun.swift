@@ -370,6 +370,11 @@ final class CheckRun {
     /// Where a picture lies on its card, and where once it is enlarged.
     var picture: [Double]?
     var enlarged: [Double]?
+    /// The card that is big, and where it lies.
+    var big: String?
+    var bigCard: [Double]?
+    /// How far down its text is scrolled.
+    var bigScrolled: Double?
     /// How many pixels wide the enlarged one is.
     var enlargedPixels: Int?
     /// The message bar and your messages, if they are open.
@@ -463,6 +468,11 @@ final class CheckRun {
         if case .picture = $0.key { true } else { false }
       }.map { corners($0.value) },
       enlarged: parts?.enlarged == nil ? nil : parts?.places[.enlarged].map(corners),
+      big: board.big?.id, bigCard: board.big == nil ? nil : parts?.places[.big].map(corners),
+      bigScrolled: board.big == nil
+        ? nil
+        : parts?.places[.bigText].flatMap { app.window.panel?.scroller(at: $0) }
+          .map { Double($0.contentView.bounds.minY) },
       enlargedPixels: parts?.enlarged?.image.width,
       isWriting: parts?.isWriting == true, showsMessages: parts?.showsMessages == true,
       message: desk.message, messageError: desk.messageError,

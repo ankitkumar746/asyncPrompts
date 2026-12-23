@@ -32,6 +32,7 @@ import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
+import { bigChecks } from './desktop-check-big.js';
 import { listChecks } from './desktop-check-lists.js';
 import { messageChecks } from './desktop-check-message.js';
 import { stackChecks, type World } from './desktop-check-stack.js';
@@ -358,6 +359,7 @@ const world: World = {
 stackChecks(world);
 listChecks(world);
 messageChecks(world);
+bigChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;

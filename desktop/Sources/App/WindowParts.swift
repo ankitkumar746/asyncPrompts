@@ -46,6 +46,8 @@ import SwiftUI
     case picture(Pictures.Key)
     /// The one that is enlarged.
     case enlarged
+    /// The big card, and its text.
+    case big, bigText
   }
   /// From the window's upper left corner.
   @ObservationIgnored var places: [Spot: CGRect] = [:]
@@ -140,6 +142,8 @@ import SwiftUI
   func escape() {
     if enlarged != nil {
       shrink()
+    } else if board.big != nil {
+      makeSmall()
     } else if isPicking {
       isPicking = false
     } else if isWriting {
@@ -183,6 +187,20 @@ import SwiftUI
     guard board.desk.canSendMessage else { return }
     Task { await board.desk.sendMessage() }
     showsMessages = true
+  }
+  /// Makes a card nearly as large as the window.
+  func grow(_ card: String) {
+    releaseField()
+    tips.hide()
+    board.grow(card)
+    // Other buttons lie under the pointer now.
+    moves.rearranged(at: .now)
+  }
+  func makeSmall() {
+    guard board.big != nil else { return }
+    releaseField()
+    board.shrink()
+    moves.rearranged(at: .now)
   }
   func flip(next: Bool) {
     guard board.canTurn else { return }  // You go on writing on the only card.
@@ -237,15 +255,20 @@ import SwiftUI
 }
 
 extension View {
-  /// Keeps `WindowParts.places` up to date.
-  func spot(_ spot: WindowParts.Spot, in window: WindowParts) -> some View {
-    modifier(SpotKeeper(spot: spot, window: window))
+  /// Keeps `WindowParts.places` up to date. `isCurrent`: false for a view that is
+  /// on its way out, which would still say where it is put aside.
+  func spot(
+    _ spot: WindowParts.Spot, in window: WindowParts,
+    isCurrent: @escaping () -> Bool = { true }
+  ) -> some View {
+    modifier(SpotKeeper(spot: spot, window: window, isCurrent: isCurrent))
   }
 }
 
 private struct SpotKeeper: ViewModifier {
   let spot: WindowParts.Spot
   let window: WindowParts
+  let isCurrent: () -> Bool
   @Environment(\.isPicture) private var isPicture
 
   func body(content: Content) -> some View {
@@ -253,7 +276,7 @@ private struct SpotKeeper: ViewModifier {
       $0.frame(in: .global)
     } action: {
       // What lies somewhere in a picture is not in the window.
-      if !isPicture { window.places[spot] = $0 }
+      if !isPicture, isCurrent() { window.places[spot] = $0 }
     }
   }
 }

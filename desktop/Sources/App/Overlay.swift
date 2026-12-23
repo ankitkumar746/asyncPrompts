@@ -70,13 +70,16 @@ struct Overlay: View {
         Color.black.opacity(0.45).contentShape(.rect).onTapGesture { window.stopWriting() }
           .accessibilityHidden(true).transition(.opacity)
       }
+      let isBig = window.board.big != nil
+      BigCard(desk: desk, size: size, floor: floor, left: left)  // its keys stay bright
       VStack(spacing: Self.footGap) {
         Spacer()
         if window.isWriting {
           MessageBar(desk: desk, width: width, room: min(460, size.height - floor - 330))
         }
         FloorLine(width: min(size.width * 0.8, width * 1.5))
-          .overlay { if !window.isWriting, desk.current != nil { MessageButton(desk: desk) } }
+          .opacity(isBig ? 0 : 1)
+          .overlay { if !window.isWriting, !isBig, desk.current != nil { MessageButton(desk: desk) } }
         KeyRow().spot(.keys, in: window).opacity(window.enlarged == nil ? 1 : 0)
       }
       .padding(.bottom, floor).read(first: 1)
@@ -189,13 +192,19 @@ private struct KeyRow: View {
       }
       return keys
     }
+    let big = window.board.big
+    if let big { return picks(on: big) + [("⌘ ↵", "send"), ("esc", "small again")] }
     let always = [("⌘ ↵", "send"), ("/", "message Claude"), ("esc", back)]
     guard isStack else { return always }
-    let front = window.board.slots.first?.item
-    let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
-    let canPick = front.map { !$0.proposesToClose && window.board.showsOptions($0) } == true
-    let pick = options > 0 && canPick ? [("1–\(min(9, options))", "pick")] : []
+    let pick = window.board.slots.first.map { picks(on: $0.item) } ?? []
     return pick + [always[0], always[1], ("scroll", "next or last card"), always[2]]
+  }
+
+  private func picks(on item: Item) -> [(key: String, does: String)] {
+    let options = item.kind == .suggestion ? 2 : item.options?.count ?? 0
+    let canPick =
+      item.status != .resolved && !item.proposesToClose && window.board.showsOptions(item)
+    return options > 0 && canPick ? [("1–\(min(9, options))", "pick")] : []
   }
 
   var body: some View {
@@ -217,6 +226,9 @@ private struct KeyRow: View {
     if enlarged != nil { return "Escape goes back to the card." }
     if window.isWriting {
       return "Command Return sends your message to Claude. Escape goes back to the card."
+    }
+    if window.board.big != nil {
+      return "Command Return sends this card. Escape makes it small again."
     }
     let turn = isStack ? "The arrow keys bring the next or the last card. " : ""
     return "Command Return sends the card you are on. Slash opens a message to Claude. "

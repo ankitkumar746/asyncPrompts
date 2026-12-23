@@ -92,18 +92,25 @@ struct ListView: View {
       if window.board.arrangement.isHome { heading(section.title, section.items.count) }
       ForEach(section.items, id: \.id) { item in
         Group {
-          if window.board.isUnfolded(item) {
+          if window.board.big?.id == item.id {
+            Color.clear.frame(height: window.places[.card(item.id)]?.height)
+          } else if window.board.isUnfolded(item) {
             CardBody(desk: desk, item: item, style: .listed)
+              .background { place(of: item, isOpen: true) }
           } else {
-            FoldedCard(item: item)
+            FoldedCard(item: item).background { place(of: item, isOpen: false) }
           }
         }
         .background(Type.paper, in: .rect(cornerRadius: 16))
-        // On the card itself, it would keep the list from closing up.
-        .background { Color.clear.spot(.card(item.id), in: window) }
         .transition(.opacity)
       }
     }
+  }
+
+  /// On the card itself, it would keep the list from closing up. The view it had
+  /// before it was opened or folded is put aside, and must not say where.
+  private func place(of item: Item, isOpen: Bool) -> some View {
+    Color.clear.spot(.card(item.id), in: window) { window.board.isUnfolded(item) == isOpen }
   }
 
   private func heading(_ title: String, _ count: Int) -> some View {

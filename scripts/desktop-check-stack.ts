@@ -819,7 +819,9 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await key('escape');
       await state((now) => expect(now.enlarged).toBeUndefined());
       expect((await driven.state()).isOpen).toBe(true);
-      await swipe(-12);
+      // On its heading: the text below may scroll.
+      const [side = 0, above = 0] = (await driven.state()).front;
+      await swipe(-12, { x: side + 200, y: above + 30 });
       await front('b');
     });
 

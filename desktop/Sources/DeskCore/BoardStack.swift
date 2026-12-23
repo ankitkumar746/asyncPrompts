@@ -18,6 +18,8 @@ public struct StackMove: Equatable, Sendable {
   /// A sent card flies to its icon. Not over another card you write on, and not
   /// from a place where you don't see it.
   public var flies: Bool
+  /// A big card lay over the stack, so nobody saw it change.
+  public var wasBig = false
 
   /// Whether a turn that is still `playing` can go on: every card it moves ends
   /// where this change leaves it, and you have not turned again.
@@ -70,6 +72,7 @@ extension Board {
 
   public func show(_ arrangement: Arrangement) {
     guard arrangement != self.arrangement else { return }
+    grown = nil
     restack(.left) { letGoOfAll { _ in true } }
     self.arrangement = arrangement
     stage?.cleared()
@@ -82,6 +85,21 @@ extension Board {
   /// A press on an icon: its list, or back from there.
   public func toggle(_ list: Arrangement) { show(arrangement == list ? home : list) }
   public func goBack() { show(home) }
+
+  // MARK: the big card
+
+  /// The card that nearly fills the window, over the others. In the stack only the
+  /// front one can.
+  public var big: Item? {
+    guard let grown else { return nil }
+    if arrangement == .stack { return slots.first.flatMap { $0.item.id == grown ? $0.item : nil } }
+    return sections.lazy.flatMap(\.items).first { $0.id == grown }
+  }
+  public func grow(_ id: String) {
+    grown = id
+    if big == nil { grown = nil }
+  }
+  public func shrink() { grown = nil }
 
   // MARK: turning
 
@@ -115,6 +133,7 @@ extension Board {
       change(&stacks[project, default: Stack()])
       // It is no longer in front, so you are done with it.
       let front = slots.first?.item.id
+      if grown != nil { grown = front }
       letGoOfAll { $0 != front }
     }
   }
@@ -127,12 +146,15 @@ extension Board {
     let before = slots
     let writing = cursor
     let seen = desk.onScreen
+    let wasBig = big != nil
     change()
     if isComplete, let project = desk.current {
       stacks[project, default: Stack()].sync(
         needs: desk.needs, keeping: leaving.union(holding),
         among: Set(shown(desk.needs + desk.working)))
     }
+    // It must not come back big.
+    if big == nil { grown = nil }
     let after = slots
     let front = before.first?.item.id
     if front == after.first?.item.id {
@@ -159,7 +181,7 @@ extension Board {
         ? front == id : hasMoved && seen.contains(id) && (writing == nil || writing == id)
     }
     if isWorthShowing {
-      stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies))
+      stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies, wasBig: wasBig))
     }
   }
 
@@ -170,11 +192,11 @@ extension Board {
     arrangement != .stack || keys.accepts(key, at: time)
   }
 
-  /// Picks the front card's option with this number, counted from 1, or takes
-  /// the pick away. The option's id, or nil when there is none.
+  /// Picks the option with this number, counted from 1, on the big card or the
+  /// front one, or takes the pick away. The option's id, or nil when there is none.
   @discardableResult public func pick(number: Int) -> String? {
-    guard arrangement == .stack, let item = slots.first?.item, !item.proposesToClose,
-      showsOptions(item)
+    guard let item = big ?? (arrangement == .stack ? slots.first?.item : nil),
+      item.status != .resolved, !item.proposesToClose, showsOptions(item)
     else { return nil }
     if item.kind == .suggestion {
       guard !item.isBrief, let verdict = [1: Verdict.approve, 2: .reject][number] else {

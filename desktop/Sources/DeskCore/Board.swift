@@ -35,6 +35,8 @@ import Observation
   var leaving: Set<String> = []
   @ObservationIgnored var keys = KeyRule()
   @ObservationIgnored public weak var stage: (any Stage)?
+  /// The card you made big, as long as it is there; see `big`.
+  var grown: String?
 
   // MARK: folding
 
@@ -91,6 +93,7 @@ import Observation
     webTrouble = [:]
     isComplete = false
     leaving = []
+    grown = nil
     keys = KeyRule()
     stage?.cleared()
   }
@@ -244,7 +247,10 @@ import Observation
     }
   }
   /// The text of the card is no longer in the window, scrolled or not.
-  public func isGone(_ id: String) { restack(.left) { letGo(id, \.isRead) } }
+  /// A card that grew is still there, in another view.
+  public func isGone(_ id: String) {
+    if grown != id { restack(.left) { letGo(id, \.isRead) } }
+  }
 
   // MARK: answering
 
@@ -333,6 +339,7 @@ import Observation
     if hasArrived, let status, status != .needsHuman, !hasMore || cursor != id {
       restack(.sent(id, status), hasMoved: status != item.status) {
         leaving.remove(id)
+        if grown == id { grown = nil }
         if cursor == id { dropCursor() }
         moveOn(id)
       }
@@ -351,7 +358,7 @@ import Observation
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.
   public var marked: String? {
-    guard arrangement != .stack, let inUse, let item = open(inUse), canSend(item),
+    guard arrangement != .stack, big == nil, let inUse, let item = open(inUse), canSend(item),
       isUnfolded(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
@@ -359,10 +366,11 @@ import Observation
   }
 
   /// Command+Return. Never for a card the human can't see; in the stack that is
-  /// any but the front one.
+  /// any but the front one, and with a big card any other.
   public func sendInUse() async {
-    let front = slots.first.map(\.item.id).flatMap { chosen.contains($0) ? $0 : nil }
-    guard let id = arrangement == .stack ? front : inUse, desk.onScreen.contains(id) else { return }
+    let only = (big ?? slots.first?.item).flatMap { chosen.contains($0.id) ? $0.id : nil }
+    guard let id = big != nil || arrangement == .stack ? only : inUse, desk.onScreen.contains(id)
+    else { return }
     await send(id)
   }
 

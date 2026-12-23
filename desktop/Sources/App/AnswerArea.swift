@@ -23,9 +23,23 @@ struct AnswerArea: View {
 
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
+    Group {
+      if style == .beside { beside(draft, optionsChanged: optionsChanged) } else {
+        below(draft, optionsChanged: optionsChanged)
+      }
+    }
+    .onChange(of: field) {
+      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
+    }
+    // Resolved by someone else, or scrolled away: the cursor went with it.
+    .onDisappear { if !isPicture { board.leave(item.id) } }
+  }
+
+  /// The answer below the text, as on a small card.
+  private func below(_ draft: Draft, optionsChanged: Bool) -> some View {
     let isOpen = item.status != .resolved
     let isLong = CardText.isLong(item, in: window)
-    FitColumn {
+    return FitColumn {
       if style == .listed {
         // Beside the text, not in it, so a long text can't hide the options.
         Scroller(most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
@@ -41,17 +55,13 @@ struct AnswerArea: View {
               if isOpen { choices(draft) }
             }
           }
+          .spot(.bigText, in: window)
           .onChange(of: window.pickedByKey) { window.pickedByKey.map { text.scrollTo($0) } }
         }
         .padding(.bottom, isOpen ? 12 : 0).givesWay()
       }
       if isOpen, isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
     }
-    .onChange(of: field) {
-      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
-    }
-    // Resolved by someone else, or scrolled away: the cursor went with it.
-    .onDisappear { if !isPicture { board.leave(item.id) } }
   }
 
   private func choices(_ draft: Draft) -> some View {
@@ -69,42 +79,81 @@ struct AnswerArea: View {
 
   private func foot(_ draft: Draft, optionsChanged: Bool) -> some View {
     VStack(alignment: .leading, spacing: 12) {
-      if optionsChanged {
-        Trouble(words: "Claude changed this card since you picked. Check it and pick again.")
-      }
-      if let trouble = desk.errors[item.id] { Trouble(words: trouble) }
+      troubles(optionsChanged: optionsChanged)
       HStack(alignment: .bottom, spacing: 10) {
-        AnswerField(
-          hint: item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…",
-          text: Binding {
-            draft.text
-          } set: {
-            board.write($0, on: item)
-          }
-        )
-        .focused($field, equals: .note)
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(Type.field, in: .rect(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
-        .simultaneousGesture(click(into: .note))
-        HStack(alignment: .bottom, spacing: 10) { buttons }
-          .onGeometryChange(for: CGPoint.self) {
-            // The corner that stays when "OK" becomes "Send".
-            let frame = $0.frame(in: .named(ListView.space))
-            return CGPoint(x: frame.maxX.rounded(), y: frame.maxY.rounded())
-          } action: {
-            rule.wrappedValue.press.lies(at: $0, since: .now)
-          }
-          .onChange(of: shown) { rule.wrappedValue.press.changed(at: .now) }
-          // Claude has written something new, which you can't have read yet.
-          .onChange(of: item.version) { rule.wrappedValue.press.changed(at: .now) }
+        note(draft)
+        buttonRow
       }
       .padding(.top, 5)
-      if let wait = item.waitNote(desk.session) {
-        Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
-      }
+      waiting
     }
     .frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  /// Beside the text of a big card there is room for a longer note, and the buttons
+  /// stay at the bottom.
+  private func beside(_ draft: Draft, optionsChanged: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 12) {
+      FitColumn {
+        ScrollViewReader { options in
+          Scroller { choices(draft) }
+            .onChange(of: window.pickedByKey) { window.pickedByKey.map { options.scrollTo($0) } }
+        }
+        .givesWay()
+        VStack(alignment: .leading, spacing: 12) {
+          note(draft)
+          troubles(optionsChanged: optionsChanged)
+        }
+        .padding(.top, 14)
+      }
+      .frame(maxHeight: .infinity, alignment: .top)
+      waiting
+      buttonRow
+    }
+  }
+
+  @ViewBuilder private func troubles(optionsChanged: Bool) -> some View {
+    if optionsChanged {
+      Trouble(words: "Claude changed this card since you picked. Check it and pick again.")
+    }
+    if let trouble = desk.errors[item.id] { Trouble(words: trouble) }
+  }
+
+  @ViewBuilder private var waiting: some View {
+    if let wait = item.waitNote(desk.session) {
+      Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
+    }
+  }
+
+  private func note(_ draft: Draft) -> some View {
+    AnswerField(
+      hint: item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…",
+      text: Binding {
+        draft.text
+      } set: {
+        board.write($0, on: item)
+      },
+      lines: style == .beside ? 4...12 : 1...5
+    )
+    .focused($field, equals: .note)
+    .padding(.horizontal, 14).padding(.vertical, 11)
+    .background(Type.field, in: .rect(cornerRadius: 11))
+    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
+    .contentShape(.rect).simultaneousGesture(click(into: .note))
+  }
+
+  private var buttonRow: some View {
+    HStack(alignment: .bottom, spacing: 10) { buttons }
+      .onGeometryChange(for: CGPoint.self) {
+        // The corner that stays when "OK" becomes "Send".
+        let frame = $0.frame(in: .named(ListView.space))
+        return CGPoint(x: frame.maxX.rounded(), y: frame.maxY.rounded())
+      } action: {
+        rule.wrappedValue.press.lies(at: $0, since: .now)
+      }
+      .onChange(of: shown) { rule.wrappedValue.press.changed(at: .now) }
+      // Claude has written something new, which you can't have read yet.
+      .onChange(of: item.version) { rule.wrappedValue.press.changed(at: .now) }
   }
 
   private func click(into field: Field) -> some Gesture {
@@ -186,25 +235,27 @@ struct AnswerArea: View {
     switch shown {
     case .send:
       if board.canTurn {
-        AnswerButton(label: "Later") { _ in true } press: { window.flip(next: true) }
+        AnswerButton(label: "Later", fills: fills) { _ in true } press: { window.flip(next: true) }
       }
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),
-        accepts: accepts
+        fills: fills, accepts: accepts
       ) { await board.send(item.id) }
     case .keepOpen:
       AnswerButton(
         label: isSending ? "Sending…" : "Send and keep open", isMain: true, isEnabled: !isSending,
-        accepts: accepts
+        fills: fills, accepts: accepts
       ) { await board.keepOpen(item.id) }
     case .agree:
       AnswerButton(label: "Keep open", accepts: accepts) { await board.keepOpen(item.id) }
-      AnswerButton(label: "Agree & resolve", isMain: true, accepts: accepts) {
+      AnswerButton(label: "Agree & resolve", isMain: true, fills: fills, accepts: accepts) {
         await board.agree(item.id)
       }
     }
   }
+
+  private var fills: Bool { style == .beside }
 
   private func accepts(clicks: Int?) -> Bool {
     rule.wrappedValue.press.accepts(clicks: clicks, at: .now, in: window.moves)
@@ -295,6 +346,8 @@ private struct OptionMark: View {
 private struct AnswerField: View {
   let hint: String
   let text: Binding<String>
+  /// How many lines it is tall, at least and at most.
+  var lines = 1...5
   @Environment(\.isPicture) private var isPicture
 
   var body: some View {
@@ -302,11 +355,11 @@ private struct AnswerField: View {
       if isPicture {
         let words = text.wrappedValue
         Text(verbatim: words.isEmpty ? hint : words)
-          .foregroundStyle(words.isEmpty ? Type.ink3 : Type.ink).lineLimit(5)
+          .foregroundStyle(words.isEmpty ? Type.ink3 : Type.ink).lineLimit(lines)
           .frame(maxWidth: .infinity, alignment: .leading)
       } else {
         TextField(text: text, axis: .vertical) { Text(verbatim: hint) }
-          .textFieldStyle(.plain).lineLimit(1...5)
+          .textFieldStyle(.plain).lineLimit(lines)
       }
     }
     .font(Type.ui(16))
@@ -317,6 +370,8 @@ private struct AnswerButton: View {
   let label: String
   var isMain = false
   var isEnabled = true
+  /// Takes the room that is left.
+  var fills = false
   /// See `PressRule`.
   let accepts: (_ clicks: Int?) -> Bool
   let press: () async -> Void
@@ -333,7 +388,9 @@ private struct AnswerButton: View {
       Task { await press() }
     } label: {
       Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? .white : Type.ink2)
-        .padding(.horizontal, isMain ? 18 : 17).frame(height: 43).fixedSize()
+        .padding(.horizontal, isMain ? 18 : fills ? 34 : 17)
+        .frame(maxWidth: isMain && fills ? .infinity : nil).frame(height: 43)
+        .fixedSize(horizontal: !(isMain && fills), vertical: true)
         .background(
           isMain ? Type.blue.opacity(isEnabled ? 1 : 0.45) : .clear, in: .rect(cornerRadius: 11)
         )

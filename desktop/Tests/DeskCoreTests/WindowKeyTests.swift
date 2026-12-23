@@ -9,11 +9,32 @@ import Testing
 
   private func key(
     _ key: WindowKey.Key, in arrangement: Arrangement, command: Bool = false,
-    isRepeat: Bool = false, typing: Bool = false, composing: Bool = false
+    isRepeat: Bool = false, typing: Bool = false, composing: Bool = false, isBig: Bool = false
   ) -> WindowKey {
     WindowKey(
-      key, in: arrangement, command: command, isRepeat: isRepeat, typing: typing,
+      key, in: arrangement, isBig: isBig, command: command, isRepeat: isRepeat, typing: typing,
       composing: composing)
+  }
+
+  @Test(arguments: [Arrangement.stack, .all, .working, .resolved])
+  func `Escape makes a big card small again, and nothing turns it away`(in cards: Arrangement) {
+    #expect(key(.escape, in: cards, isBig: true) == .shrink)
+    #expect(key(.escape, in: cards, typing: true, isBig: true) == .shrink)
+    #expect(key(.escape, in: cards, isRepeat: true, isBig: true) == .ignored)
+    #expect(key(.up, in: cards, isBig: true) == .scroll(.lineUp))
+    #expect(key(.down, in: cards, isBig: true) == .scroll(.lineDown))
+    #expect(key(.pageDown, in: cards, isBig: true) == .scroll(.pageDown))
+    for pressed: WindowKey.Key in [.left, .right, .slash] {
+      #expect(key(pressed, in: cards, isBig: true) == .ignored)
+    }
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `a big card is answered with the same keys`(in cards: Arrangement) {
+    #expect(key(.digit(2), in: cards, isBig: true) == .pick(2))
+    #expect(key(.enter, in: cards, command: true, typing: true, isBig: true) == .send)
+    #expect(key(.enter, in: cards, typing: true, isBig: true) == .newLine)
+    #expect(key(.left, in: cards, typing: true, isBig: true) == .passedOn)
   }
 
   @Test(arguments: [Arrangement.stack, .all])

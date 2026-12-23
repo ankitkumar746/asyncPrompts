@@ -1,0 +1,177 @@
+/** Part of `npm run desktop:check`: the card that nearly fills the window. */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { World } from './desktop-check-stack.js';
+import { type AppState, DrivenApp } from './desktop-driver.js';
+
+const until = <T>(check: () => T | Promise<T>, timeout = 10_000) =>
+  vi.waitFor(check, { timeout, interval: 30 });
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const options = [
+  {
+    id: 'part',
+    label: 'Automatic up to €50',
+    description: 'By hand above that. About 4 a week stay with you.',
+  },
+  { id: 'all', label: 'All automatic', description: 'Large mistakes go out too.' },
+  { id: 'none', label: 'By hand, as today' },
+];
+const paragraph = 'A made-up paragraph with some words that say nothing about anything. '.repeat(5);
+
+export function bigChecks({ ask, card, ...world }: World): void {
+  describe('a big card', { timeout: 60_000 }, () => {
+    let driven: DrivenApp;
+    const state = (check: (now: AppState) => unknown) =>
+      until(async () => check(await driven.state()));
+    const key = (text: string) => driven.tell('key', { text });
+    const choice = (id: string, more: Record<string, unknown> = {}) =>
+      card(id, { kind: 'single_choice', options, ...more });
+    const picture = async (name: string, more: { width?: number; height?: number } = {}) => {
+      const folder = process.env.BIG_PICTURES;
+      if (!folder) return;
+      mkdirSync(folder, { recursive: true });
+      const order = { width: 1512, height: 945, bright: true, floor: 80, scale: 1, live: false };
+      const png = await driven.tell('picture', { picture: { ...order, ...more } });
+      writeFileSync(join(folder, `${name}.png`), Buffer.from(png, 'base64'));
+    };
+    /** Presses the button at the upper right of a card that lies here. */
+    const pressSize = async (place: number[] | undefined, inward: number) => {
+      const [x = 0, y = 0, width = 0] = place ?? [];
+      const mouse = { x: x + width - inward, y: y + 35, click: 1 as const, inWindow: true };
+      await driven.tell('mouse', { mouse });
+    };
+    const show = async (name: string, items: object[], arrangement = 'stack') => {
+      await ask(name, items);
+      await until(async () => {
+        await driven.tell('show', { text: name });
+        await driven.tell('arrange', { text: arrangement });
+        const now = await driven.state();
+        expect(now).toMatchObject({ project: name, isMoving: false, arrangement });
+        expect(now.needs).toHaveLength(items.length);
+        expect(now.onScreen.length).toBeGreaterThan(arrangement === 'stack' ? 0 : -1);
+      });
+      await pause(400);
+    };
+    const grown = async (id: string) => {
+      await state((now) => expect(now).toMatchObject({ big: id, isMoving: false }));
+      await pause(450);
+    };
+
+    const start = async () => {
+      driven = new DrivenApp(world.app());
+      await until(() => expect(driven.said.at(-1)).toMatch(/^tab \d+:/), 30_000);
+      await driven.tell('click');
+    };
+
+    beforeAll(async () => {
+      if (!world.skipped) await start();
+    }, 60_000);
+    afterAll(() => driven?.quit());
+    beforeEach(({ skip }) => skip(Boolean(world.skipped), world.skipped || undefined));
+
+    it('keeps what you write, and grows from the list too', async () => {
+      await show('big list', [choice('a'), choice('b')], 'all');
+      await driven.tell('fold', { card: 'b' });
+      // Until it lies there open; before that, a click would meet the folded line.
+      await state((now) => expect(now.cards.b?.[3]).toBeGreaterThan(200));
+      await pause(300);
+      await pressSize((await driven.state()).cards.b, 76);
+      await grown('b');
+      await until(async () =>
+        expect(await driven.tell('focus', { text: 'Add a note…' })).toBe('true'),
+      );
+      await driven.tell('write', { card: 'b', text: 'Only for orders of this year.' });
+      await picture('list');
+      await key('escape');
+      await state((now) => {
+        expect(now.big).toBeUndefined();
+        expect(now.open).toContain('b');
+        expect(now.drafts.b?.text).toBe('Only for orders of this year.');
+      });
+      await driven.tell('arrange', { text: 'stack' });
+    });
+
+    it('grows out of the stack, is answered there, and the next one is small', async () => {
+      const body = `${paragraph}\n\n`.repeat(12);
+      await show('big stack', [
+        choice('a', { title: 'How should the shop pay out refunds?', body }),
+        choice('b'),
+        card('c'),
+      ]);
+      await driven.tell('details', { card: 'a' });
+      const small = (await driven.state()).front;
+      await pressSize(small, 44);
+      await grown('a');
+      const { bigCard = [], spots } = await driven.state();
+      const [, top = 0, width = 0, height = 0] = bigCard;
+      expect(width).toBeGreaterThan((small[2] ?? 0) * 1.2);
+      expect(height).toBeGreaterThan(small[3] ?? 0);
+      expect(top + height).toBeLessThan(spots.keys?.[1] ?? 0);
+      expect((await driven.state()).onScreen).toContain('a');
+      await key('1');
+      await state((now) => expect(now.drafts.a?.picks).toEqual(['part']));
+      await picture('beside');
+      await picture('narrow', { width: 1000, height: 700 });
+
+      // The keys move its text, not the cards behind it.
+      await key('down');
+      await state((now) => expect(now.bigScrolled).toBeGreaterThan(20));
+      await key('right');
+      await key('/');
+      expect(await driven.state()).toMatchObject({ big: 'a', isWriting: false });
+
+      // Escape makes it small first, and only then closes the window.
+      await key('escape');
+      await state((now) => expect(now.big).toBeUndefined());
+      expect(await driven.state()).toMatchObject({ isOpen: true });
+      expect((await driven.state()).stack[0]).toBe('a front');
+      await pause(450);
+      expect((await driven.state()).front).toEqual(small);
+
+      await pressSize(small, 44);
+      await grown('a');
+      await driven.tell('listen');
+      expect(await driven.tell('act', { text: 'Later' })).toBe('true');
+      await grown('b');
+      await key('2');
+      await key('command return');
+      await state((now) => {
+        expect(now.working).toEqual(['b']);
+        expect(now.big).toBeUndefined();
+        expect(now.stack[0]).toBe('c front');
+        expect(now).toMatchObject({ isMoving: false, moving: 0, flying: 0 });
+      });
+      expect((await driven.state()).drafts.a?.picks).toEqual(['part']);
+    });
+
+    it('takes little memory, also with a long text', async () => {
+      // A new app, as one that VoiceOver has read holds more from then on.
+      await driven.quit();
+      await start();
+      const body = `${paragraph}\n\n`.repeat(55);
+      await show('big memory', [
+        choice('text', { body, attachments: [world.largePicture()] }),
+        choice('b'),
+      ]);
+      await driven.tell('details', { card: 'text' });
+      await pause(2500);
+      const before = (await driven.state()).memory;
+      await driven.tell('watch memory');
+      await pressSize((await driven.state()).front, 44);
+      await grown('text');
+      const most = Number(await driven.tell('most memory'));
+      await pause(2000);
+      const open = (await driven.state()).memory;
+      await key('escape');
+      await pause(2500);
+      const after = (await driven.state()).memory;
+      const mb = (n: number) => n.toFixed(1);
+      console.log(
+        `memory with a big card: ${mb(before)} MB before, ${mb(most)} as it grows, ${mb(open)} open, ${mb(after)} after`,
+      );
+      expect(most).toBeLessThan(60);
+      expect(after).toBeLessThan(before + 8);
+    });
+  });
+}

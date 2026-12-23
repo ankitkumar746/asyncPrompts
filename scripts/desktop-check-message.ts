@@ -137,7 +137,8 @@ export function messageChecks({ ask, call, card, ...world }: World): void {
         const all = (await driven.tell('spoken')).split(' | ');
         return driven.tell('act', { text: all.find((words) => name.test(words)) ?? 'none' });
       };
-      expect(await pick(/^Session 2 · latest/)).toBe('true');
+      // The second session may still be on its way to the app.
+      await until(async () => expect(await pick(/^Session 2 · latest/)).toBe('true'));
       await picture('sessions');
       await key('escape');
       await state((now) => expect(now.isWriting).toBe(true));

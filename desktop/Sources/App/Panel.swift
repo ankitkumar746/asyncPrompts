@@ -47,6 +47,22 @@ final class Panel: NSPanel {
   /// The list of cards, or the front card's text: the outermost scroll view.
   var list: NSScrollView? { contentView.flatMap(Self.scroller) }
 
+  /// The scroll view that lies here, counted from the window's upper left corner.
+  func scroller(at place: CGRect) -> NSScrollView? {
+    let height = frame.height
+    func find(in view: NSView) -> NSScrollView? {
+      if let found = view as? NSScrollView {
+        let frame = found.convert(found.bounds, to: nil)
+        let isHere =
+          abs(frame.minX - place.minX) < 2 && abs(height - frame.maxY - place.minY) < 2
+          && abs(frame.width - place.width) < 2
+        return isHere ? found : nil
+      }
+      return view.subviews.lazy.compactMap(find).first
+    }
+    return contentView.flatMap(find)
+  }
+
   /// The first scroll view in a view, or the view itself.
   static func scroller(in view: NSView) -> NSScrollView? {
     (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scroller).first

@@ -99,6 +99,14 @@ final class StackStage: Stage {
     }
     // The old card is still there for a frame or two; no letter must reach it.
     window.releaseField()
+    // The big card lay over the stack; what comes after it is simply there.
+    if move.wasBig {
+      leave?()
+      if let new = move.after.first {
+        AccessibilityNotification.Announcement(new.item.shownTitle).post()
+      }
+      return
+    }
     if !window.isCalm() {
       if leave != nil, case .sent(let id, _) = move.cause { next = id }
       turn(move, with: leave)
@@ -243,7 +251,8 @@ final class StackStage: Stage {
   private func front(_ item: Item) -> Picture? {
     guard let place = window.places[.stack],
       let picture = whole(
-        item, style: .front(room: place.height), width: place.width, seen: seenText())
+        item, style: .front(room: place.height), width: place.width,
+        seen: board.big == nil ? seenText() : nil)
     else { return nil }
     return Picture(picture: picture, place: CGRect(origin: place.origin, size: picture.size))
   }
