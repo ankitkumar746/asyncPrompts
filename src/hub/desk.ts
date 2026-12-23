@@ -11,6 +11,7 @@ import { DomainError, type DomainErrorCode, notFound } from '../core/errors.js';
 import {
   attachmentRefSchema,
   humanReplyRequestSchema,
+  promptRequestSchema,
   resolutionRequestSchema,
   slugSchema,
 } from '../core/schema.js';
@@ -47,6 +48,7 @@ const deskActionSchema = z.discriminatedUnion('do', [
     item: slugSchema,
     action: resolutionRequestSchema.shape.action.extract(['accept', 'decline']),
   }),
+  promptRequestSchema.extend({ do: z.literal('prompt') }),
   z.object({ do: z.literal('card'), item: slugSchema }),
   z.object({ do: z.literal('image'), attachment: attachmentRefSchema.shape.id }),
   z.object({ do: z.literal('link') }),
@@ -245,6 +247,13 @@ export class DeskLink {
     switch (action.do) {
       case 'reply': {
         const { item, duplicate } = replyView(project, store.humanReply(action.item, action.input));
+        this.#replyCard(id, item, (card) => ({ item: card, duplicate }));
+        break;
+      }
+      case 'prompt': {
+        if (!project.prompt) throw new DomainError('not_found', 'It takes no messages.');
+        const { text, session, clientId } = action;
+        const { item, duplicate } = replyView(project, project.prompt(text, session, clientId));
         this.#replyCard(id, item, (card) => ({ item: card, duplicate }));
         break;
       }

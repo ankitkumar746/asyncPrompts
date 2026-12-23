@@ -570,6 +570,73 @@ describe('what a desk can do', () => {
     expect(pushed[0]).toContain('Postgres');
   });
 
+  describe('a new message to Claude', () => {
+    /** A Claude session in `folder`, and what is pushed to it. */
+    const session = async (folder: string) => {
+      const claude = new HubClient();
+      clients.push(claude);
+      await claude.connect(sock);
+      const pushed: string[] = [];
+      claude.onPush(async (content) => {
+        pushed.push(content);
+      });
+      const { projectKey: key } = await claude.hello(hello(folder));
+      return { key, pushed };
+    };
+
+    it('goes to the session it names, or else to the one active last', async () => {
+      await serve();
+      const folder = temp('prompt');
+      const one = await session(folder);
+      const two = await session(folder);
+      const app = await desk();
+      const ids = hub.project(one.key)!.sessions;
+      const latest = [...ids].sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]!;
+      const other = [...ids].find((l) => l !== latest)!;
+      const named = resultOf(
+        await app.act(one.key, {
+          do: 'prompt',
+          text: ' To you ',
+          session: other.id,
+          clientId: 'c1',
+        }),
+      );
+      expect(named).toMatchObject({
+        duplicate: false,
+        item: { kind: 'prompt', owner: other.id, thread: [{ author: 'human', text: 'To you' }] },
+      });
+      const any = resultOf(
+        await app.act(one.key, { do: 'prompt', text: 'To anyone', clientId: 'c2' }),
+      );
+      expect(any).toMatchObject({ item: { owner: latest.id } });
+      await until(() => one.pushed.length + two.pushed.length === 2);
+    });
+
+    it('is stored once when sent twice with one clientId', async () => {
+      await serve();
+      const { key } = await session(temp('twice'));
+      const app = await desk();
+      const message = { do: 'prompt', text: 'Add a CSV export', clientId: 'c1' };
+      await app.act(key, message);
+      expect(resultOf(await app.act(key, message))).toMatchObject({
+        duplicate: true,
+        item: { thread: [{ text: 'Add a CSV export' }] },
+      });
+    });
+
+    it('is refused when empty, to a session that ended, or with none open', async () => {
+      await serve();
+      const { key } = await session(temp('refused'));
+      const alone = await project();
+      const app = await desk();
+      const send = async (to: string, action: object) =>
+        codeOf(await app.act(to, { do: 'prompt', text: 'Hi', clientId: 'c1', ...action }));
+      expect(await send(key, { text: '  ' })).toBe('invalid');
+      expect(await send(key, { session: '0123456789abcdef' })).toBe('not_found');
+      expect(await send(alone.key, {})).toBe('invalid_state');
+    });
+  });
+
   it('picks for old options are refused', async () => {
     await serve();
     const options = [

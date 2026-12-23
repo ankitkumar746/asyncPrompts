@@ -199,6 +199,13 @@ export const humanReplyRequestSchema = humanReplySchema.and(
   z.object({ clientId: z.string().min(1) }),
 );
 
+/** A message that belongs to no card, to a Claude session (default: the one active last). */
+export const promptRequestSchema = z.object({
+  text: z.string().trim().min(1).max(LIMITS.text),
+  session: z.string().regex(PROJECT_KEY).optional(),
+  clientId: z.string().min(1).max(100),
+});
+
 export const renameSchema = z.object({
   /** Empty or null: back to Claude's title. */
   title: z.string().max(LIMITS.title).nullable(),

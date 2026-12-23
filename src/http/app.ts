@@ -14,10 +14,10 @@ import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
   humanReplyRequestSchema,
-  LIMITS,
   PROJECT_KEY,
   pinSchema,
   prioritySetSchema,
+  promptRequestSchema,
   renameSchema,
   resolutionRequestSchema,
   summarizeRequestSchema,
@@ -295,13 +295,7 @@ export function createApp(options: AppOptions): AppHandle {
 
   // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
   app.post('/api/p/:key/prompt', async (c) => {
-    const { text, session, clientId } = z
-      .object({
-        text: z.string().trim().min(1).max(LIMITS.text),
-        session: z.string().regex(PROJECT_KEY).optional(),
-        clientId: z.string().min(1).max(100),
-      })
-      .parse(await readJson(c));
+    const { text, session, clientId } = promptRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
     const result = project.prompt(text, session, clientId);
