@@ -148,6 +148,21 @@ import Testing
     #expect(board.big?.id == "b")
   }
 
+  @Test func `a card of the list that grows lies open when it is small again`() throws {
+    try load("ab")
+    board.show(.all)
+    board.grow("b")
+    board.shrink()
+    #expect(board.isUnfolded(try held("b")))
+    board.grow("b")  // It stays open.
+    board.shrink()
+    #expect(board.isUnfolded(try held("b")))
+    // In the stack nothing is folded, so nothing is opened for the list either.
+    board.show(.stack)
+    board.grow("a")
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
   @Test func `Later shows the next card just as big, and nothing flips behind it`() throws {
     try load("ab")
     board.grow("a")

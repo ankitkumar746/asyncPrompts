@@ -20,8 +20,12 @@ final class Panel: NSPanel {
   var onKey: ((NSEvent) -> Bool)?
   /// The same for the mouse wheel, for swipes, and for fingers that move apart.
   var onSwipe: ((NSEvent) -> Bool)?
-  /// Told of each click before anything else is.
-  var onClick: (() -> Void)?
+  /// Told of each click before anything else is; `clicks` is 2 for the second one
+  /// of a double-click.
+  var onClick: ((_ clicks: Int) -> Void)?
+  /// A double-click changed what lies under the pointer: a third click would be
+  /// for something you haven't seen.
+  var ignoresMoreClicks = false
   /// Where the app's own check says the pointer is, instead of the person's.
   var pointer: NSPoint?
 
@@ -88,10 +92,16 @@ final class Panel: NSPanel {
 
   override func sendEvent(_ event: NSEvent) {
     switch event.type {
+    case .leftMouseDown where event.clickCount < 2: ignoresMoreClicks = false
+    case .leftMouseDown, .leftMouseDragged, .leftMouseUp:
+      if ignoresMoreClicks { return }
+    default: break
+    }
+    switch event.type {
     case .keyDown where onKey?(event) == true: return
     case .scrollWheel where onSwipe?(event) == true: return
     case .magnify where onSwipe?(event) == true: return
-    case .leftMouseDown: onClick?()
+    case .leftMouseDown: onClick?(event.clickCount)
     default: break
     }
     super.sendEvent(event)

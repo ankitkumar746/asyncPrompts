@@ -31,7 +31,7 @@ struct CardBody: View {
       VStack(alignment: .leading, spacing: 0) {
         top
         Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).textSelection(.enabled)
-          .modifier(FoldsCard(id: item.id, isOn: style == .listed, isWords: true))
+          .modifier(HeadingArea(id: item.id, inList: style == .listed, isWords: true))
           .padding(.top, 13)
           .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if let trouble = window.board.webTrouble[item.id] {
@@ -39,7 +39,7 @@ struct CardBody: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-      .modifier(FoldsCard(id: item.id, isOn: style == .listed))
+      .modifier(HeadingArea(id: item.id, inList: style == .listed))
       Group {
         if item.isBrief {
           Loading(desk: desk, item: item)
@@ -120,24 +120,19 @@ struct SizeButton: View {
   }
 }
 
-/// In a list a click on a card's heading, or beside it, folds the card. Dragging
-/// over the heading still selects its words.
-private struct FoldsCard: ViewModifier {
+/// The upper part of a card: a double-click makes it big, or small again, and in the
+/// list a click folds it. Dragging over the heading still selects its words.
+struct HeadingArea: ViewModifier {
   let id: String
-  let isOn: Bool
+  var inList = false
   /// Words that can be selected take a click themselves; the buttons beside them
-  /// must not fold the card too.
+  /// must not count as the heading too.
   var isWords = false
   @Environment(WindowParts.self) private var window
 
   func body(content: Content) -> some View {
-    let click = TapGesture().onEnded {
-      // The second click of a double-click that opened it is no wish to fold it.
-      if NSApp.currentEvent?.clickCount ?? 1 < 2 { window.board.fold(id) }
-    }
-    if !isOn {
-      content
-    } else if isWords {
+    let click = TapGesture().onEnded { window.clickHeading(of: id, inList: inList) }
+    if isWords {
       content.simultaneousGesture(click)
     } else {
       content.contentShape(.rect).gesture(click)

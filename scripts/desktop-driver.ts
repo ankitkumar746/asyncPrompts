@@ -139,8 +139,8 @@ export interface MouseOrder {
   inWindow?: boolean;
   x: number;
   y: number;
-  /** 0 only points there; 2 is the second click of a double-click. */
-  click: 0 | 1 | 2;
+  /** 0 only points there; 2 is the second click of a double-click, 3 the third of a triple. */
+  click: 0 | 1 | 2 | 3;
   /** How far the button is held down and dragged to the right. */
   drag?: number;
 }

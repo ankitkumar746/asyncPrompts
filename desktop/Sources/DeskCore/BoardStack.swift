@@ -98,7 +98,12 @@ extension Board {
   }
   public func grow(_ id: String) {
     grown = id
-    if big == nil { grown = nil }
+    guard let big else {
+      grown = nil
+      return
+    }
+    // Small again, it lies open in the list.
+    if arrangement != .stack, !isUnfolded(big) { fold(id) }
   }
   public func shrink() { grown = nil }
 

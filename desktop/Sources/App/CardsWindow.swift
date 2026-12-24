@@ -145,7 +145,11 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     panel.delegate = self
     panel.onKey = { [weak self] in self?.press($0) ?? false }
     panel.onSwipe = { [weak self] in self?.swipe($0) ?? false }
-    panel.onClick = { [weak self] in self?.showRealCards() }
+    parts.ignoreMoreClicks = { [weak panel] in panel?.ignoresMoreClicks = true }
+    panel.onClick = { [weak self] in
+      self?.parts?.headings.began(count: $0)
+      self?.showRealCards()
+    }
     panel.setFrame(place.screen, display: false)
     let motion = Motion(frame: NSRect(origin: .zero, size: place.screen.size))
     let root = Self.content(of: parts, in: place)

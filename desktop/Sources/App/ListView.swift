@@ -147,7 +147,7 @@ private struct FoldedCard: View {
 
   var body: some View {
     Button {
-      window.board.fold(item.id)
+      window.clickFolded(item.id)
     } label: {
       HStack(spacing: 10) {
         Tags(item: item)

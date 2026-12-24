@@ -67,8 +67,9 @@ import Observation
   /// Answered cards whose options you want to see again.
   private var changing: Set<String> = []
 
-  public func isUnfolded(_ item: Item) -> Bool {
-    unfolded.contains(item.id) || held.contains { $0.id == item.id }
+  public func isUnfolded(_ item: Item) -> Bool { isUnfolded(id: item.id) }
+  public func isUnfolded(id: String) -> Bool {
+    unfolded.contains(id) || held.contains { $0.id == id }
   }
   public func fold(_ id: String) {
     if held.contains(where: { $0.id == id }) {

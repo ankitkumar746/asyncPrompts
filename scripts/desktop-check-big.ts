@@ -41,6 +41,21 @@ export function bigChecks({ ask, card, ...world }: World): void {
       const mouse = { x: x + width - inward, y: y + 35, click: 1 as const, inWindow: true };
       await driven.tell('mouse', { mouse });
     };
+    /** Clicks here so many times, as fast as a person does. */
+    const clickFast = async (x: number, y: number, times: 2 | 3) => {
+      for (const click of [1, 2, 3] as const) {
+        if (click > times) break;
+        await driven.tell('mouse', { mouse: { x, y, click, inWindow: true } });
+        if (click < times) await pause(90);
+      }
+    };
+    const small = async () => {
+      await state((now) => {
+        expect(now.big).toBeUndefined();
+        expect(now).toMatchObject({ isMoving: false, isOpen: true });
+      });
+      await pause(450);
+    };
     const show = async (name: string, items: object[], arrangement = 'stack') => {
       await ask(name, items);
       await until(async () => {
@@ -143,6 +158,65 @@ export function bigChecks({ ask, card, ...world }: World): void {
         expect(now).toMatchObject({ isMoving: false, moving: 0, flying: 0 });
       });
       expect((await driven.state()).drafts.a?.picks).toEqual(['part']);
+    });
+
+    it('grows with a double-click on its heading in the stack, and is small after another', async () => {
+      await show('big double', [choice('a'), choice('b')]);
+      const { front } = await driven.state();
+      const [x = 0, y = 0] = front;
+      // The heading's words, the free room beside them, and beside the card's kind.
+      for (const [dx, dy] of [
+        [60, 78],
+        [650, 78],
+        [420, 34],
+      ] as const) {
+        await clickFast(x + dx, y + dy, 2);
+        await grown('a');
+        const [left = 0, top = 0] = (await driven.state()).bigCard ?? [];
+        await clickFast(left + 44 + dx, top + dy, 2);
+        await small();
+        expect((await driven.state()).front, `${dx} ${dy}`).toEqual(front);
+      }
+      // One click does nothing here, and a third one presses nothing.
+      await driven.tell('mouse', { mouse: { x: x + 60, y: y + 78, click: 1, inWindow: true } });
+      await pause(500);
+      expect((await driven.state()).big).toBeUndefined();
+      await pause(700);
+      await clickFast(x + 60, y + 78, 3);
+      await grown('a');
+      const [left = 0, top = 0] = (await driven.state()).bigCard ?? [];
+      await clickFast(left + 60, top + 34, 3);
+      await small();
+      expect((await driven.state()).drafts.a?.picks ?? []).toEqual([]);
+    });
+
+    it('grows with a double-click from the list, open or folded, and lies open there after', async () => {
+      await show('big double list', [choice('a'), choice('b')], 'all');
+      await pause(700); // clicks count once the list lies still
+      for (const was of ['folded', 'open']) {
+        const [x = 0, y = 0] = (await driven.state()).cards.a ?? [];
+        expect((await driven.state()).open).toEqual(was === 'open' ? ['a'] : []);
+        await clickFast(x + 300, y + 30, 2);
+        await grown('a');
+        const [left = 0, top = 0] = (await driven.state()).bigCard ?? [];
+        await clickFast(left + 300, top + 34, 2);
+        await small();
+        await pause(500); // no fold comes late
+        expect((await driven.state()).open, was).toEqual(['a']);
+        await pause(400);
+      }
+      // A slow one: the card is folded before the second click comes.
+      const [x = 0, y = 0] = (await driven.state()).cards.a ?? [];
+      const mouse = { x: x + 300, y: y + 30, inWindow: true };
+      await driven.tell('mouse', { mouse: { ...mouse, click: 1 } });
+      await state((now) => expect(now.open).toEqual([]));
+      await pause(100);
+      await driven.tell('mouse', { mouse: { ...mouse, click: 2 } });
+      await grown('a');
+      await key('escape');
+      await small();
+      expect((await driven.state()).open).toEqual(['a']);
+      await driven.tell('arrange', { text: 'stack' });
     });
 
     it('takes little memory, also with a long text', async () => {

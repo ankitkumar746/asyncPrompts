@@ -64,3 +64,30 @@ public struct ListMoves: Sendable {
     if new.end < old.end, old.offset > new.end { scrolledBackAt = time }
   }
 }
+
+/// What clicks on the upper part of a card do: one folds an open card of the list,
+/// two make a card big, or small again.
+public struct HeadingClicks: Sendable {
+  public enum Act: Sendable { case foldSoon, grow, shrink }
+  /// How long a fold waits for a second click. The web page waits as long.
+  public static let wait = Duration.milliseconds(300)
+  /// The card the first click was on.
+  private var first: String?
+
+  public init() {}
+
+  /// The pointer is pressed, wherever it is.
+  public mutating func began(count: Int) { if count < 2 { first = nil } }
+
+  /// `count`: 2 for the second click of a double-click.
+  public mutating func click(_ card: String, count: Int, isBig: Bool, inList: Bool) -> Act? {
+    if count < 2 {
+      first = card
+      return inList && !isBig ? .foldSoon : nil
+    }
+    // The list may have closed up since the first one, so that another card lies here.
+    guard count == 2, first == card else { return nil }
+    first = nil
+    return isBig ? .shrink : .grow
+  }
+}

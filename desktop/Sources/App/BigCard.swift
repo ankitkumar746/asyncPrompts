@@ -108,10 +108,15 @@ private struct Beside: View {
   var body: some View {
     HStack(spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
-        Tags(item: item)
-        Text(verbatim: item.shownTitle).font(Type.serif(36, 500)).textSelection(.enabled)
-          .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
-          .padding(.top, 10).padding(.bottom, 8)
+        VStack(alignment: .leading, spacing: 0) {
+          Tags(item: item)
+          Text(verbatim: item.shownTitle).font(Type.serif(36, 500)).textSelection(.enabled)
+            .modifier(HeadingArea(id: item.id, isWords: true))
+            .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            .padding(.top, 10).padding(.bottom, 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .modifier(HeadingArea(id: item.id))
         if let trouble = window.board.webTrouble[item.id] {
           Trouble(words: trouble).padding(.bottom, 8)
         }
@@ -135,6 +140,7 @@ private struct Beside: View {
           Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
           SizeButton(item: item)
         }
+        .modifier(HeadingArea(id: item.id))
         if !item.isBrief {
           Text("Your answer").font(Type.ui(13.5, 500)).foregroundStyle(Type.ink3)
             .padding(.top, 18).padding(.bottom, 8)

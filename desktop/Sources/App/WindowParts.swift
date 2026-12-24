@@ -20,6 +20,11 @@ import SwiftUI
   @ObservationIgnored let texts = SharedTexts()
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
+  @ObservationIgnored var headings = HeadingClicks()
+  /// Cards you clicked once, until they fold.
+  @ObservationIgnored private var folding: [String: Task<Void, Never>] = [:]
+  /// Lets the clicks that follow a double-click do nothing.
+  @ObservationIgnored var ignoreMoreClicks: () -> Void = {}
   /// The cards of the stack move as pictures now, and the real ones are hidden.
   var isMoving = false
   /// The stack before it turned, while its real cards are not built anew yet.
@@ -215,6 +220,40 @@ import SwiftUI
     releaseField()
     board.shrink()
     moves.rearranged(at: .now)
+  }
+  /// A click on the upper part of a card.
+  func clickHeading(of card: String, inList: Bool) {
+    let isBig = board.big?.id == card
+    let count = NSEvent.clicks ?? 1
+    switch headings.click(card, count: count, isBig: isBig, inList: inList) {
+    case .foldSoon:
+      folding[card]?.cancel()
+      folding[card] = Task { [weak self] in
+        try? await Task.sleep(for: HeadingClicks.wait)
+        guard !Task.isCancelled, let self else { return }
+        folding[card] = nil
+        if board.isUnfolded(id: card) { board.fold(card) }
+      }
+    case .grow:
+      folding.removeValue(forKey: card)?.cancel()
+      grow(card)
+      ignoreMoreClicks()
+    case .shrink:
+      makeSmall()
+      ignoreMoreClicks()
+    case nil: break
+    }
+  }
+  /// A click on a folded card opens it; the second of a double-click makes it big.
+  func clickFolded(_ card: String) {
+    guard let count = NSEvent.clicks else { return board.fold(card) }  // VoiceOver
+    let act = headings.click(card, count: count, isBig: false, inList: false)
+    if count < 2 {
+      board.fold(card)
+    } else if act == .grow {
+      grow(card)
+      ignoreMoreClicks()
+    }
   }
   func flip(next: Bool) {
     guard board.canTurn else { return }  // You go on writing on the only card.
