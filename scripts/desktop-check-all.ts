@@ -130,5 +130,37 @@ export function allChecks({ ask, card, ...world }: World): void {
         expect(now).toMatchObject({ project: 'all shop', needs: ['pay', 'sizes'] }),
       );
     });
+
+    it('takes little more memory for 20 projects than for one', async () => {
+      const body = 'A made-up paragraph with some words that say nothing. '.repeat(40);
+      const names = Array.from({ length: 20 }, (_, i) => `many ${i}`);
+      const cards = Array.from({ length: 15 }, (_, i) =>
+        card(`c${i}`, { body, priority: i ? 'P2' : 'P1' }),
+      );
+      for (const name of names) await ask(name, cards);
+      const most = async (open: () => Promise<unknown>) => {
+        await driven.tell('watch memory');
+        await open();
+        await driven.tell('filter', { text: '1' });
+        for (let i = 0; i < 5; i++) await driven.tell('wheel', { text: '200' });
+        await pause(1500);
+        return Number(await driven.tell('most memory'));
+      };
+      const one = await most(async () => {
+        // It may not have heard of the project yet.
+        await until(async () => {
+          await driven.tell('show', { text: 'many 0' });
+          expect((await driven.state()).needs).toHaveLength(15);
+        });
+      });
+      const all = await most(async () => {
+        await driven.tell('all');
+        await state((now) => expect(now.needs.length).toBeGreaterThanOrEqual(300));
+      });
+      if (process.env.ALL_PICTURES) console.log(`one project ${one} MB, all ${all} MB`);
+      expect(all - one).toBeLessThan(15);
+      await driven.tell('all', { text: 'off' });
+      await driven.tell('filter', { text: '' });
+    });
   });
 }
