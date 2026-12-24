@@ -10,7 +10,7 @@ you left off.
 
 A local web inbox for [Claude Code](https://claude.com/claude-code) (and other MCP clients).
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/topics.gif" alt="Opening one topic and asking Claude to explain, switching to another topic and picking an option, then coming back to find Claude's answer inside the first card and resolving it" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/topics.gif" alt="Opening one topic and asking Claude to explain, switching to another topic and picking an option, then coming back to find Claude's answer inside the first card and resolving it" width="860" />
 
 </div>
 
@@ -59,7 +59,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Every project on one page
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
 
 - Each folder Claude works in is listed with its state and how many cards need you.
   Pin projects to the top, and reorder them by dragging, ⌥↑ / ⌥↓, or the ⋯ menu.
@@ -72,7 +72,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Cards you can answer cold
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/rich.gif" alt="Opening More on a suggestion to show highlighted SQL with a copy button and a sequence diagram, then a results table" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/rich.gif" alt="Opening More on a suggestion to show highlighted SQL with a copy button and a sequence diagram, then a results table" width="860" />
 
 - The question, a short background and what each option leads to are always
   shown. Evidence is one click away under **More**.
@@ -81,7 +81,7 @@ check, all at once. In the chat they share one scroll:
 
 ### Stay on top of many cards
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/de5c5d8b51ede2d2e3bbdf4c8c4d7a4f7723d794/asyncPrompts/gif/focus.gif" alt="Filtering to P1 cards, opening one, viewing it full screen and returning" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/focus.gif" alt="Filtering to P1 cards, opening one, viewing it full screen and returning" width="860" />
 
 - Claude marks each card P1–P3 (with a reason); your own priority wins.
   Filter by priority, or pin a card to the top.
@@ -201,6 +201,8 @@ numbers update with each Claude message, so the page shows how old they are.
 Plan limits appear after Claude's first reply in a session.
 
 ### Optional: your cards on the Mac desktop
+
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/desktop.gif" alt="Clicking the tab at the edge of the screen, answering a card that flies to Claude, double-clicking the next one to make it big, then showing the P1 cards of every project and going back to work with Esc" width="860" />
 
 A small tab at the edge of the screen shows how many cards wait for you. Click it,
 or press ⌃⌥Space, and they lie over whatever app you are in: answer, and Esc takes
