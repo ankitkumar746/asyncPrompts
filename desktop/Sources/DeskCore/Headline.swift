@@ -34,7 +34,8 @@ public struct Headline: Equatable, Sendable {
       case .resolved: "Resolved"
       // The hub's own count, so it is right before the cards are there, and the
       // same as on the tab.
-      case .stack, .all: Self.count(project?.needs ?? 0)
+      case .stack, .all:
+        Self.count(desk.isAll ? desk.projects.reduce(0) { $0 + $1.needs } : project?.needs ?? 0)
       }
     // Else a card that waits for you would be missing without a word.
     let missing = desk.notShown.count
@@ -48,6 +49,10 @@ public struct Headline: Equatable, Sendable {
     self.init(title: title, note: note)
     if desk.projects.isEmpty {
       instead = "Claude's cards will show up here."
+    } else if desk.hasNoAll {
+      instead = TabStatus(hub: .hubTooOld).note
+    } else if desk.isAll, desk.filter.isEmpty {
+      instead = "Pick P1, P2 or P3 to see those cards from every project."
     } else if cards.isEmpty {
       instead =
         project?.unreadable == true
@@ -60,7 +65,7 @@ public struct Headline: Equatable, Sendable {
         switch arrangement {
         case .working: (desk.working, "Nothing here right now.")
         case .resolved: (desk.resolved, "Nothing here right now.")
-        case .stack, .all: (desk.needs, (project?.needs ?? 0) > 0 ? unshown ?? caughtUp : caughtUp)
+        case .stack, .all: (desk.needs, desk.isAll || (project?.needs ?? 0) > 0 ? unshown ?? caughtUp : caughtUp)
         }
       instead =
         !isLoaded

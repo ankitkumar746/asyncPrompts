@@ -54,7 +54,7 @@ import SwiftUI
   /// The info boxes' own, by what they explain.
   var infoPlaces: [InfoSpot: CGRect] {
     var found: [InfoSpot: CGRect] = [:]
-    for spot in InfoSpot.all { found[spot] = places[.info(spot)] }
+    for spot in InfoSpot.every { found[spot] = places[.info(spot)] }
     found[.working] = places[.working]
     found[.resolved] = places[.resolved]
     return found
@@ -65,7 +65,7 @@ import SwiftUI
     didSet { if isChoosing { tips.hide() } }
   }
   /// The message bar is open, and your messages over it.
-  private(set) var isWriting = false
+  private(set) var isWriting = false { didSet { board.desk.isMessaging = isWriting } }
   var showsMessages = false {
     didSet { if showsMessages { board.desk.sawReplies() } }
   }
@@ -134,6 +134,11 @@ import SwiftUI
     releaseField()
     visit.show(project)
   }
+  /// The cards of every project, or of one again.
+  func showAll(_ isOn: Bool) {
+    releaseField()
+    visit.showAll(isOn)
+  }
   func show(_ arrangement: Arrangement) {
     releaseField()
     board.show(arrangement)
@@ -174,8 +179,8 @@ import SwiftUI
     releaseField()
     isChoosing = false
     tips.hide()
-    showsMessages = board.desk.hasNewReply
     isWriting = true
+    showsMessages = board.desk.hasNewReply
   }
   /// What you wrote stays for the next time.
   func stopWriting() {

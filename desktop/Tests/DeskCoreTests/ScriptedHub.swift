@@ -5,6 +5,8 @@ import Foundation
 /// Answers each request at once, as the test says, and keeps what was asked.
 @MainActor final class ScriptedHub: HubSending {
   private(set) var asked: [DeskAction] = []
+  /// The project of each.
+  private(set) var projects: [String] = []
   var answer: (DeskAction) throws -> String = { _ in throw HubError(code: "gone", message: "") }
 
   /// Happens between the question and the answer.
@@ -12,6 +14,7 @@ import Foundation
 
   func send(_ action: DeskAction, in project: String) async throws -> Data {
     asked.append(action)
+    projects.append(project)
     whileAsked()
     return Data(try answer(action).utf8)
   }

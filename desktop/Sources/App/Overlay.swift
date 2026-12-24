@@ -150,7 +150,7 @@ private struct OtherProjects: View {
   @Environment(WindowParts.self) private var window
 
   var body: some View {
-    let others = desk.projects.filter { $0.key != desk.current && $0.needs > 0 }
+    let others = desk.isAll ? [] : desk.projects.filter { $0.key != desk.current && $0.needs > 0 }
     HStack(spacing: 12) {
       ForEach(others.prefix(3), id: \.key) { project in
         Button {

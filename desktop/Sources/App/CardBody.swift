@@ -246,7 +246,7 @@ private struct CardFacts: View {
 
   @ViewBuilder private var details: some View {
     if let body = item.body { markdown(body) }
-    CardPictures(files: pictures)
+    CardPictures(card: item.id, files: pictures)
     if let facts = item.otherFacts, !facts.isEmpty {
       Text("Other things Claude noticed").font(Type.ui(13.5, 500)).foregroundStyle(Type.ink3)
       ForEach(facts.indices, id: \.self) { index in
@@ -276,10 +276,11 @@ private struct CardFacts: View {
 
 /// The pictures Claude attached.
 struct CardPictures: View {
+  let card: String
   let files: [AttachmentRef]
   @Environment(WindowParts.self) private var window
   var body: some View {
-    if let project = window.board.desk.current {
+    if let project = window.board.desk.project(of: card) {
       ForEach(files, id: \.id) { file in
         CardPicture(pictures: window.pictures, project: project, attachment: file)
       }

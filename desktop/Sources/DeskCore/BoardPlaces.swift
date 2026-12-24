@@ -49,7 +49,9 @@ struct Reading {
     changing.formIntersection(ids)
     texts = texts.filter { ids.contains($0.key) }
     // The bar's own begins with the "/".
-    fields = fields.filter { $0.key.hasPrefix("/") || ids.contains(String($0.key.prefix { $0 != "/" })) }
+    fields = fields.filter { name, _ in
+      name.hasPrefix("/") || ids.contains(name.split(separator: "/").dropLast().joined(separator: "/"))
+    }
   }
 }
 

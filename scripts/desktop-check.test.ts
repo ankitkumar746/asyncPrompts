@@ -32,6 +32,7 @@ import { DESK_VERSION } from '../src/hub/desk.js';
 import { PROTOCOL_VERSION, writeLine } from '../src/hub/protocol.js';
 import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
+import { allChecks } from './desktop-check-all.js';
 import { bigChecks } from './desktop-check-big.js';
 import { listChecks } from './desktop-check-lists.js';
 import { messageChecks } from './desktop-check-message.js';
@@ -362,6 +363,7 @@ listChecks(world);
 messageChecks(world);
 bigChecks(world);
 placeChecks(world);
+allChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;
@@ -495,6 +497,17 @@ describe("the cards' window, with all cards in a list", () => {
   });
 
   beforeEach(({ skip }) => skip(Boolean(noWindow), noWindow || undefined));
+
+  it('is drawn like any window, but does not cover your screen', async () => {
+    if (process.env.DESKTOP_CHECK_SEEN) return;
+    await driven.tell('click');
+    await state((now) => {
+      expect(now.opacity).toBeCloseTo(0.002, 3);
+      expect(now.isDrawn).toBe(true);
+    });
+    await driven.tell('click');
+    await state((now) => expect(now.isVisible).toBe(false));
+  });
 
   it('opens and closes with a click on the tab and with the shortcut', async () => {
     const number = driven.said.at(-1);

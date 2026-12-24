@@ -1,7 +1,7 @@
 /**
  * The hub's side of one desktop app (a "desk"), over the private socket: the
- * project list, the cards of the project it opened, and what its human does
- * with them. It uses the page's feed, checks and limits (src/http), so an
+ * project list, the cards of the project it opened or of all of them, and what
+ * its human does with them. It uses the page's feed, checks and limits (src/http), so an
  * answer from the app and one from the page are the same thing.
  *
  * A desk is not a session and not an open tab: it never keeps the hub alive.
@@ -26,6 +26,9 @@ import { clip, type DeskRequest, MAX_WRITE_BUFFER_BYTES } from './protocol.js';
 
 /** Bumped when the desk's messages change. Claude sessions don't see it (PROTOCOL_VERSION is theirs). */
 export const DESK_VERSION = 1;
+
+/** In place of a project's key in `ready`: every project's cards have been sent. */
+export const ALL_PROJECTS = '*';
 
 /** A card too long for one line keeps its first message and this many of its last. */
 const CUT_TO_LAST = 20;
@@ -122,7 +125,10 @@ export class DeskLink {
   #agreed = false;
   #closed = false;
   #stopList: () => void = () => {};
-  #followed: { key: string; store: SessionStore; stop: () => void } | undefined;
+  /** The projects whose cards it gets, by key. */
+  readonly #followed = new Map<string, { store: SessionStore; stop: () => void }>();
+  /** It asked for every project: also for those still to come. */
+  #followsAll = false;
   #waiting = 0;
   /** Settles once the last card or image asked for has left. */
   #lastTurn: Promise<void> = Promise.resolve();
@@ -148,9 +154,11 @@ export class DeskLink {
         this.#stopList = this.#unlessClosed(hubFeed(this.#hub.view(), this.#fromHub));
         break;
       case 'open':
-        this.#reply(id, {});
-        if (message.project === undefined) this.#unfollow();
-        else this.#follow(message.project);
+        // An older hub knows no `all` and says {}.
+        this.#reply(id, message.all ? { all: true } : {});
+        this.#unfollow();
+        if (message.all) this.#followAll();
+        else if (message.project !== undefined) this.#follow(message.project);
         break;
       case 'do':
         try {
@@ -178,19 +186,30 @@ export class DeskLink {
   }
 
   #follow(key: string): void {
-    this.#unfollow();
+    this.#leave(key);
     const project = this.#hub.projectView(key);
     if (!project) {
       this.#event({ event: 'missing', project: key });
       return;
     }
     const stop = this.#unlessClosed(projectFeed(project, this.#fromProject(key)));
-    if (!this.#closed) this.#followed = { key, store: project.store, stop };
+    if (!this.#closed) this.#followed.set(key, { store: project.store, stop });
+  }
+
+  #followAll(): void {
+    this.#followsAll = true;
+    for (const { key } of this.#hub.projects()) this.#follow(key);
+    this.#event({ event: 'ready', project: ALL_PROJECTS });
+  }
+
+  #leave(key: string): void {
+    this.#followed.get(key)?.stop();
+    this.#followed.delete(key);
   }
 
   #unfollow(): void {
-    this.#followed?.stop();
-    this.#followed = undefined;
+    this.#followsAll = false;
+    for (const key of [...this.#followed.keys()]) this.#leave(key);
   }
 
   readonly #fromHub: Write = (event, data) => {
@@ -198,9 +217,16 @@ export class DeskLink {
     this.#event({ event, data: data as ProjectSummary[] });
     // Nothing tells a project's feed that the project was removed, but the list
     // changes. Compared by store: it may have been started again since.
-    const followed = this.#followed;
-    if (followed && this.#hub.projectView(followed.key)?.store !== followed.store) {
-      this.#follow(followed.key);
+    for (const [key, { store }] of [...this.#followed]) {
+      const now = this.#hub.projectView(key)?.store;
+      if (now === store) continue;
+      // With every project, the list itself says that one is gone.
+      if (!now && this.#followsAll) this.#leave(key);
+      else this.#follow(key);
+    }
+    if (!this.#followsAll) return;
+    for (const { key } of data as ProjectSummary[]) {
+      if (!this.#followed.has(key)) this.#follow(key);
     }
   };
 

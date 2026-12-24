@@ -71,7 +71,7 @@ extension Desk {
 
   /// The Claude sessions open in this project's folder, the one active last first.
   public var recipients: [LiveSession] {
-    projects.first { $0.key == current }?.sessions ?? []
+    projects.first { $0.key == partner }?.sessions ?? []
   }
 
   /// The one you picked, while it is open, or the one active last.
@@ -105,8 +105,8 @@ extension Desk {
 
   /// What you are writing to Claude in this project.
   public var message: String {
-    get { current.map { drafts[$0, Drafts.message].text } ?? "" }
-    set { if let current { drafts[current, Drafts.message].text = newValue } }
+    get { partner.map { drafts[$0, Drafts.message].text } ?? "" }
+    set { if let partner { drafts[partner, Drafts.message].text = newValue } }
   }
 
   public var isSendingMessage: Bool { isSending(Drafts.message) }
@@ -146,7 +146,7 @@ extension Desk {
     for (start, next) in zip(starts, starts.dropFirst().map(Optional.some) + [nil]) {
       let end = next.map { messages[$0].at } ?? .max
       let posted = (needs + working + resolved).filter {
-        ($0.createdAt ?? 0) >= messages[start].at && ($0.createdAt ?? 0) < end
+        project(of: $0.id) == partner && ($0.createdAt ?? 0) >= messages[start].at && ($0.createdAt ?? 0) < end
       }
       if !posted.isEmpty { found[messages[(next ?? messages.endIndex) - 1].seq] = posted }
     }
@@ -157,12 +157,12 @@ extension Desk {
     prompts.flatMap(\.thread).filter { $0.author == .agent }.map(\.seq).max() ?? 0
   }
 
-  public var hasNewReply: Bool { current.map { lastReply > seen[$0, default: 0] } ?? false }
+  public var hasNewReply: Bool { partner.map { lastReply > seen[$0, default: 0] } ?? false }
 
   /// You have the messages in front of you.
   public func sawReplies() {
-    guard let current, hasNewReply else { return }
-    seen[current] = lastReply
+    guard let partner, hasNewReply else { return }
+    seen[partner] = lastReply
     onSeen(seen)
   }
 }

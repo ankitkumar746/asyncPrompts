@@ -89,8 +89,13 @@ const projectKeySchema = z.string().regex(PROJECT_KEY);
  */
 const deskRequests = [
   z.object({ t: z.literal('desk'), id, desk: z.number().int() }),
-  /** Without a project: none is shown now. */
-  z.object({ t: z.literal('open'), id, project: projectKeySchema.optional() }),
+  /** `all`: every project's cards. Without it and a project: none is shown now. */
+  z.object({
+    t: z.literal('open'),
+    id,
+    project: projectKeySchema.optional(),
+    all: z.literal(true).optional(),
+  }),
   z.object({ t: z.literal('do'), id, project: projectKeySchema, action: z.unknown() }),
 ] as const;
 

@@ -128,7 +128,7 @@ struct AnswerArea: View {
   }
 
   @ViewBuilder private var waiting: some View {
-    if let wait = item.waitNote(desk.session) {
+    if let wait = item.waitNote(desk.session(of: item.id)) {
       Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
     }
   }

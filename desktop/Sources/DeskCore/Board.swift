@@ -18,6 +18,12 @@ import Observation
     self.arrangement = arrangement
     home = arrangement
     self.browse = browse
+    desk.findFront = { [weak self] in
+      guard let self else { return nil }
+      // `self`: without it these are what the board began with.
+      let front = self.arrangement == .stack ? slots.first?.item.id : inUse
+      return front.flatMap(self.desk.project)
+    }
   }
 
   // MARK: the stack (see BoardStack.swift)
@@ -169,10 +175,10 @@ import Observation
   }
 
   private func take(_ event: HubEvent) {
-    if case .card(desk.current, let item) = event {
-      let waited = desk.status(of: item.id) == .needsHuman
+    if case .card(let project, let item) = event, let id = desk.id(of: item.id, in: project) {
+      let waited = desk.status(of: id) == .needsHuman
       desk.apply(event)
-      if waited, desk.status(of: item.id) != .needsHuman { hasMovedOn(item.id) }
+      if waited, desk.status(of: id) != .needsHuman { hasMovedOn(id) }
     } else {
       desk.apply(event)
     }
@@ -450,12 +456,15 @@ import Observation
     if let address = LinkAddress(link) { webTrouble[id] = trouble(opening: address.url) }
   }
 
-  /// Opens the project's web page in the browser.
+  /// Opens the web page of the card's project in the browser. From the headline that
+  /// is the project of the first card that only the page can show.
   public func openWebPage(from id: String) async {
-    guard let project = desk.current else { return }
+    let shown = desk.current
+    let card = id == Self.headline ? desk.notShown.min() : id
+    guard let project = card.flatMap(desk.project) ?? desk.partner else { return }
     webTrouble[id] = nil
     let trouble = await openPage(of: project)
-    if project == desk.current { webTrouble[id] = trouble }
+    if shown == desk.current { webTrouble[id] = trouble }
   }
 
   /// Opens an address in the browser; says why that did not work, or nil.

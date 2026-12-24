@@ -18,6 +18,10 @@ export interface Draft {
 export interface AppState {
   isOpen: boolean;
   isVisible: boolean;
+  /** How much of it you see: next to nothing, so a check doesn't cover your screen. */
+  opacity: number;
+  /** Whether macOS draws it, as it does for a window you see. */
+  isDrawn: boolean;
   arrangement: 'stack' | 'all';
   /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
   stack: string[];
@@ -37,6 +41,8 @@ export interface AppState {
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
+  /** The project a message goes to. */
+  partner?: string;
   /** The title, then what stands under it or in place of the cards. */
   headline: string[];
   /** The cards in the list, by the title of their section. */

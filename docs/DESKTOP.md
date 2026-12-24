@@ -29,6 +29,7 @@ same cards.
 | ----------------------------- | ------------------------------------------------------------------------- |
 | Open or close it              | click the tab at the right edge of the screen, or press ⌃⌥Space           |
 | Go to another project         | the folder menu in the bar                                                |
+| See cards from every project  | **All** in the bar, with P1, P2 or P3: with none of them it shows nothing |
 | Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |
 | Pick an option                | in the stack: its number                                                  |
 | Change an answer              | "Change" beside "You picked: …"                                           |
@@ -46,7 +47,11 @@ same cards.
 | Quit                          | right-click the tab; open it again from `~/Applications`                  |
 
 What you write is kept until you send it or the card is closed, also when you close the
-window or quit.
+window or quit. The window also opens again where you left it: the same card, its details
+open, scrolled to the same line. That lasts until you quit.
+
+With **All** on, each card names its project, and your answer goes there. "Message Claude"
+goes to the project of the card in front.
 
 "Message Claude" also says whether a Claude session in that folder hears you: a green dot
 when it does, an amber one while it is busy (it gets your message when it finishes), and

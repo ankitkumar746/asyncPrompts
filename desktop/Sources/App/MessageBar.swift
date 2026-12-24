@@ -85,6 +85,8 @@ struct MessageBar: View {
     .accessibilityElement(children: .contain).accessibilityLabel("Message Claude")
   }
 
+  private var project: String? { desk.projects.first { $0.key == desk.partner }?.name }
+
   private var arrow: some View {
     Button {
       window.showsMessages.toggle()
@@ -111,6 +113,9 @@ struct MessageBar: View {
     let label = HStack(spacing: 7) {
       ReachMark(reach: desk.reach)
       Text(verbatim: desk.name(of: session) + (isLatest && !isOnly ? " · latest" : ""))
+      if desk.isAll, let project {
+        Text(verbatim: "· " + project).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
+      }
       if !isOnly { Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold)) }
     }
     .font(Type.ui(13.5, 600)).fixedSize().padding(.horizontal, 12).frame(height: 34)
@@ -182,7 +187,7 @@ private struct MessageList: View {
   var body: some View {
     let all = desk.messages
     let shown = showsAll.wrappedValue ? all[...] : all.suffix(Self.recent)
-    let name = desk.projects.first { $0.key == desk.current }?.name
+    let name = desk.projects.first { $0.key == desk.partner }?.name
     VStack(alignment: .leading, spacing: 0) {
       HStack {
         Text(verbatim: "Your messages" + (name.map { " · " + $0 } ?? "")).font(Type.ui(15, 600))

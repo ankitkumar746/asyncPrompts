@@ -242,7 +242,8 @@ final class StackStage: Stage {
     }
     for item in behind where lines[item.id] == nil {
       lines[item.id] = Snapshot(
-        CardLine(item: item, width: width), scale: scale, spare: motion.spare)
+        CardLine(item: item, from: window.board.desk.projectName(of: item.id), width: width),
+        scale: scale, spare: motion.spare)
     }
     return lines
   }

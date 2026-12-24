@@ -161,9 +161,10 @@ private struct FoldedCard: View {
   }
 }
 
-/// The card's kind and priority.
+/// The card's kind and priority, and its project while every one is shown.
 struct Tags: View {
   let item: Item
+  @Environment(WindowParts.self) private var window
 
   static func meaning(of priority: Int) -> String {
     switch priority {
@@ -175,6 +176,15 @@ struct Tags: View {
 
   var body: some View {
     HStack(spacing: 8) {
+      if let project = window.board.desk.projectName(of: item.id) {
+        Label {
+          Text(verbatim: project).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+        } icon: {
+          Image(systemName: "folder")
+        }
+        .labelStyle(.titleAndIcon).font(Type.mono(12.5)).foregroundStyle(Type.ink2)
+        .accessibilityLabel(Text(verbatim: "Project \(project)"))
+      }
       Text(verbatim: item.kindName).font(Type.ui(13)).foregroundStyle(Type.ink2)
         .padding(.horizontal, 10).padding(.vertical, 3)
         .overlay(Capsule().strokeBorder(Type.strong))

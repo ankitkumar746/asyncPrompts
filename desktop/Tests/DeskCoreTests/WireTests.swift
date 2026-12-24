@@ -45,6 +45,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case .cards(_, let ids): #expect(try lost(data, ids, part: "data") == [])
     case .card(_, let item): #expect(try lost(data, item, part: "data") == [])
     case .cardUnreadable: Issue.record("\(name) can't be read")
+    case .ready(Desk.all): #expect(name == "event-ready-all")
     case .ready(let project): #expect(name == "event-ready" && !project.isEmpty)
     case .missing(let project): #expect(name == "event-missing" && project == "gone")
     }
@@ -175,6 +176,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case "request-newer-desk": return .desk(id: id, version: 999)
     case "request-desk": return .desk(id: id, version: deskVersion)
     case "request-open": return .open(id: id, project: shop)
+    case "request-open-all": return .open(id: id, project: Desk.all)
     case "request-open-missing": return .open(id: id, project: "gone")
     case "request-reply":
       return act(

@@ -9,6 +9,9 @@ import Observation
   public private(set) var isLoaded = false
   /// The project shown last, also before the app was started.
   public private(set) var last: String?
+  /// "All" is on: the cards of every project. Off when the app starts, because no
+  /// priority is chosen then, and nothing would show.
+  public private(set) var showsAll = false
 
   @ObservationIgnored private let board: Board
   private var desk: Desk { board.desk }
@@ -52,7 +55,15 @@ import Observation
     onLeave?()
   }
 
+  /// Every project at once, or the one shown last again.
+  public func showAll(_ isOn: Bool) {
+    guard isOn != showsAll else { return }
+    showsAll = isOn
+    if isOpen { choose() }
+  }
+
   public func show(_ project: String) {
+    showsAll = false
     if project != desk.current { switchTo(project) }
   }
 
@@ -62,14 +73,16 @@ import Observation
   private func switchTo(_ project: String?) {
     isLoaded = false
     board.forget()
+    if let project, project != Desk.all { last = project }
+    desk.home = last
     desk.current = project
     board.recall()
-    if let project { last = project }
     follow(project)
   }
 
   /// The one shown last, else the first with a waiting card, else the first.
   private func choose() {
+    if showsAll { return switchTo(Desk.all) }
     let known = desk.projects.filter { !missing.contains($0.key) }
     let readable = known.filter { !$0.unreadable }
     let projects = readable.isEmpty ? known : readable

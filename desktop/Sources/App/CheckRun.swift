@@ -150,13 +150,16 @@ final class CheckRun {
       // As when too much was on its way; the hub is asked for the rest at once.
       item.isBrief = true
       item.options = nil
-      desk.current.map { board.apply(.card(project: $0, item)) }
+      guard let project = desk.project(of: item.id) else { return "none" }
+      item.id = item.id.split(separator: "/").last.map(String.init) ?? item.id
+      board.apply(.card(project: project, item))
     case ("watch memory", _):
       _ = memory?.end()
       memory = MemoryWatch()
     case ("most memory", _):
       defer { memory = nil }
       return String(memory?.end() ?? 0)
+    case ("all", _): app.window.parts?.showAll(order.text != "off")
     case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
@@ -330,6 +333,9 @@ final class CheckRun {
   private struct State: Encodable {
     var isOpen: Bool
     var isVisible: Bool
+    /// How much of it you see, and whether macOS draws it.
+    var opacity: CGFloat
+    var isDrawn: Bool
     var arrangement: String
     /// The cards of the stack that can be seen, as `id role`.
     var stack: [String]
@@ -350,6 +356,8 @@ final class CheckRun {
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
+    /// The project your messages go to.
+    var partner: String?
     var headline: [String]
     /// The cards in the list, by the title of their section.
     var sections: [String: [String]]
@@ -441,6 +449,8 @@ final class CheckRun {
     let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
+      opacity: app.window.panel?.alphaValue ?? 0,
+      isDrawn: app.window.panel?.occlusionState.contains(.visible) == true,
       arrangement: board.arrangement.rawValue,
       stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
       isMoving: app.window.parts?.isTurning == true,
@@ -455,7 +465,8 @@ final class CheckRun {
       flightTop: app.window.panel?.motion?.flightTop,
       flightHeight: app.window.panel?.motion?.flightHeight,
       window: app.window.panel?.windowNumber,
-      project: desk.projects.first { $0.key == desk.current }?.name,
+      project: desk.isAll ? "All projects" : desk.projects.first { $0.key == desk.current }?.name,
+      partner: desk.projects.first { $0.key == desk.partner }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
       sections: Dictionary(
         uniqueKeysWithValues: board.sections.map { ($0.title, $0.items.map(\.id)) }),

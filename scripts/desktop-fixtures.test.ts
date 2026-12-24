@@ -206,6 +206,8 @@ beforeAll(async () => {
 
   link = newLink();
   await link.handle({ t: 'desk', id: 0, desk: 1 });
+  const all = await ask('open-all', { t: 'open', all: true });
+  keep('event-ready-all', all.at(-1));
   const [missing] = await ask('open-missing', { t: 'open', project: 'gone' });
   keep('event-missing', missing);
   link.close();

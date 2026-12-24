@@ -349,6 +349,59 @@ describe('what a desk is sent', () => {
     expect(listeners()).toBe(3);
   });
 
+  it('every project can be followed at once, also one that starts later', async () => {
+    await serve();
+    const first = await project(question('a'));
+    const second = await project(question('b'));
+    const app = await desk();
+    await app.open(first.key);
+    app.events.length = 0;
+    expect(resultOf(await app.ask({ t: 'open', all: true }))).toEqual({ all: true });
+    const isReady = (key: string) =>
+      app.events.some((e) => e.event === 'ready' && e.project === key);
+    await until(() => isReady('*'));
+    expect(app.events.at(-1)).toEqual({ t: 'event', event: 'ready', project: '*' });
+    expect(app.cards(first.key)).toMatchObject([{ id: 'a' }]);
+    expect(app.cards(second.key)).toMatchObject([{ id: 'b' }]);
+
+    second.store.humanReply('b', { text: 'seen' });
+    await until(() => app.cards(second.key).length === 2);
+    const third = await project(question('c'));
+    await until(() => isReady(third.key));
+    expect(app.cards(third.key)).toMatchObject([{ id: 'c' }]);
+
+    // One that is removed only leaves the list.
+    hub.removeProject(first.key);
+    await until(() => {
+      const last = app.events.findLast((e) => e.event === 'projects');
+      return last?.event === 'projects' && !last.data.some((p) => p.key === first.key);
+    });
+    expect(app.names()).not.toContain('missing');
+    expect(app.cards(first.key)).toHaveLength(1);
+
+    // Opening one of them stops the others.
+    await app.open(second.key);
+    app.events.length = 0;
+    third.store.humanReply('c', { text: 'unseen' });
+    second.store.humanReply('b', { text: 'seen too' });
+    await until(() => app.cards(second.key).length === 1);
+    expect(app.cards(third.key)).toEqual([]);
+  });
+
+  it('a desk that followed every project leaves no listener', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const listeners = countListeners(key);
+    const app = await desk();
+    app.send({ t: 'open', all: true });
+    await until(() => listeners() === 3);
+    // Asked again, as after "Load the cards again".
+    expect(resultOf(await app.ask({ t: 'open', all: true }))).toEqual({ all: true });
+    expect(listeners()).toBe(3);
+    await app.ask({ t: 'open' });
+    expect(listeners()).toBe(1);
+  });
+
   it('a removed project sends missing', async () => {
     await serve();
     const { key } = await project(question('a'));

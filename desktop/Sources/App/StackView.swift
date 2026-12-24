@@ -77,7 +77,7 @@ private struct CardBehind: View {
           (slot.role == .edge ? Type.sunken : Type.paper)
             .shadow(.drop(color: .black.opacity(0.16), radius: 4)))
       if slot.role == .line {
-        CardLine(item: slot.item, width: width).modifier(OnScreen(id: slot.item.id))
+        CardLine(item: slot.item, from: window.board.desk.projectName(of: slot.item.id), width: width).modifier(OnScreen(id: slot.item.id))
           .transition(.opacity)
       }
     }
@@ -89,10 +89,13 @@ private struct CardBehind: View {
 /// What can be read of a card behind.
 struct CardLine: View {
   let item: Item
+  /// Its project, while every one is shown.
+  let from: String?
   let width: CGFloat
 
   var body: some View {
     HStack {
+      if let from { Text(verbatim: from).font(Type.mono(12)).foregroundStyle(Type.ink3).lineLimit(1) }
       Text(verbatim: item.shownTitle).lineLimit(1)
       Spacer()
       if item.isNewFromClaude { Text(verbatim: item.standing).foregroundStyle(Type.blue) }

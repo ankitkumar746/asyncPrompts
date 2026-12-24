@@ -7,15 +7,18 @@ public enum InfoSpot: Hashable, Sendable {
   /// 0 stands for cards without one.
   case priority(Int)
   case working, resolved, quit
+  /// The cards of every project.
+  case all
   /// The button for a message to Claude. What the session does is said with it.
   case message
 
-  public static let all: [InfoSpot] =
-    [.project, .working, .resolved, .quit, .message] + (0...3).map(InfoSpot.priority)
+  public static let every: [InfoSpot] =
+    [.project, .all, .working, .resolved, .quit, .message] + (0...3).map(InfoSpot.priority)
 
   public var words: String {
     switch self {
     case .project: "Project"
+    case .all: "Cards from All Projects"
     case .priority(1): "Highest Priority"
     case .priority(2): "Medium Priority"
     case .priority(3): "Low Priority"
@@ -36,7 +39,7 @@ public enum InfoBox {
     at pointer: CGPoint?, in places: [InfoSpot: CGRect], shown: InfoSpot?, box: CGRect?
   ) -> InfoSpot? {
     guard let pointer else { return nil }
-    if let spot = InfoSpot.all.first(where: { places[$0]?.contains(pointer) == true }) {
+    if let spot = InfoSpot.every.first(where: { places[$0]?.contains(pointer) == true }) {
       return spot
     }
     guard shown == .project, let box, let button = places[.project] else { return nil }

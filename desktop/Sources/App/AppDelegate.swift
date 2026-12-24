@@ -34,7 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) { project in
       link.open(project)
-      if let project { UserDefaults.standard.set(project, forKey: Self.lastProject) }
+      if let project, project != Desk.all {
+        UserDefaults.standard.set(project, forKey: Self.lastProject)
+      }
     }
     pictures = Pictures(hub: link)
     window = CardsWindow(board, visit: visit, pictures: pictures, isChecking: isChecking)
@@ -60,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     model.onEvent = { [weak self] in self?.visit.apply($0) }
     show(model.status)
     placeTab()
+    tab.alphaValue = window.opacity
     tab.orderFrontRegardless()
     NotificationCenter.default.addObserver(
       self, selector: #selector(screensChanged),

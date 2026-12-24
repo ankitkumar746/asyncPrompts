@@ -39,6 +39,7 @@ struct Asked: Decodable, Equatable {
   var id: Int
   var desk: Int?
   var project: String?
+  var all: Bool?
   var action: Action?
 }
 

@@ -41,6 +41,14 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     self.isChecking = isChecking
   }
 
+  /// The app's own check must not cover your screen. Its windows are there all the
+  /// same, so macOS draws and times them as ever, which it doesn't for hidden ones;
+  /// they change no pixel by a whole step. `DESKTOP_CHECK_SEEN=1` shows them.
+  var opacity: CGFloat {
+    let isSeen = !isChecking || ProcessInfo.processInfo.environment["DESKTOP_CHECK_SEEN"] != nil
+    return isSeen ? 1 : 0.002
+  }
+
   func toggle() { visit.isOpen ? close() : open() }
 
   func open() {
@@ -56,7 +64,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     if !isChecking { panel.makeKey() }
     // macOS puts the cursor in the first field; you have not chosen that card.
     panel.makeFirstResponder(nil)
-    fade(panel, to: 1, in: 0.16)
+    fade(panel, to: opacity, in: 0.16)
   }
 
   func close() {
@@ -88,6 +96,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     board.leaveList()
     board.findListPlace = nil
     parts?.stopGoingBack()
+    parts?.stopWriting()
     parts?.sight.end()
     stage?.cleared()
     parts?.tips.hide()

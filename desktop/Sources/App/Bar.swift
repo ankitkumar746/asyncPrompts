@@ -2,7 +2,7 @@ import AppKit
 import DeskCore
 import SwiftUI
 
-/// The glass bar: the project, the priorities to show, the stack or the list, and Quit.
+/// The glass bar: the project or all of them, the priorities to show, the stack or the list, and Quit.
 struct Bar: View {
   let desk: Desk
   let width: CGFloat
@@ -13,8 +13,12 @@ struct Bar: View {
       Text(verbatim: "asyncPrompts").font(Type.serif(20, 500, italic: true)).fixedSize()
       ProjectButton(desk: desk)
       Spacer(minLength: 0)
-      HStack(spacing: 0) { ForEach([1, 2, 3, 0], id: \.self, content: priority) }
-        .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
+      HStack(spacing: 0) {
+        all
+        Color.white.opacity(0.24).frame(width: 1, height: 16).padding(.horizontal, 3)
+        ForEach([1, 2, 3, 0], id: \.self, content: priority)
+      }
+      .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
       HStack(spacing: 0) {
         arrangement("Stack", .stack)
         arrangement("All cards", .all)
@@ -30,6 +34,12 @@ struct Bar: View {
     }
     .foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 8)
     .frame(width: width, height: 52).background(Glass())
+  }
+
+  /// Goes with the priorities: their cards from every project.
+  private var all: some View {
+    pill("All", isOn: window.visit.showsAll) { window.showAll(!window.visit.showsAll) }
+      .spot(.info(.all), in: window).accessibilityLabel("Cards from all projects")
   }
 
   private func priority(_ level: Int) -> some View {
@@ -62,7 +72,10 @@ private struct ProjectButton: View {
   let desk: Desk
   @Environment(WindowParts.self) private var window
 
-  private var name: String { desk.projects.first { $0.key == desk.current }?.name ?? "No project" }
+  private var name: String {
+    if window.visit.showsAll { return "All projects" }
+    return desk.projects.first { $0.key == desk.current }?.name ?? "No project"
+  }
 
   var body: some View {
     Button {

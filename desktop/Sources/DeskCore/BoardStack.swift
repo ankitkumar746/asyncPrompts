@@ -118,7 +118,9 @@ extension Board {
   /// Shows this card wherever it is now, and open.
   public func find(_ id: String) {
     guard let item = card(id) else { return }
-    if !desk.shows(item) { desk.filter = [] }
+    if !desk.shows(item) {
+      if desk.isAll { desk.filter.insert(item.shownPriority ?? 0) } else { desk.filter = [] }
+    }
     if desk.needs.contains(where: { $0.id == id }) {
       goBack()
       if arrangement == .stack { return bring(id) }
