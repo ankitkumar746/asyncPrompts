@@ -319,16 +319,10 @@ final class CheckRun {
 
   /// Puts the cursor in the first field that shows this hint.
   private func focus(hint: String) -> Bool {
-    func find(in view: NSView) -> NSTextField? {
-      if let field = view as? NSTextField, field.isEditable, field.accessibilityHint(is: hint) {
-        return field
-      }
-      return view.subviews.lazy.compactMap(find).first
-    }
-    guard let panel = app.window.panel, let field = panel.contentView.flatMap(find) else {
-      return false
-    }
-    return panel.makeFirstResponder(field)
+    guard let panel = app.window.panel,
+      let field = panel.fields.first(where: { $0.field.hint == hint })
+    else { return false }
+    return panel.makeFirstResponder(field.field)
   }
 
   // MARK: what the app knows and costs
@@ -362,6 +356,11 @@ final class CheckRun {
     /// The one Command+Return would send.
     var marked: String?
     var hasCursor: Bool
+    /// Each field in the window, by its hint: where what is selected begins and
+    /// ends, how far it is scrolled, and its place and size.
+    var fields: [String: [Double]]
+    /// Cards whose details are open.
+    var details: [String]
     var cardsHeard: Int
     /// How far down the list is, in points.
     var scrolled: Double
@@ -460,8 +459,19 @@ final class CheckRun {
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
       sections: Dictionary(
         uniqueKeysWithValues: board.sections.map { ($0.title, $0.items.map(\.id)) }),
-      marked: board.marked, hasCursor: app.window.panel?.firstResponder is NSTextView,
-      cardsHeard: cardsHeard,
+      marked: board.marked, hasCursor: app.window.panel?.firstResponder is FieldText,
+      fields: Dictionary(
+        (app.window.panel?.fields ?? []).map { field in
+          let selected = field.field.selectedRange()
+          var place = field.convert(field.bounds, to: nil)
+          place.origin.y = (app.window.panel?.frame.height ?? 0) - place.maxY
+          return (
+            field.field.hint,
+            [Double(selected.location), Double(selected.location + selected.length)]
+              + [Double(field.contentView.bounds.minY)] + corners(place)
+          )
+        }, uniquingKeysWith: { first, _ in first }),
+      details: cards.map(\.id).filter(board.hasDetailsOpen), cardsHeard: cardsHeard,
       scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
       namedLink: app.window.parts?.namedLink?.url.absoluteString,
       picture: parts?.places.first {
@@ -533,11 +543,5 @@ final class CheckRun {
       }
     }
     return result == 0 ? Double(used.ri_instructions) / 1e6 : -1
-  }
-}
-
-extension NSTextField {
-  fileprivate func accessibilityHint(is hint: String) -> Bool {
-    placeholderString == hint || placeholderAttributedString?.string == hint
   }
 }

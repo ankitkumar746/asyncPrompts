@@ -50,8 +50,12 @@ struct MessageBar: View {
   /// How tall your messages may get.
   let room: CGFloat
   @Environment(WindowParts.self) private var window
-  @Environment(\.isPicture) private var isPicture
-  @FocusState private var isInField: Bool
+  /// Each asks for the cursor.
+  private let calls = State(initialValue: 1)
+
+  init(desk: Desk, width: CGFloat, room: CGFloat) {
+    (self.desk, self.width, self.room) = (desk, width, room)
+  }
 
   var body: some View {
     VStack(spacing: 8) {
@@ -75,9 +79,8 @@ struct MessageBar: View {
       if window.isPicking { sessions.offset(x: -96, y: -58) }
     }
     .spot(.bar, in: window)
-    .onAppear { isInField = true }
     // Another project, or the list of messages: the cursor stays in the field.
-    .onChange(of: window.showsMessages) { isInField = true }
+    .onChange(of: window.showsMessages) { calls.wrappedValue += 1 }
     .onChange(of: desk.hasNewReply) { if window.showsMessages { desk.sawReplies() } }
     .accessibilityElement(children: .contain).accessibilityLabel("Message Claude")
   }
@@ -97,19 +100,9 @@ struct MessageBar: View {
   }
 
   private var field: some View {
-    let hint = desk.messages.isEmpty ? "Message Claude…" : "Reply, or send something new…"
-    return Group {
-      if isPicture {
-        Text(verbatim: desk.message.isEmpty ? hint : desk.message).lineLimit(5)
-          .opacity(desk.message.isEmpty ? 0.7 : 1).frame(maxWidth: .infinity, alignment: .leading)
-      } else {
-        TextField(text: Bindable(desk).message, axis: .vertical) {
-          Text(verbatim: hint).foregroundStyle(.white.opacity(0.7))
-        }
-        .textFieldStyle(.plain).lineLimit(1...5).focused($isInField).tint(.white)
-      }
-    }
-    .font(Type.ui(16))
+    TextBox(
+      hint: desk.messages.isEmpty ? "Message Claude…" : "Reply, or send something new…",
+      text: Bindable(desk).message, look: .dark, name: "/message", calls: calls.wrappedValue)
   }
 
   private func chip(_ session: LiveSession) -> some View {
@@ -146,7 +139,7 @@ struct MessageBar: View {
         Button {
           desk.pickRecipient(session.id)
           window.isPicking = false
-          isInField = true
+          calls.wrappedValue += 1
         } label: {
           VStack(alignment: .leading, spacing: 1) {
             Text(verbatim: desk.name(of: session)).font(Type.ui(15, 600))

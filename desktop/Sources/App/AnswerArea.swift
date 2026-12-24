@@ -10,12 +10,17 @@ struct AnswerArea: View {
   let style: CardBody.Style
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
-  @FocusState private var field: Field?
   private let rule = State(initialValue: Rule())
+  /// Each asks for the cursor.
+  private let calls = State(initialValue: [Field: Int]())
 
-  fileprivate enum Field { case other, note }
+  private enum Field: String { case other, note }
   /// Not shown, so a change draws nothing again.
-  private final class Rule { var press = PressRule() }
+  private final class Rule {
+    var press = PressRule()
+    /// The field with the cursor.
+    var field: Field?
+  }
   private enum Buttons { case send, keepOpen, agree }
 
   private var board: Board { window.board }
@@ -28,9 +33,6 @@ struct AnswerArea: View {
         below(draft, optionsChanged: optionsChanged)
       }
     }
-    .onChange(of: field) {
-      if field == nil { board.leave(item.id) } else { board.enter(item.id) }
-    }
     // Resolved by someone else, or scrolled away: the cursor went with it.
     .onDisappear { if !isPicture { board.leave(item.id) } }
   }
@@ -42,14 +44,20 @@ struct AnswerArea: View {
     return FitColumn {
       if style == .listed {
         // Beside the text, not in it, so a long text can't hide the options.
-        Scroller(most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
+        Scroller(
+          most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) },
+          keeper: window.keeper(of: item.id, .list)
+        ) {
           CardText(item: item)
         }
         .padding(.bottom, isOpen ? 12 : 0)
         if isOpen { choices(draft).padding(.bottom, 12) }
       } else {
         ScrollViewReader { text in
-          Scroller(isFull: isLong, onScroll: { board.reads(item.id, $0) }) {
+          Scroller(
+            isFull: isLong, onScroll: { board.reads(item.id, $0) },
+            keeper: window.keeper(of: item.id, board.big?.id == item.id ? .big : .stack)
+          ) {
             VStack(alignment: .leading, spacing: 12) {
               CardText(item: item)
               if isOpen { choices(draft) }
@@ -126,16 +134,9 @@ struct AnswerArea: View {
   }
 
   private func note(_ draft: Draft) -> some View {
-    AnswerField(
-      hint: item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…",
-      text: Binding {
-        draft.text
-      } set: {
-        board.write($0, on: item)
-      },
-      lines: style == .beside ? 4...12 : 1...5
-    )
-    .focused($field, equals: .note)
+    let hint = item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…"
+    let text = Binding { draft.text } set: { board.write($0, on: item) }
+    return box(.note, hint: hint, text: text, lines: style == .beside ? 4...12 : 1...5)
     .padding(.horizontal, 14).padding(.vertical, 11)
     .background(Type.field, in: .rect(cornerRadius: 11))
     .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
@@ -158,8 +159,27 @@ struct AnswerArea: View {
 
   private func click(into field: Field) -> some Gesture {
     TapGesture().onEnded {
-      self.field = field
+      calls.wrappedValue[field, default: 0] += 1
       board.use(item.id)
+    }
+  }
+
+  private func box(
+    _ field: Field, hint: String, text: Binding<String>, lines: ClosedRange<Int> = 1...5
+  ) -> TextBox {
+    TextBox(
+      hint: hint, text: text, lines: lines, name: "\(item.id)/\(field.rawValue)",
+      calls: calls.wrappedValue[field, default: 0], onClick: { board.use(item.id) }
+    ) { hasCursor in
+      let rule = rule.wrappedValue
+      if hasCursor {
+        rule.field = field
+        board.enter(item.id)
+      } else if rule.field == field {
+        rule.field = nil
+        // It may only be on its way to the card's other field.
+        Task { if rule.field == nil { board.leave(item.id) } }
+      }
     }
   }
 
@@ -198,15 +218,11 @@ struct AnswerArea: View {
         .contentShape(.rect)
       }
       .accessibilityAddTraits(isOn ? .isSelected : [])
-      AnswerField(
-        hint: "Something else…",
-        text: Binding {
-          draft.other
-        } set: {
-          board.writeOther($0, on: item)
-        }
+      box(
+        .other, hint: "Something else…",
+        text: Binding { draft.other } set: { board.writeOther($0, on: item) }
       )
-      .focused($field, equals: .other).simultaneousGesture(click(into: .other))
+      .simultaneousGesture(click(into: .other))
     }
     .modifier(OptionBox(isOn: isOn))
   }
@@ -339,30 +355,6 @@ private struct OptionMark: View {
       }
     }
     .frame(width: 17, height: 17).accessibilityHidden(true)
-  }
-}
-
-/// A text field that grows with its text. Return makes a new line (`WindowKey`).
-private struct AnswerField: View {
-  let hint: String
-  let text: Binding<String>
-  /// How many lines it is tall, at least and at most.
-  var lines = 1...5
-  @Environment(\.isPicture) private var isPicture
-
-  var body: some View {
-    Group {
-      if isPicture {
-        let words = text.wrappedValue
-        Text(verbatim: words.isEmpty ? hint : words)
-          .foregroundStyle(words.isEmpty ? Type.ink3 : Type.ink).lineLimit(lines)
-          .frame(maxWidth: .infinity, alignment: .leading)
-      } else {
-        TextField(text: text, axis: .vertical) { Text(verbatim: hint) }
-          .textFieldStyle(.plain).lineLimit(lines)
-      }
-    }
-    .font(Type.ui(16))
   }
 }
 

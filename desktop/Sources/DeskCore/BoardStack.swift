@@ -72,6 +72,7 @@ extension Board {
 
   public func show(_ arrangement: Arrangement) {
     guard arrangement != self.arrangement else { return }
+    leaveList()
     grown = nil
     restack(.left) { letGoOfAll { _ in true } }
     self.arrangement = arrangement
@@ -165,6 +166,8 @@ extension Board {
         keys.cardCame(at: .now, whileWriting: false)
       }
     } else {
+      // The next time it comes forward it is new to you.
+      if let front { reads(front, at: 0, in: .stack) }
       switch cause {
       case .flip, .bring: keys = KeyRule()
       case .sent: keys.cardCame(at: .now, whileWriting: false)

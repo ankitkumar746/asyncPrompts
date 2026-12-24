@@ -63,6 +63,7 @@ import Observation
     isLoaded = false
     board.forget()
     desk.current = project
+    board.recall()
     if let project { last = project }
     follow(project)
   }

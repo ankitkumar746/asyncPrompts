@@ -67,7 +67,6 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     parts?.sight.isHidden = true
     parts?.isChoosing = false
     parts?.stopWriting()
-    board.shrink()
     parts?.enlarged = nil
     parts?.tips.hide()
     visit.close()
@@ -86,6 +85,9 @@ final class CardsWindow: NSObject, NSWindowDelegate {
   /// Lets go of the window and every view in it.
   func takeDown() {
     guard let panel else { return }
+    board.leaveList()
+    board.findListPlace = nil
+    parts?.stopGoingBack()
     parts?.sight.end()
     stage?.cleared()
     parts?.tips.hide()
@@ -126,6 +128,8 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     if isChecking { parts.tips.pasteboard = .withUniqueName() }
     let panel = Panel(level: .statusBar)
     parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }
+    parts.moveList = { [weak panel] in panel?.moveList(by: $0) }
+    board.findListPlace = { [weak parts] in parts?.listPlace }
     panel.hasShadow = false
     panel.title = "asyncPrompts"  // for VoiceOver
     if isChecking { panel.pointer = NSPoint(x: -1, y: -1) }

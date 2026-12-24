@@ -192,6 +192,8 @@ extension CardsWindow {
   private func textRoom(at pointer: NSPoint, toward delta: CGFloat) -> CGFloat {
     func isOver(_ view: NSView) -> Bool { view.convert(view.bounds, to: nil).contains(pointer) }
     if let field, isOver(field) { return .infinity }
+    // So does one whose text does not fit, also when the cursor is elsewhere.
+    if panel?.fields.contains(where: { $0.canScroll && isOver($0) }) == true { return .infinity }
     guard let panel, panel.canScroll, let list = panel.list, isOver(list) else { return 0 }
     let above = list.contentView.bounds.minY
     let below = panel.overflow - above

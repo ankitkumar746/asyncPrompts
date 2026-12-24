@@ -45,6 +45,11 @@ export interface AppState {
   marked?: string;
   /** A text field has the cursor. */
   hasCursor: boolean;
+  /** Each field in the window, by its hint: where what is selected begins and ends,
+   * how far it is scrolled, then left, top, width and height. */
+  fields: Record<string, number[]>;
+  /** Cards whose details are open. */
+  details: string[];
   /** How often the hub has sent cards since the app started. */
   cardsHeard: number;
   /** How far down the list is, in points. */

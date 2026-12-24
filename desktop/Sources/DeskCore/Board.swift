@@ -38,6 +38,19 @@ import Observation
   /// The card you made big, as long as it is there; see `big`.
   var grown: String?
 
+  // MARK: where you were (see BoardPlaces.swift)
+
+  /// How you left each project.
+  @ObservationIgnored private var readings: [String: Reading] = [:]
+  /// How you left this one, until all its cards have come again.
+  @ObservationIgnored private var left: Reading?
+  @ObservationIgnored var texts: [String: [Reader: CGFloat]] = [:]
+  @ObservationIgnored var lists: [Arrangement: ListPlace] = [:]
+  /// By the card's id, "/" and the field's name; "/message" is the message bar.
+  @ObservationIgnored public var fields: [String: FieldPlace] = [:]
+  /// Says how far down the list in the window is; nil: at its top.
+  @ObservationIgnored public var findListPlace: (() -> ListPlace?)?
+
   // MARK: folding
 
   /// In a list every card is a line until you open it.
@@ -80,8 +93,15 @@ import Observation
   /// don't change that: a long one is built in another way, and would jump.
   public func isLongTalk(_ id: String) -> Bool { longTalks.contains(id) }
 
-  /// Another project is shown, or none.
+  /// Another project is shown, or none. What you opened and where you were comes
+  /// back with `recall`.
   public func forget() {
+    leaveList()
+    if let project = desk.current { readings[project] = reading }
+    left = nil
+    texts = [:]
+    lists = [:]
+    fields = [:]
     unfolded = []
     details = []
     kept = [:]
@@ -98,11 +118,53 @@ import Observation
     stage?.cleared()
   }
 
+  private var reading: Reading {
+    // A card you read in the list is open there, until you leave its text.
+    let open = arrangement == .stack ? unfolded : unfolded.union(holding)
+    return Reading(
+      unfolded: open, details: details, kept: kept, longTalks: longTalks, changing: changing,
+      texts: texts, lists: lists, fields: fields, grown: left?.grown ?? grown,
+      waiting: left?.waiting ?? Set(desk.needs.map(\.id)))
+  }
+
+  /// This project is shown again: all is as you left it.
+  public func recall() {
+    guard let project = desk.current, let reading = readings[project] else { return }
+    unfolded = reading.unfolded
+    details = reading.details
+    kept = reading.kept
+    longTalks = reading.longTalks
+    changing = reading.changing
+    texts = reading.texts
+    lists = reading.lists
+    fields = reading.fields
+    left = reading
+  }
+
+  /// All cards have come, so what is missing is gone.
+  private func settle() {
+    isComplete = true
+    var reading = reading
+    reading.unfolded = unfolded
+    reading.keep(only: Set((desk.needs + desk.working + desk.resolved).map(\.id)))
+    unfolded = reading.unfolded
+    details = reading.details
+    kept = reading.kept
+    longTalks = reading.longTalks
+    changing = reading.changing
+    texts = reading.texts
+    fields = reading.fields
+    guard let left else { return }
+    self.left = nil
+    for id in left.waiting where desk.status(of: id) != .needsHuman { hasMovedOn(id) }
+    grown = left.grown
+  }
+
   /// Passes the event on to the desk.
   public func apply(_ event: HubEvent) {
     restack(.event) {
       take(event)
-      if case .ready(desk.current) = event { isComplete = true }
+      if case .ready(desk.current) = event { settle() }
     }
   }
 

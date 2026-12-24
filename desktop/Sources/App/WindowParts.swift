@@ -40,8 +40,8 @@ import SwiftUI
     case keys
     /// The open message bar, with your messages.
     case bar
-    /// A card in the list.
-    case card(String)
+    /// The list, and a card in it.
+    case list, card(String)
     /// A picture on a card.
     case picture(Pictures.Key)
     /// The one that is enlarged.
@@ -73,6 +73,14 @@ import SwiftUI
   var isPicking = false
   /// The card a message led to, until the list has scrolled there.
   var found: String?
+  /// How many views of each card of the list are there now. `places` also holds
+  /// where the others were.
+  @ObservationIgnored var laidOut: [String: Int] = [:]
+  /// Where the list goes back to, until it is there.
+  @ObservationIgnored var returning: ListPlace?
+  @ObservationIgnored var comingBack: Task<Void, Never>?
+  /// Scrolls the list by so many points.
+  @ObservationIgnored var moveList: (CGFloat) -> Void = { _ in }
   /// The picture that lies over everything else.
   var enlarged: Enlarged?
   /// How often the cards were asked for again; each time a wave runs.
@@ -180,6 +188,7 @@ import SwiftUI
   /// Shows a card that came with a message.
   func find(_ card: String) {
     stopWriting()
+    stopGoingBack()
     board.find(card)
     found = board.arrangement == .stack ? nil : card
   }

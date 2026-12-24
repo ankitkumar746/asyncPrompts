@@ -50,6 +50,12 @@ struct ListView: View {
           list.scrollTo(found, anchor: .top)
           window.found = nil
         }
+        // Not before all cards have come: the list would be too short.
+        .onChange(of: window.visit.isLoaded ? shown : nil, initial: true) {
+          guard window.visit.isLoaded, window.found == nil, let place = window.board.listPlace
+          else { return }
+          window.goBack(to: place) { list.scrollTo($0, anchor: .top) }
+        }
       }
     }
   }
@@ -76,9 +82,13 @@ struct ListView: View {
         window.moves.reaches($1, after: $0, at: .now)
       }
       .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
-      // Another project's card with the same id is another card, and each
-      // list starts at the top.
-      .id(Shown(project: desk.current, arrangement: window.board.arrangement))
+      .spot(.list, in: window)
+      // Another project's card with the same id is another card.
+      .id(shown)
+  }
+
+  private var shown: Shown {
+    Shown(project: desk.current, arrangement: window.board.arrangement)
   }
 
   private func padded(_ list: some View) -> some View {
@@ -111,6 +121,10 @@ struct ListView: View {
   /// before it was opened or folded is put aside, and must not say where.
   private func place(of item: Item, isOpen: Bool) -> some View {
     Color.clear.spot(.card(item.id), in: window) { window.board.isUnfolded(item) == isOpen }
+      .onAppear { if !isPicture { window.laidOut[item.id, default: 0] += 1 } }
+      .onDisappear {
+        if !isPicture { window.laidOut[item.id] = window.laidOut[item.id].flatMap { $0 > 1 ? $0 - 1 : nil } }
+      }
   }
 
   private func heading(_ title: String, _ count: Int) -> some View {

@@ -35,6 +35,7 @@ import { APP, build, entitlements, install, remove, runningCopies } from './desk
 import { bigChecks } from './desktop-check-big.js';
 import { listChecks } from './desktop-check-lists.js';
 import { messageChecks } from './desktop-check-message.js';
+import { placeChecks } from './desktop-check-places.js';
 import { stackChecks, type World } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
 import {
@@ -360,6 +361,7 @@ stackChecks(world);
 listChecks(world);
 messageChecks(world);
 bigChecks(world);
+placeChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
   let driven: DrivenApp;

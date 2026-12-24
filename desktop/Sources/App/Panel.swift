@@ -63,9 +63,27 @@ final class Panel: NSPanel {
     return contentView.flatMap(find)
   }
 
-  /// The first scroll view in a view, or the view itself.
+  /// Those you can write in.
+  var fields: [FieldScroller] {
+    func find(in view: NSView) -> [FieldScroller] {
+      (view as? FieldScroller).map { [$0] } ?? view.subviews.flatMap(find)
+    }
+    return contentView.map(find) ?? []
+  }
+
+  func moveList(by distance: CGFloat) {
+    guard let list, let cards = list.documentView else { return }
+    let seen = list.contentView.bounds
+    let end = max(0, cards.frame.height - seen.height)
+    let place = min(end, max(0, seen.minY + distance))
+    list.contentView.scroll(to: NSPoint(x: seen.minX, y: place))
+    list.reflectScrolledClipView(list.contentView)
+  }
+
+  /// The first scroll view in a view, or the view itself; not one you write in.
   static func scroller(in view: NSView) -> NSScrollView? {
-    (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scroller).first
+    if view is FieldScroller { return nil }
+    return (view as? NSScrollView) ?? view.subviews.lazy.compactMap(scroller).first
   }
 
   override func sendEvent(_ event: NSEvent) {
