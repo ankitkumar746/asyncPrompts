@@ -407,7 +407,8 @@ final class CheckRun {
     var marked: String?
     var hasCursor: Bool
     /// Each field in the window, by its hint: where what is selected begins and
-    /// ends, how far it is scrolled, and its place and size.
+    /// ends, how far it is scrolled, its place and size, and how much of the
+    /// cursor's line is out of sight.
     var fields: [String: [Double]]
     /// Cards whose details are open.
     var details: [String]
@@ -533,7 +534,7 @@ final class CheckRun {
           return (
             field.field.hint,
             [Double(selected.location), Double(selected.location + selected.length)]
-              + [Double(field.contentView.bounds.minY)] + corners(place)
+              + [Double(field.contentView.bounds.minY)] + corners(place) + [Double(field.cursorOutOfSight)]
           )
         }, uniquingKeysWith: { first, _ in first }),
       details: cards.map(\.id).filter(board.hasDetailsOpen), cardsHeard: cardsHeard,

@@ -119,7 +119,7 @@ private final class Writer: NSObject, NSTextViewDelegate {
 
   func textDidChange(_ notification: Notification) {
     guard let field = notification.object as? NSTextView else { return }
-    field.enclosingScrollView?.invalidateIntrinsicContentSize()
+    (field.enclosingScrollView as? FieldScroller)?.textChanged()
     field.needsDisplay = true  // the hint
     if !field.hasMarkedText(), box.box.text != field.string { box.box.text = field.string }
   }
@@ -138,6 +138,8 @@ final class FieldScroller: NSScrollView {
   fileprivate var wantsCursor = false
   /// Its place is known, and from now on kept.
   private var isPlaced = false
+  /// The next layout brings the line you write into sight.
+  private var followsCursor = false
   private var known: (width: CGFloat, text: String, height: CGFloat)?
 
   fileprivate init(writer: Writer) {
@@ -179,6 +181,15 @@ final class FieldScroller: NSScrollView {
     field.undoManager?.removeAllActions()
     field.needsDisplay = true
     invalidateIntrinsicContentSize()
+    needsLayout = true
+  }
+
+  /// You wrote something. Once the box is as tall as it gets, its size stays the
+  /// same, so nothing else would lay out the text that has grown in it.
+  func textChanged() {
+    invalidateIntrinsicContentSize()
+    followsCursor = true
+    needsLayout = true
   }
 
   func height(at width: CGFloat) -> CGFloat {
@@ -209,6 +220,12 @@ final class FieldScroller: NSScrollView {
       isPlaced = true
       if wantsCursor { Task { takeCursor() } }
     }
+    if followsCursor {
+      followsCursor = false
+      let (seen, line) = (contentView.bounds, cursorLine)
+      if line.maxY > seen.maxY { scroll(to: line.maxY - seen.height) }
+      if line.minY < seen.minY { scroll(to: line.minY) }
+    }
   }
 
   private func scroll(to y: CGFloat) {
@@ -231,6 +248,25 @@ final class FieldScroller: NSScrollView {
     guard wantsCursor, isPlaced, let window else { return }
     wantsCursor = false
     if window.firstResponder !== field { window.makeFirstResponder(field) }
+  }
+
+  /// The line the cursor is in, or where the selection ends.
+  private var cursorLine: NSRect {
+    guard let layout = field.layoutManager, let container = field.textContainer else { return .zero }
+    layout.ensureLayout(for: container)
+    let end = NSMaxRange(field.selectedRange())
+    let length = (field.string as NSString).length
+    if end == length, layout.extraLineFragmentTextContainer != nil { return layout.extraLineFragmentRect }
+    guard length > 0 else { return .zero }
+    let glyph = layout.glyphIndexForCharacter(at: min(end, length - 1))
+    return layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+  }
+
+  /// How much of the cursor's line lies over or under what can be seen.
+  var cursorOutOfSight: CGFloat {
+    let seen = contentView.bounds
+    let line = cursorLine
+    return max(0, seen.minY - line.minY, line.maxY - seen.maxY)
   }
 
   var canScroll: Bool { field.frame.height - contentSize.height > 1 }
