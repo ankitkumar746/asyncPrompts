@@ -92,7 +92,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       await show('boxes words', [card('a')]);
       const names = [
         ...['Claude is working', 'Resolved', 'Highest Priority', 'Medium Priority'],
-        ...['Low Priority', 'No Priority', 'Quit asyncPrompts on the desktop (⌘Q)', 'Project'],
+        ...['Low Priority', 'Quit asyncPrompts on the desktop (⌘Q)', 'Project'],
       ];
       for (const name of names) {
         await hover(await middle(name));
@@ -305,7 +305,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       const order = [
         ...['Two things need you', 'Project boxes spoken', 'Only highest priority'],
         ...[
-          'Only no priority',
+          'Only low priority',
           'Put aside for later: 0 cards',
           'Stack',
           'All cards',

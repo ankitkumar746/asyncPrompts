@@ -66,7 +66,6 @@ const CHIP: Record<FilterKey, { label: string; tip: string }> = {
   '1': { label: 'P1', tip: `P1: ${PRIORITY_MEANING[1]}` },
   '2': { label: 'P2', tip: `P2: ${PRIORITY_MEANING[2]}` },
   '3': { label: 'P3', tip: `P3: ${PRIORITY_MEANING[3]}` },
-  none: { label: 'None', tip: 'Cards without a priority' },
   later: { label: 'Later', tip: 'Cards you put aside for later' },
 };
 

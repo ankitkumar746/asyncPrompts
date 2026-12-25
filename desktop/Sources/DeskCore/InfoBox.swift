@@ -13,7 +13,7 @@ public enum InfoSpot: Hashable, Sendable {
   case message
 
   public static let every: [InfoSpot] =
-    [.project, .all, .working, .resolved, .quit, .message] + (Desk.later...3).map(InfoSpot.priority)
+    [.project, .all, .working, .resolved, .quit, .message] + [Desk.later, 1, 2, 3].map(InfoSpot.priority)
 
   public var words: String {
     switch self {
@@ -21,9 +21,8 @@ public enum InfoSpot: Hashable, Sendable {
     case .all: "Cards from All Projects"
     case .priority(1): "Highest Priority"
     case .priority(2): "Medium Priority"
-    case .priority(3): "Low Priority"
     case .priority(Desk.later): "Put Aside for Later"
-    case .priority: "No Priority"
+    case .priority: "Low Priority"
     case .working: "Claude is working"
     case .resolved: "Resolved"
     case .message: "Message Claude (/)"

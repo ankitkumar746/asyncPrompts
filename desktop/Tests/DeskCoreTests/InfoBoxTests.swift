@@ -7,7 +7,7 @@ import Testing
   private let places: [InfoSpot: CGRect] = [
     .project: CGRect(x: 100, y: 100, width: 120, height: 30),
     .priority(1): CGRect(x: 400, y: 100, width: 40, height: 26),
-    .priority(0): CGRect(x: 440, y: 100, width: 50, height: 26),
+    .priority(2): CGRect(x: 440, y: 100, width: 50, height: 26),
   ]
   private let box = CGRect(x: 100, y: 145, width: 260, height: 60)
 
@@ -19,7 +19,7 @@ import Testing
   @Test func `names what is under the pointer`() {
     #expect(spot(110, 110) == .project)
     #expect(spot(410, 110) == .priority(1))
-    #expect(spot(450, 110) == .priority(0))
+    #expect(spot(450, 110) == .priority(2))
     #expect(spot(300, 300) == nil)
     #expect(InfoBox.spot(at: nil, in: places, shown: .project, box: box) == nil)
   }
@@ -36,7 +36,7 @@ import Testing
     #expect(
       InfoSpot.every.map(\.words) == [
         "Project", "Cards from All Projects", "Claude is working", "Resolved", "Quit asyncPrompts on the desktop (⌘Q)",
-        "Message Claude (/)", "Put Aside for Later", "No Priority", "Highest Priority", "Medium Priority", "Low Priority",
+        "Message Claude (/)", "Put Aside for Later", "Highest Priority", "Medium Priority", "Low Priority",
       ])
   }
 }

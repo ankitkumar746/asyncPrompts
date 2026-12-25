@@ -483,9 +483,6 @@ button.session:hover {
     background var(--dur-fast),
     color var(--dur-fast);
 }
-.pfilter__chip[data-key="none"] {
-  font-weight: 500;
-}
 .pfilter__chip:hover {
   background: var(--c-sunken);
   color: var(--c-ink);

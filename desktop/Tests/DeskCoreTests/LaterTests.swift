@@ -57,7 +57,7 @@ import Testing
       }
       #expect(shown([]) == ["a", "c"])
       #expect(shown([1]) == ["a"])
-      #expect(shown([0]) == ["c"])
+      #expect(shown([3]) == ["c"])
       #expect(shown([Desk.later]) == ["b", "d"])
       #expect(shown([1, Desk.later]) == ["a", "b", "d"])
     }

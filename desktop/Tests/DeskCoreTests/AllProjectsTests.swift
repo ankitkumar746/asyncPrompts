@@ -55,7 +55,7 @@ import Testing
     #expect(shown == ["shop/name", "blog/name"])
     desk.filter = [1, 2]
     #expect(shown == ["shop/name", "shop/pay", "blog/name"])
-    desk.filter = [0]
+    desk.filter = [3]  // Without a priority: it must not be hidden for good.
     #expect(shown == ["blog/theme"])
   }
 
@@ -72,6 +72,7 @@ import Testing
         desk, hub: .live, isLoaded: true, in: arrangement, isEmpty: board.isEmpty)
       #expect(headline == Headline(title: "Three things need you", instead: words))
     }
+    load(("blog", [try Self.card("name", 1)]), ("shop", [try Self.card("name", 1)]))
     desk.filter = [3]
     let headline = Headline(desk, hub: .live, isLoaded: true, isEmpty: board.isEmpty)
     #expect(headline.instead == "No cards with this priority.")
