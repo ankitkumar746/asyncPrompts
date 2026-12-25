@@ -218,6 +218,8 @@ export const prioritySetSchema = z.object({
 
 export const pinSchema = z.object({ pinned: z.boolean() });
 
+export const laterSchema = z.object({ later: z.boolean() });
+
 export const resolutionActionSchema = z.object({
   action: z.enum(['propose', 'accept', 'decline', 'reopen']),
   summary: z.string().trim().max(LIMITS.summary).optional(),

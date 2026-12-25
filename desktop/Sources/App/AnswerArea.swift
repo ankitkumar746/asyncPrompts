@@ -248,11 +248,17 @@ struct AnswerArea: View {
 
   @ViewBuilder private var buttons: some View {
     let isSending = desk.isSending(item.id)
+    // Only what waits for you can wait longer.
+    if item.isPutAside || item.status == .needsHuman {
+      AnswerButton(
+        label: item.isPutAside ? "Bring back" : "Later", isEnabled: !isSending, accepts: accepts
+      ) {
+        window.releaseField()
+        await board.putAside(item.id, !item.isPutAside)
+      }
+    }
     switch shown {
     case .send:
-      if board.canTurn {
-        AnswerButton(label: "Later", fills: fills) { _ in true } press: { window.flip(next: true) }
-      }
       let label = item.kind == .result && !hasText ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),

@@ -200,6 +200,8 @@ public struct Item: Codable, Equatable, Sendable {
   /// The human's own name for the card, shown instead of `title`.
   public var humanTitle: String?
   public var status: Status
+  /// The human put it aside; it waits for nobody until they bring it back.
+  public var later: Bool?
   public var agentPriority: AgentPriority?
   /// The human's own priority; wins over Claude's.
   public var humanPriority: Int?
@@ -236,6 +238,7 @@ public struct Item: Codable, Equatable, Sendable {
     case id, kind, title, humanTitle, status, agentPriority, humanPriority, resolution
     case updatedAt, version, background, recommendation, impact, body, otherFacts, options
     case optionsVersion, allowOther, group, thread, work, pinned, ownerGone, createdAt
+    case later
     case isBrief = "brief"
     case isCut = "cut"
   }
@@ -251,6 +254,7 @@ extension Item {
     status = try from.decode(Status.self, forKey: .status)
     agentPriority = try from.decodeIfPresent(AgentPriority.self, forKey: .agentPriority)
     humanPriority = try from.decodeIfPresent(Int.self, forKey: .humanPriority)
+    later = try from.decodeIfPresent(Bool.self, forKey: .later)
     resolution = try from.decode(Resolution.self, forKey: .resolution)
     updatedAt = try from.decode(Int.self, forKey: .updatedAt)
     version = try from.decode(Int.self, forKey: .version)
@@ -303,6 +307,9 @@ public enum DeskAction: Equatable, Sendable {
   case reply(item: String, ReplyInput)
   /// Agree to Claude's proposal to close a card, or not: `CardResult`.
   case resolve(item: String, Closing, clientId: String)
+  /// Put a card aside for later, or bring it back: `CardResult`. A hub from before
+  /// there was a Later refuses it as `invalid`.
+  case later(item: String, Bool)
   /// A message that belongs to no card, to this session or else the one active last:
   /// `CardResult`, with the "prompt" card that keeps it.
   case prompt(String, session: String?, clientId: String)
@@ -317,7 +324,7 @@ public enum DeskAction: Equatable, Sendable {
 
 extension DeskAction: Encodable {
   private enum Key: String, CodingKey {
-    case `do`, item, input, action, clientId, attachment, text, session
+    case `do`, item, input, action, clientId, attachment, text, session, later
   }
   public func encode(to encoder: any Encoder) throws {
     var to = encoder.container(keyedBy: Key.self)
@@ -331,6 +338,10 @@ extension DeskAction: Encodable {
       try to.encode(item, forKey: .item)
       try to.encode(closing, forKey: .action)
       try to.encode(clientId, forKey: .clientId)
+    case .later(let item, let later):
+      try to.encode("later", forKey: .do)
+      try to.encode(item, forKey: .item)
+      try to.encode(later, forKey: .later)
     case .prompt(let text, let session, let clientId):
       try to.encode("prompt", forKey: .do)
       try to.encode(text, forKey: .text)

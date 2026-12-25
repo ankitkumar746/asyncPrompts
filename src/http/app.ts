@@ -14,6 +14,7 @@ import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
   humanReplyRequestSchema,
+  laterSchema,
   PROJECT_KEY,
   pinSchema,
   prioritySetSchema,
@@ -336,6 +337,12 @@ export function createApp(options: AppOptions): AppHandle {
   app.put('/api/p/:key/items/:id/pin', async (c) => {
     const { pinned } = pinSchema.parse(await readJson(c));
     const item = c.get('project').store.setPinned(c.req.param('id'), pinned);
+    return c.json({ item: viewOf(c.get('project'), item) });
+  });
+
+  app.put('/api/p/:key/items/:id/later', async (c) => {
+    const { later } = laterSchema.parse(await readJson(c));
+    const item = c.get('project').store.setLater(c.req.param('id'), later);
     return c.json({ item: viewOf(c.get('project'), item) });
   });
 

@@ -253,9 +253,13 @@ describe('security review hardening', () => {
     expect((await json(await put('pin', { pinned: true }))).item.pinned).toBe(true);
     expect((await json(await put('pin', { pinned: false }))).item.pinned).toBeUndefined();
     expect((await put('pin', { pinned: 'yes' })).status).toBe(400);
+    expect((await json(await put('later', { later: true }))).item.later).toBe(true);
+    expect((await json(await put('later', { later: false }))).item.later).toBeUndefined();
+    expect((await put('later', { later: 'yes' })).status).toBe(400);
     store.resolve('q1', 'agent', 'propose');
     store.resolve('q1', 'human', 'accept');
     expect((await put('pin', { pinned: true })).status).toBe(409);
+    expect((await put('later', { later: true })).status).toBe(409);
   });
 
   it('requires clientId on HTTP writes', async () => {

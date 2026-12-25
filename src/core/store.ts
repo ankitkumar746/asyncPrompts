@@ -195,10 +195,11 @@ export class SessionStore {
         title: input.title,
         // The human's name for the card outlives Claude rewriting it.
         humanTitle: previous?.humanTitle,
-        // So do the human's priority and pin; Claude's priority is the new post's.
+        // So do the human's priority, pin and "later"; Claude's priority is the new post's.
         agentPriority: input.priority && this.#priority(input.priority),
         humanPriority: previous?.humanPriority,
         pinned: previous?.pinned,
+        later: previous?.later,
         owner: owner ?? previous?.owner,
         ...Object.fromEntries(CONTENT_KEYS.map((k) => [k, input[k] && clone(input[k])])),
         options: input.options && clone(input.options),
@@ -324,6 +325,16 @@ export class SessionStore {
     return this.#commit(item);
   }
 
+  /** Put a card aside for later, or bring it back. Page-only, open cards only. */
+  setLater(itemId: string, later: boolean): Item {
+    const item = this.#require(itemId);
+    if (later) this.#assertNotResolved(item, 'put aside');
+    const value = later ? true : undefined;
+    if (value === item.later) return clone(item);
+    item.later = value;
+    return this.#commit(item);
+  }
+
   humanReply(itemId: string, input: HumanReplyInput): HumanReplyResult {
     const item = this.#require(itemId);
     if (input.clientId) {
@@ -357,6 +368,7 @@ export class SessionStore {
     const repeat = this.#repeatedVerdict(item, input);
     if (repeat) return { item: clone(item), message: clone(repeat), duplicate: true };
     this.#cancelProposal(item);
+    item.later = undefined;
     const message = this.#append(item, {
       author: 'human',
       event: 'reply',
@@ -588,6 +600,7 @@ export class SessionStore {
       }
     }
 
+    if (actor === 'human' || action === 'accept') item.later = undefined;
     const message = this.#append(item, {
       author: actor,
       event,

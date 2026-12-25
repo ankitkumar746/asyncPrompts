@@ -419,11 +419,11 @@
 }
 
 /* ---------- header contents by width ----------
-   Everything in the bar needs about 1190px with the priority filter, 1030px
+   Everything in the bar needs about 1250px with the priority filter, 1030px
    without. As the bar narrows, give up the least needed first: the section
    counts (the hero and the section headings say them too), then the delivery
    badge's words (its dot stays; hover or focus explains), then the brand. */
-@container topbar (max-width: 1199.98px) {
+@container topbar (max-width: 1259.98px) {
   .topbar__in:has(.pfilter) .counts {
     display: none;
   }
@@ -433,7 +433,7 @@
     display: none;
   }
 }
-@container topbar (max-width: 939.98px) {
+@container topbar (max-width: 999.98px) {
   .topbar__in:has(.pfilter) .delivery-badge {
     padding: 0 11px;
   }
@@ -457,7 +457,7 @@
     clip-path: inset(50%);
   }
 }
-@container topbar (min-width: 561px) and (max-width: 769.98px) {
+@container topbar (min-width: 561px) and (max-width: 829.98px) {
   .topbar__in:has(.pfilter) {
     gap: 10px;
   }

@@ -289,7 +289,7 @@ import SwiftUI
       try? await Task.sleep(for: .seconds(seconds))
       guard !Task.isCancelled, let self else { return }
       arrived(id)
-      if icon == .working { turns += 1 } else { ticks += 1 }
+      if icon == .working { turns += 1 } else if icon == .resolved { ticks += 1 }
     }
   }
 

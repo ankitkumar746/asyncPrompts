@@ -17,6 +17,7 @@ import Testing
     case .flip(let next): said.append((next ? "next " : "last ") + order)
     case .bring: said.append("brought " + order)
     case .sent(let id, let status): said.append("\(id) \(status) \(order)")
+    case .putAside(let id): said.append("\(id) aside \(order)")
     case .event: said.append("event " + order)
     case .left: said.append("left " + order)
     }

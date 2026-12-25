@@ -7,10 +7,20 @@ public struct StackMove: Equatable, Sendable {
     case bring
     /// The hub has taken the answer to this card, which is now with Claude or closed.
     case sent(String, Item.Status)
+    /// You put this card aside for later, or brought it back from there.
+    case putAside(String)
     /// Something the hub said.
     case event
     /// The cursor left a card that waits no more.
     case left
+
+    /// The card you sent, or put aside.
+    public var card: String? {
+      switch self {
+      case .sent(let id, _), .putAside(let id): id
+      case .flip, .bring, .event, .left: nil
+      }
+    }
   }
   public var cause: Cause
   public var before: [Slot]
@@ -26,7 +36,7 @@ public struct StackMove: Equatable, Sendable {
   public func leavesAlone(_ playing: StackMove) -> Bool {
     switch cause {
     case .flip, .bring: false
-    case .sent, .event, .left:
+    case .sent, .putAside, .event, .left:
       playing.after.allSatisfy { old in
         after.contains {
           $0.item.id == old.item.id && $0.role == old.role && $0.y == old.y && $0.z == old.z
@@ -55,7 +65,7 @@ extension Board {
   public var slots: [Slot] {
     guard isComplete, let project = desk.current, let stack = stacks[project] else { return [] }
     let closing = desk.resolved.filter { leaving.contains($0.id) }
-    return stack.slots((desk.needs + desk.working + closing).filter(desk.shows))
+    return stack.slots((desk.needs + desk.working + closing).filter(isShown))
   }
 
   /// How many cards wait behind the front one, also those that can't be seen.
@@ -109,7 +119,7 @@ extension Board {
 
   // MARK: turning
 
-  /// Down or "Later": the next card comes forward and this one goes last. Up:
+  /// Down: the next card comes forward and this one goes last. Up:
   /// the last one comes forward.
   public func flip(next: Bool) {
     guard arrangement == .stack else { return }
@@ -124,7 +134,13 @@ extension Board {
   public func find(_ id: String) {
     guard let item = card(id) else { return }
     if !desk.shows(item) {
-      if desk.isAll { desk.filter.insert(item.shownPriority ?? 0) } else { desk.filter = [] }
+      if item.isPutAside {
+        desk.filter = [Desk.later]
+      } else if desk.isAll {
+        desk.filter.insert(item.shownPriority ?? 0)
+      } else {
+        desk.filter = []
+      }
     }
     if desk.needs.contains(where: { $0.id == id }) {
       goBack()
@@ -146,7 +162,9 @@ extension Board {
     }
   }
 
-  private func shown(_ items: [Item]) -> [String] { items.filter(desk.shows).map(\.id) }
+  private func shown(_ items: [Item]) -> [String] { items.filter(isShown).map(\.id) }
+  /// One that is on its way keeps its place until it goes.
+  private func isShown(_ item: Item) -> Bool { desk.shows(item) || leaving.contains(item.id) }
 
   /// Does what may change the stack, and has the window show how it changed.
   /// `hasMoved`: false for a card that was sent and stays with Claude.
@@ -177,7 +195,7 @@ extension Board {
       if let front { reads(front, at: 0, in: .stack) }
       switch cause {
       case .flip, .bring: keys = KeyRule()
-      case .sent: keys.cardCame(at: .now, whileWriting: false)
+      case .sent, .putAside: keys.cardCame(at: .now, whileWriting: false)
       case .event, .left:
         keys.cardCame(at: .now, whileWriting: front != nil && front == writing)
       }
@@ -190,6 +208,7 @@ extension Board {
         arrangement == .stack
         ? front == id : hasMoved && seen.contains(id) && (writing == nil || writing == id)
     }
+    if case .putAside(let id) = cause { flies = arrangement == .stack ? front == id : seen.contains(id) }
     if isWorthShowing {
       stage?.moved(StackMove(cause: cause, before: before, after: after, flies: flies, wasBig: wasBig))
     }

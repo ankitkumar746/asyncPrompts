@@ -522,7 +522,15 @@ describe("the cards' window, with all cards in a list", () => {
 
   it('goes along the edges of the screen when you drag its tab, and stays there', async () => {
     const drag = (...moments: number[]) => driven.tell('drag the tab', { moments });
+    /** For the eye, with ALL_PICTURES=<folder>. */
+    const keepTab = async (name: string) => {
+      const folder = process.env.ALL_PICTURES;
+      if (!folder) return;
+      const png = await driven.tell('tab picture');
+      writeFileSync(join(folder, `tab-${name}.png`), Buffer.from(png, 'base64'));
+    };
     const before = await driven.state();
+    await keepTab('right');
     expect(before).toMatchObject({ tabEdge: 'right', isOpen: false, showsTab: true });
     expect(before.tab[1]).toBe(0);
 
@@ -536,6 +544,7 @@ describe("the cards' window, with all cards in a list", () => {
       const now = await driven.state();
       expect(now).toMatchObject({ tabEdge: edge, isOpen: false, showsTab: true });
       expect(now.tab[side]).toBeCloseTo(0, 1);
+      await keepTab(edge);
       // Out of the cards' way while they are open.
       await driven.tell('click');
       await state((open) => expect(open).toMatchObject({ isOpen: true, showsTab: false }));

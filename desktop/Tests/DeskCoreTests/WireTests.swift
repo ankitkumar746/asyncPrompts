@@ -203,6 +203,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
       return act(.prompt("Add a CSV export.", session: "fedcba9876543210", clientId: "b8"))
     case "request-image": return act(.image(attachment: "0123456789abcdef0123456789abcdef"))
     case "request-link": return act(.link)
+    case "request-later": return act(.later(item: "payment", true))
     case "request-card": return act(.card(item: "shop-name"))
     default: return nil
     }

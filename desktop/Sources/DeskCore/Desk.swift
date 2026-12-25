@@ -9,6 +9,9 @@ extension Item {
   public var isNewFromClaude: Bool {
     status == .needsHuman && thread.contains { $0.author == .human }
   }
+
+  /// The human put it aside, and it is still open.
+  public var isPutAside: Bool { later == true && status != .resolved }
 }
 
 /// What the app knows: the projects, the cards of the one it shows, and what
@@ -135,8 +138,12 @@ extension Item {
     return items.filter { $0.pinned == true } + items.filter { $0.pinned != true }
   }
 
-  /// The priorities to show: 1, 2, 3, and 0 for cards without one. Empty: all of
-  /// one project, but none of every project.
+  /// In the filter: the cards you put aside. They show with nothing else.
+  public nonisolated static let later = -1
+  public var putAside: [Item] { (needs + working).filter(\.isPutAside) }
+
+  /// The priorities to show: 1, 2, 3, and 0 for cards without one; and `later`.
+  /// Empty: all of one project that aren't put aside, but none of every project.
   public var filter: Set<Int> = [] {
     didSet { if filter != oldValue { matched = Set(cards.values.filter(matches).map(\.id)) } }
   }
@@ -144,12 +151,17 @@ extension Item {
   @ObservationIgnored private var matched: Set<String> = []
 
   private func matches(_ item: Item) -> Bool {
-    filter.isEmpty ? !isAll : filter.contains(item.shownPriority ?? 0)
+    if item.isPutAside { return filter.contains(Self.later) }
+    return filter.isEmpty ? !isAll : filter.contains(item.shownPriority ?? 0)
   }
 
   /// Whether the filter lets this card through. Once it did, it does until the
-  /// filter changes, so no card vanishes while the human is at it.
-  public func shows(_ item: Item) -> Bool { matches(item) || matched.contains(item.id) }
+  /// filter changes, so no card vanishes while the human is at it. But one they put
+  /// aside goes at once, and so does one they bring back from there.
+  public func shows(_ item: Item) -> Bool {
+    if matches(item) { return true }
+    return !item.isPutAside && filter != [Self.later] && matched.contains(item.id)
+  }
 
   // MARK: what the hub says
 
@@ -395,6 +407,26 @@ extension Item {
 
   private func proposal(_ id: String) -> Item? {
     cards[id].flatMap { $0.proposesToClose && !$0.isBrief && $0.status != .resolved ? $0 : nil }
+  }
+
+  /// Puts a card aside for later, or brings it back.
+  func putAside(_ id: String, _ later: Bool) async {
+    guard let key = key(of: id), sending[key] == nil else { return }
+    failed[key] = nil
+    let listing = listing(of: key.project)
+    do {
+      let reply = try await hub.send(.later(item: key.item, later), in: key.project)
+      if let result = try? JSONDecoder().decode(CardResult.self, from: reply) {
+        take(result: result.item, in: key.project, from: listing)
+      }
+    } catch {
+      let error = error as? HubError ?? .unreadable
+      switch error.code {
+      case "invalid": failed[key] = TabStatus(hub: .hubTooOld).note
+      case "gone": failed[key] = "asyncPrompts can't be reached. Try again."
+      default: failed[key] = error.inPlainWords
+      }
+    }
   }
 
   func submit(_ id: String, _ new: Attempt) async {

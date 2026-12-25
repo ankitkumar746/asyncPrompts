@@ -45,7 +45,15 @@ public struct Headline: Equatable, Sendable {
       : missing == 1
         ? "1 card can't be shown here. It is on the web page."
         : "\(missing) cards can't be shown here. They are on the web page."
-    let caughtUp = "You are all caught up."
+    let waits = desk.needs.contains { !$0.isPutAside }
+    let caughtUp =
+      "You are all caught up."
+      + (desk.putAside.isEmpty ? "" : " What you put aside is under Later.")
+    // Why the filter lets nothing through.
+    let hidden =
+      desk.filter == [Desk.later]
+      ? "Nothing is put aside for later."
+      : desk.filter.isEmpty ? caughtUp : "No cards with this priority."
     self.init(title: title, note: note)
     if desk.projects.isEmpty {
       instead = "Claude's cards will show up here."
@@ -59,17 +67,17 @@ public struct Headline: Equatable, Sendable {
         ? "The saved cards of this project can't be read."
         : isLoaded ? unshown ?? "No cards here yet." : "Loading the cards…"
     } else if arrangement == .all {
-      if !cards.contains(where: desk.shows) { instead = "No cards with this priority." }
+      if !cards.contains(where: desk.shows) { instead = hidden }
     } else if isEmpty {
       let (list, empty) =
         switch arrangement {
         case .working: (desk.working, "Nothing here right now.")
         case .resolved: (desk.resolved, "Nothing here right now.")
-        case .stack, .all: (desk.needs, desk.isAll || (project?.needs ?? 0) > 0 ? unshown ?? caughtUp : caughtUp)
+        case .stack, .all: (desk.filter.isEmpty && !waits ? [] : desk.needs, desk.isAll || (project?.needs ?? 0) > 0 ? unshown ?? caughtUp : caughtUp)
         }
       instead =
         !isLoaded
-        ? "Loading the cards…" : list.isEmpty ? empty : "No cards with this priority."
+        ? "Loading the cards…" : list.isEmpty ? empty : hidden
     }
     if self.note == nil, instead != unshown { self.note = unshown }
     pointsToPage = unshown != nil && (self.note == unshown || instead == unshown)

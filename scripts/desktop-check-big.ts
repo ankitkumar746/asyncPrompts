@@ -148,6 +148,12 @@ export function bigChecks({ ask, card, ...world }: World): void {
       await grown('a');
       await driven.tell('listen');
       expect(await driven.tell('act', { text: 'Later' })).toBe('true');
+      await state((now) => {
+        expect(now.big).toBeUndefined();
+        expect(now.stack[0]).toBe('b front');
+        expect(now).toMatchObject({ isMoving: false, moving: 0, flying: 0 });
+      });
+      await pressSize((await driven.state()).front, 44);
       await grown('b');
       await key('2');
       await key('command return');

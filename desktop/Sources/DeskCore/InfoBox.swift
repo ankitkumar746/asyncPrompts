@@ -4,7 +4,7 @@ import CoreGraphics
 public enum InfoSpot: Hashable, Sendable {
   /// Its box also holds a button.
   case project
-  /// 0 stands for cards without one.
+  /// 0 stands for cards without one, and `Desk.later` for those put aside.
   case priority(Int)
   case working, resolved, quit
   /// The cards of every project.
@@ -13,7 +13,7 @@ public enum InfoSpot: Hashable, Sendable {
   case message
 
   public static let every: [InfoSpot] =
-    [.project, .all, .working, .resolved, .quit, .message] + (0...3).map(InfoSpot.priority)
+    [.project, .all, .working, .resolved, .quit, .message] + (Desk.later...3).map(InfoSpot.priority)
 
   public var words: String {
     switch self {
@@ -22,6 +22,7 @@ public enum InfoSpot: Hashable, Sendable {
     case .priority(1): "Highest Priority"
     case .priority(2): "Medium Priority"
     case .priority(3): "Low Priority"
+    case .priority(Desk.later): "Put Aside for Later"
     case .priority: "No Priority"
     case .working: "Claude is working"
     case .resolved: "Resolved"

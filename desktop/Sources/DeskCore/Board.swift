@@ -388,6 +388,27 @@ import Observation
   public func agree(_ id: String) async { await finish(id) { await desk.agree(id) } }
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
+  /// Puts a card aside for later, or brings it back. What you wrote on it stays.
+  public func putAside(_ id: String, _ later: Bool) async {
+    guard let project = desk.current, let item = open(id), item.isPutAside != later,
+      leaving.insert(id).inserted
+    else { return }
+    stage?.willSend(item)
+    await desk.putAside(id, later)
+    // Other cards may be shown by now.
+    guard project == desk.current, leaving.contains(id) else { return }
+    guard desk.errors[id] == nil else {
+      restack(.event) { leaving.remove(id) }
+      stage?.stays(id)
+      return
+    }
+    restack(.putAside(id)) {
+      leaving.remove(id)
+      if grown == id { grown = nil }
+      letGoOfAll { $0 == id }
+    }
+  }
+
   private func finish(_ id: String, _ answer: () async -> Void) async {
     guard let project = desk.current, let item = open(id), leaving.insert(id).inserted else {
       return
@@ -422,7 +443,7 @@ import Observation
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
-  func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
+  public func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
 
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.

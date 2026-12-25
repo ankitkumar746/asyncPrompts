@@ -724,6 +724,25 @@ describe('what a desk can do', () => {
     expect(store.get('a')?.thread).toHaveLength(1);
   });
 
+  it('a card can be put aside for later, and then no longer counts as waiting', async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'));
+    const app = await desk();
+    const later = (item: string, value: unknown) =>
+      app.act(key, { do: 'later', item, later: value });
+    const needs = () => hub.projects().find((p) => p.key === key)?.needs;
+
+    expect(needs()).toBe(2);
+    expect(resultOf(await later('a', true))).toMatchObject({ item: { id: 'a', later: true } });
+    expect(store.get('a')?.later).toBe(true);
+    expect(needs()).toBe(1);
+    const { item } = resultOf<{ item: ItemView }>(await later('a', false));
+    expect(item).not.toHaveProperty('later');
+    expect(needs()).toBe(2);
+    expect(codeOf(await later('a', 'yes'))).toBe('invalid');
+    expect(codeOf(await later('gone', true))).toBe('not_found');
+  });
+
   it("Claude's proposal to close can be agreed to or declined, and nothing else", async () => {
     await serve();
     const { key, store } = await project(question('a'), question('b'));

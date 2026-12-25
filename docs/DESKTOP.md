@@ -25,31 +25,36 @@ There is nothing to connect. The app shows every project the web page lists, as 
 as a Claude Code session with asyncPrompts runs. Answer here or there: both show the
 same cards.
 
-| To                            | Do                                                                        |
-| ----------------------------- | ------------------------------------------------------------------------- |
-| Open or close it              | click the tab at the edge of the screen, or press ⌃⌥Space                 |
-| Move the tab                  | drag it along any edge of the screen; it stays there                      |
-| Go to another project         | the folder menu in the bar                                                |
-| See cards from every project  | **All** in the bar, with P1, P2 or P3: with none of them it shows nothing |
-| Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |
-| Pick an option                | in the stack: its number                                                  |
-| Change an answer              | "Change" beside "You picked: …"                                           |
-| Make a card bigger, and back  | double-click its heading, or the arrows at its upper right; Esc works too |
-| Enlarge a picture, and back   | double-click it                                                           |
-| Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it        |
-| Send                          | ⌘Return                                                                   |
-| Tell Claude something new     | "Message Claude" on the line at the bottom, or press /                    |
-| See what Claude answered      | the arrow in that bar, or ↑ while nothing is written                      |
-| See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it |
-| See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards             |
-| Load the cards again          | ⌘R                                                                        |
-| Go back, or back to your work | Esc                                                                       |
-| Open it when you log in       | right-click the tab                                                       |
-| Quit                          | right-click the tab; open it again from `~/Applications`                  |
+| To                            | Do                                                                             |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| Open or close it              | click the tab at the edge of the screen, or press ⌃⌥Space                      |
+| Move the tab                  | drag it along any edge of the screen; it stays there                           |
+| Go to another project         | the folder menu in the bar                                                     |
+| See cards from every project  | **All** in the bar, with P1, P2 or P3: with none of them it shows nothing      |
+| Put a card aside              | **Later** on the card; it leaves every list and count but **Later** in the bar |
+| Bring it back                 | **Later** in the bar, then **Bring back** on the card, or answer it            |
+| Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                            |
+| Pick an option                | in the stack: its number                                                       |
+| Change an answer              | "Change" beside "You picked: …"                                                |
+| Make a card bigger, and back  | double-click its heading, or the arrows at its upper right; Esc works too      |
+| Enlarge a picture, and back   | double-click it                                                                |
+| Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it             |
+| Send                          | ⌘Return                                                                        |
+| Tell Claude something new     | "Message Claude" on the line at the bottom, or press /                         |
+| See what Claude answered      | the arrow in that bar, or ↑ while nothing is written                           |
+| See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it      |
+| See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards                  |
+| Load the cards again          | ⌘R                                                                             |
+| Go back, or back to your work | Esc                                                                            |
+| Open it when you log in       | right-click the tab                                                            |
+| Quit                          | right-click the tab; open it again from `~/Applications`                       |
 
 What you write is kept until you send it or the card is closed, also when you close the
 window or quit. The window also opens again where you left it: the same card, its details
 open, scrolled to the same line. That lasts until you quit.
+
+A card you put aside stays there when Claude writes on it. With **All** on, **Later** has
+those of every project.
 
 With **All** on, each card names its project, and your answer goes there. "Message Claude"
 goes to the project of the card in front.

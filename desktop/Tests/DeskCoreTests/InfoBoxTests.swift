@@ -36,7 +36,7 @@ import Testing
     #expect(
       InfoSpot.every.map(\.words) == [
         "Project", "Cards from All Projects", "Claude is working", "Resolved", "Quit asyncPrompts on the desktop (⌘Q)",
-        "Message Claude (/)", "No Priority", "Highest Priority", "Medium Priority", "Low Priority",
+        "Message Claude (/)", "Put Aside for Later", "No Priority", "Highest Priority", "Medium Priority", "Low Priority",
       ])
   }
 }

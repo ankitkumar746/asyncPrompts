@@ -162,7 +162,8 @@ final class CheckRun {
       defer { memory = nil }
       return String(memory?.end() ?? 0)
     case ("all", _): app.window.parts?.showAll(order.text != "off")
-    case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
+    case ("filter", _): 
+      desk.filter = Set(order.text.map { $0 == "L" ? Desk.later : $0.wholeNumberValue ?? 0 })
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
     case ("hover", _):

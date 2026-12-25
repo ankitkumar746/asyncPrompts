@@ -197,11 +197,15 @@ beforeAll(async () => {
   sent.length = 0;
   unsent = MAX_WRITE_BUFFER_BYTES;
   store.setHumanPriority('countries', 1);
+  const [briefOpen] = sent.splice(0);
+  store.setLater('countries', true);
   unsent = 0;
-  keep('event-card-brief-open', sent[0]);
+  keep('event-card-brief-open', briefOpen);
+  keep('event-card-brief-later', sent[0]);
   narrow = true;
   await act('card', { do: 'card', item: 'shop-name' });
   narrow = false;
+  await act('later', { do: 'later', item: 'payment', later: true });
   link.close();
 
   link = newLink();
@@ -230,5 +234,5 @@ it('the files the Mac app is tested with are what the hub sends and takes now', 
 
 it('there is a card of every kind', () => {
   const kinds = [...fixtures.keys()].flatMap((name) => name.match(/^event-card-(.*)$/)?.[1] ?? []);
-  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief', 'brief-open'].sort());
+  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief', 'brief-open', 'brief-later'].sort());
 });

@@ -131,6 +131,30 @@ export function allChecks({ ask, card, ...world }: World): void {
       );
     });
 
+    it('shows what you put aside in any project under "Later"', async () => {
+      await driven.tell('all');
+      await driven.tell('filter', { text: '2' });
+      await driven.tell('arrange', { text: 'stack' });
+      const id = `${shop}/sizes`;
+      await driven.tell('bring', { card: id });
+      await state((now) => expect(now.stack[0]).toBe(`${id} front`));
+      const inStack = (now: AppState) => ours(now.stack.map((card) => card.split(' ')[0] ?? ''));
+      await driven.tell('listen');
+      await press('Later');
+      await state((now) => expect(inStack(now)).toEqual([]));
+      await driven.tell('filter', { text: 'L' });
+      await state((now) => expect(inStack(now)).toEqual([id]));
+      await driven.tell('bring', { card: id });
+      await state((now) => expect(now.stack[0]).toBe(`${id} front`));
+      await pause(500);
+      await keepPicture('all-later');
+      await press('Bring back');
+      await state((now) => expect(inStack(now)).toEqual([]));
+      await driven.tell('all', { text: 'off' });
+      await driven.tell('filter', { text: '' });
+      await driven.tell('arrange', { text: 'all' });
+    });
+
     it('takes little more memory for 20 projects than for one', async () => {
       const body = 'A made-up paragraph with some words that say nothing. '.repeat(40);
       const names = Array.from({ length: 20 }, (_, i) => `many ${i}`);

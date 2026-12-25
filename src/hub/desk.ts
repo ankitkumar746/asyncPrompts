@@ -11,6 +11,7 @@ import { DomainError, type DomainErrorCode, notFound } from '../core/errors.js';
 import {
   attachmentRefSchema,
   humanReplyRequestSchema,
+  laterSchema,
   promptRequestSchema,
   resolutionRequestSchema,
   slugSchema,
@@ -51,6 +52,7 @@ const deskActionSchema = z.discriminatedUnion('do', [
     item: slugSchema,
     action: resolutionRequestSchema.shape.action.extract(['accept', 'decline']),
   }),
+  laterSchema.extend({ do: z.literal('later'), item: slugSchema }),
   promptRequestSchema.extend({ do: z.literal('prompt') }),
   z.object({ do: z.literal('card'), item: slugSchema }),
   z.object({ do: z.literal('image'), attachment: attachmentRefSchema.shape.id }),
@@ -75,6 +77,7 @@ export type BriefCard = { brief: true } & Pick<
   | 'ownerGone'
   | 'agentPriority'
   | 'humanPriority'
+  | 'later'
   | 'resolution'
   | 'updatedAt'
   | 'version'
@@ -289,6 +292,11 @@ export class DeskLink {
         this.#replyCard(id, viewOf(project, item), (card) => ({ item: card }));
         break;
       }
+      case 'later': {
+        const item = store.setLater(action.item, action.later);
+        this.#replyCard(id, viewOf(project, item), (card) => ({ item: card }));
+        break;
+      }
       case 'card':
         await this.#inTurn(id, () => this.#wholeCard(id, key, action.item));
         break;
@@ -436,6 +444,7 @@ const brief = (item: ItemView): BriefCard => ({
   ownerGone: item.ownerGone,
   agentPriority: item.agentPriority,
   humanPriority: item.humanPriority,
+  later: item.later,
   resolution: item.resolution,
   updatedAt: item.updatedAt,
   version: item.version,

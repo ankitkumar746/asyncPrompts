@@ -225,8 +225,11 @@ export class Project {
   /** The page's row for this project. */
   summary(): ProjectSummary {
     const counts = { awaiting_human: 0, awaiting_agent: 0, resolved: 0 };
-    // Messages from the prompt bar are not cards to answer.
-    for (const item of this.store.list()) if (item.kind !== 'prompt') counts[statusOf(item)]++;
+    // Messages from the prompt bar are not cards to answer, and those put aside
+    // for later don't wait for anyone now.
+    for (const item of this.store.list()) {
+      if (item.kind !== 'prompt' && !item.later) counts[statusOf(item)]++;
+    }
     const { delivery, listening, activity, ended } = this.store.session;
     return {
       key: this.key,

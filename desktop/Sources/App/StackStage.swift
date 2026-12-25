@@ -80,7 +80,7 @@ final class StackStage: Stage {
 
   func moved(_ move: StackMove) {
     let leave = flight(in: move)
-    if leave == nil, case .sent(let id, _) = move.cause { window.arrived(id) }
+    if leave == nil, let id = move.cause.card { window.arrived(id) }
     if let playing, move.leavesAlone(playing) {
       leave?()
       return showReply(in: move)
@@ -108,7 +108,7 @@ final class StackStage: Stage {
       return
     }
     if !window.isCalm() {
-      if leave != nil, case .sent(let id, _) = move.cause { next = id }
+      if leave != nil, let id = move.cause.card { next = id }
       turn(move, with: leave)
     } else if let leave {
       leave()
@@ -123,18 +123,25 @@ final class StackStage: Stage {
 
   /// Has the card fly whose answer the hub has just taken, if it should.
   private func flight(in move: StackMove) -> (() -> Void)? {
-    guard case .sent(let id, let status) = move.cause, var card = sent.removeValue(forKey: id),
-      move.flies
-    else { return nil }
+    guard let id = move.cause.card, var card = sent.removeValue(forKey: id), move.flies else {
+      return nil
+    }
+    let goal: WindowParts.Spot
+    switch move.cause {
+    case .sent(_, let status): goal = status == .resolved ? .resolved : .working
+    // One you bring back goes nowhere you could see.
+    case _ where board.card(id)?.isPutAside == true: goal = .info(.priority(Desk.later))
+    default: return nil
+    }
     if board.arrangement != .stack {
       // You may have scrolled since it was sent.
       guard let place = placeInSight(of: id) else { return nil }
       card.place = place
     }
-    return { [self] in goes(id, card, to: status == .resolved ? .resolved : .working) }
+    return { [self] in goes(id, card, to: goal) }
   }
 
-  /// A card flies to one of the icons at the left.
+  /// A card flies to one of the icons at the left, or up to "Later".
   private func goes(_ id: String, _ card: Picture, to icon: WindowParts.Spot) {
     next = nil
     if window.isCalm() {

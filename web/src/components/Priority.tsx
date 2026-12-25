@@ -3,12 +3,24 @@ import type { ItemView, PriorityLevel } from '../api/types';
 import { useAction } from '../hooks/useAction';
 import { markPressDismissed } from '../lib/dismiss';
 import { cx } from '../lib/format';
-import { PRIORITY_LEVELS, PRIORITY_MEANING, shownPriority } from '../lib/priority';
+import { isPutAside, PRIORITY_LEVELS, PRIORITY_MEANING, shownPriority } from '../lib/priority';
 import { useSession } from '../session';
 import { CheckIcon, PinIcon } from './Icons';
 
+/** What the label says: the priority, and whether the card is put aside. */
+function priorityLabel(item: ItemView): string {
+  const level = shownPriority(item);
+  const name = level ? `P${level}` : undefined;
+  if (isPutAside(item)) return name ? `${name} · Later` : 'Later';
+  return name ?? 'P–';
+}
+
 /** Who set the shown priority and why, in one line (tooltips, screen readers). */
 export function priorityNote(item: ItemView): string {
+  return isPutAside(item) ? `${levelNote(item)} · put aside for later` : levelNote(item);
+}
+
+function levelNote(item: ItemView): string {
   const level = shownPriority(item);
   if (!level) return 'No priority';
   const claude = item.agentPriority;
@@ -21,14 +33,14 @@ export function priorityNote(item: ItemView): string {
 /** The priority as a quiet label, for places that can't hold a button (the folded row). */
 export function PriorityTag({ item, empty = true }: { item: ItemView; empty?: boolean }) {
   const level = shownPriority(item);
-  if (!level && !empty) return null;
+  if (!level && !empty && !isPutAside(item)) return null;
   return (
     <span
       className={cx('prio', level === undefined && 'prio--empty')}
       data-level={level}
       data-tip={priorityNote(item)}
     >
-      {level ? `P${level}` : 'P–'}
+      {priorityLabel(item)}
     </span>
   );
 }
@@ -56,6 +68,19 @@ export function PriorityControl({ item }: { item: ItemView }) {
     if (action.busy) return;
     if (next === (item.humanPriority ?? null)) return close(true);
     if (await action.run(() => client.setPriority(item.id, next))) close(true);
+  };
+  const aside = isPutAside(item);
+  const move = async () => {
+    if (action.busy) return;
+    if (!(await action.run(() => client.setLater(item.id, !aside)))) return;
+    close(true);
+    // The card usually leaves the list: go on from the chip that shows it.
+    requestAnimationFrame(() => {
+      if (button.current?.isConnected) return;
+      document
+        .querySelector<HTMLElement>('.pfilter [data-key="later"]')
+        ?.focus({ preventScroll: true });
+    });
   };
 
   // Keep the menu on screen, focus the current choice; a press anywhere else
@@ -116,7 +141,7 @@ export function PriorityControl({ item }: { item: ItemView }) {
         data-tip={level ? `${priorityNote(item)}. Click to change.` : 'Set a priority'}
         onClick={() => setOpen((o) => !o)}
       >
-        {level ? `P${level}` : 'P–'}
+        {priorityLabel(item)}
       </button>
       {open && (
         <div ref={menu} id={menuId} className="prio-menu" role="menu" onKeyDown={onMenuKey}>
@@ -146,6 +171,17 @@ export function PriorityControl({ item }: { item: ItemView }) {
               onClick={() => void choose(null)}
             >
               {claude ? `Use Claude’s (P${claude.level})` : 'No priority'}
+            </button>
+          )}
+          {(aside || item.status === 'awaiting_human') && (
+            <button
+              type="button"
+              role="menuitem"
+              className="prio-menu__item prio-menu__back"
+              aria-disabled={action.busy || undefined}
+              onClick={() => void move()}
+            >
+              {aside ? 'Bring back' : 'Later: put this card aside'}
             </button>
           )}
           {claude && (
