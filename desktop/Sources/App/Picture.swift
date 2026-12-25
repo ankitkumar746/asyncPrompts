@@ -56,6 +56,8 @@ struct Scroller<Content: View>: View {
   /// Told when the text leaves its top, and when it is back there.
   var onScroll: (Bool) -> Void = { _ in }
   var keeper: PlaceKeeper?
+  /// The card whose text it is: when that is long, a button goes to its end.
+  var card: String?
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
   @Environment(\.seenText) private var seen
@@ -65,7 +67,10 @@ struct Scroller<Content: View>: View {
   private struct More: Equatable {
     var above = false
     var below = false
+    /// More than twice what can be seen, and you are not at its end.
+    var isFarFromEnd = false
   }
+  private enum Whole { case text }
 
   var body: some View {
     if isPicture, let seen {
@@ -82,20 +87,30 @@ struct Scroller<Content: View>: View {
       }
       .frame(height: isFull ? most : nil).frame(maxHeight: most).clipped()
     } else {
-      ScrollView { content.background(alignment: .topLeading) { keeper } }
-        .scrollBounceBehavior(.basedOnSize)
-        .onScrollGeometryChange(for: More.self) { text in
-          let top = text.contentOffset.y
-          return More(
-            above: top > 1, below: text.contentSize.height - top - text.containerSize.height > 1)
-        } action: {
-          more.wrappedValue = $1
-          if $0.above != $1.above { onScroll($1.above) }
-        }
-        // A lazy stack may bring it back where it was, and then nothing new is said.
-        .onAppear { if more.wrappedValue.above { onScroll(true) } }
-        .mask(fade(more.wrappedValue))
-        .modifier(ScrollerHeight(most: most, isFull: isFull))
+      ScrollViewReader { place in
+        ScrollView { content.background(alignment: .topLeading) { keeper }.id(Whole.text) }
+          .scrollBounceBehavior(.basedOnSize)
+          .onScrollGeometryChange(for: More.self) { text in
+            let top = text.contentOffset.y
+            let seen = text.containerSize.height
+            let below = text.contentSize.height - top - seen
+            return More(
+              above: top > 1, below: below > 1,
+              isFarFromEnd: below > 24 && text.contentSize.height > 2 * seen)
+          } action: {
+            more.wrappedValue = $1
+            if $0.above != $1.above { onScroll($1.above) }
+          }
+          // A lazy stack may bring it back where it was, and then nothing new is said.
+          .onAppear { if more.wrappedValue.above { onScroll(true) } }
+          .mask(fade(more.wrappedValue))
+          .overlay(alignment: .bottom) {
+            if let card, more.wrappedValue.isFarFromEnd {
+              EndButton(card: card) { place.scrollTo(Whole.text, anchor: .bottom) }
+            }
+          }
+      }
+      .modifier(ScrollerHeight(most: most, isFull: isFull))
     }
   }
 
@@ -119,6 +134,27 @@ struct Scroller<Content: View>: View {
       colors: [.black.opacity(isFaded ? 0 : 1), .black], startPoint: .top, endPoint: .bottom
     )
     .frame(height: CutText.edge)
+  }
+}
+
+/// Over the text's lower edge, so that nothing moves when it comes or goes.
+private struct EndButton: View {
+  let card: String
+  let go: () -> Void
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    Button(action: go) {
+      HStack(spacing: 7) {
+        Image(systemName: "arrow.down.to.line").font(.system(size: 11, weight: .semibold))
+        Text("Scroll to end").font(Type.ui(13.5, 500))
+      }
+      .foregroundStyle(Type.ink).padding(.horizontal, 14).frame(height: 32)
+      .background(Type.field.shadow(.drop(color: .black.opacity(0.25), radius: 5, y: 3)), in: .capsule)
+      .overlay(Capsule().strokeBorder(Type.strong)).contentShape(.capsule)
+    }
+    .spot(.toEnd(card), in: window).onDisappear { window.places[.toEnd(card)] = nil }
+    .padding(.bottom, 4)
   }
 }
 

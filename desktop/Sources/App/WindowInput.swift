@@ -131,7 +131,28 @@ extension CardsWindow {
   // MARK: swipes and the mouse wheel
 
   /// True when it was meant for the stack, not for a text under the pointer.
-  func swipe(_ event: NSEvent) -> Bool {
+  func swipe(_ event: NSEvent) -> Bool { turns(event) || reachesText(event) }
+
+  /// "Scroll to end" lies over a text, and would keep the wheel from it.
+  private func reachesText(_ event: NSEvent) -> Bool {
+    guard event.type == .scrollWheel, visit.isOpen, let parts, let panel, !parts.isChoosing,
+      !parts.isWriting, let content = panel.contentView
+    else { return false }
+    let height = panel.frame.height
+    let pointer = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
+    let button = parts.places.first {
+      if case .toEnd = $0.key { $0.value.contains(pointer) } else { false }
+    }
+    guard let button else { return false }
+    let above = NSPoint(x: pointer.x, y: height - button.value.minY + 4)
+    guard let text = content.hitTest(content.superview?.convert(above, from: nil) ?? above) else {
+      return false
+    }
+    text.scrollWheel(with: event)
+    return true
+  }
+
+  private func turns(_ event: NSEvent) -> Bool {
     // While you choose a project, what lies under its list takes the wheel.
     guard visit.isOpen, let parts, !parts.isChoosing else { return false }
     if let enlarged = parts.enlarged {

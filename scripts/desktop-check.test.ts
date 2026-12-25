@@ -1029,10 +1029,11 @@ describe("the cards' window, with all cards in a list", () => {
     await pause(60);
   };
   // The text without the edges that fade: rows with something dark, the others empty.
+  // Only left of "Scroll to end", which stands still while the text moves under it.
   const textInSight = async () => {
     const { rows, width } = await list();
     return rows.slice(390, 1070).map((row) => {
-      const part = row.subarray(64 * (row.length / width), 1500 * (row.length / width));
+      const part = row.subarray(64 * (row.length / width), 620 * (row.length / width));
       return part.some((value, i) => i % 4 === 1 && value < 150) ? part : undefined;
     });
   };

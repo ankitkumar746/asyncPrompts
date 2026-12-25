@@ -129,7 +129,8 @@ private struct Beside: View {
         } else {
           Scroller(
             isFull: CardText.isLong(item, in: window),
-            onScroll: { window.board.reads(item.id, $0) }, keeper: window.keeper(of: item.id, .big)
+            onScroll: { window.board.reads(item.id, $0) },
+            keeper: window.keeper(of: item.id, .big), card: item.id
           ) {
             CardText(item: item)
           }

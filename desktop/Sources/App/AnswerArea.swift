@@ -46,7 +46,7 @@ struct AnswerArea: View {
         // Beside the text, not in it, so a long text can't hide the options.
         Scroller(
           most: CardText.most, isFull: isLong, onScroll: { board.reads(item.id, $0) },
-          keeper: window.keeper(of: item.id, .list)
+          keeper: window.keeper(of: item.id, .list), card: item.id
         ) {
           CardText(item: item)
         }
@@ -56,7 +56,8 @@ struct AnswerArea: View {
         ScrollViewReader { text in
           Scroller(
             isFull: isLong, onScroll: { board.reads(item.id, $0) },
-            keeper: window.keeper(of: item.id, board.big?.id == item.id ? .big : .stack)
+            keeper: window.keeper(of: item.id, board.big?.id == item.id ? .big : .stack),
+            card: item.id
           ) {
             VStack(alignment: .leading, spacing: 12) {
               CardText(item: item)

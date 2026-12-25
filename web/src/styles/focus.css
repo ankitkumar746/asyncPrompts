@@ -123,8 +123,13 @@ html.has-full {
   grid-template-rows: auto auto minmax(0, 1fr) auto;
 }
 .card--full .conversation {
+  grid-area: 3 / 1;
   max-height: none;
   min-height: 0;
+}
+.card--full .to-end {
+  grid-area: 3 / 1;
+  align-self: end;
 }
 .card--full .card__side {
   min-height: 0;
