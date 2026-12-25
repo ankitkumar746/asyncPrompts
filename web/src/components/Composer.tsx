@@ -132,10 +132,12 @@ export interface ComposerProps {
   draft: DraftHandle;
   action: Action;
   focusCarry: FocusCarry;
+  /** The last message (`seq`) the human can have read. */
+  readUpTo: number | undefined;
 }
 
 /** The input that fits the card's kind. Every kind can also send plain text. */
-export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
+export function Composer({ item, draft, action, focusCarry, readUpTo }: ComposerProps) {
   const { client, sessionId } = useSession();
   const textRef = useCarriedFocus(focusCarry);
   const otherRef = useRef<HTMLInputElement>(null);
@@ -230,9 +232,10 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   };
 
   // The answer names the version of the card it was written against: if
-  // Claude rewrote the card meanwhile, the server refuses it (409).
+  // Claude rewrote the card meanwhile, the server refuses it (409). The same
+  // for a pick or a verdict sent just as Claude changed the text.
   const submit = (reply: HumanReply) =>
-    action.run((clientId) => client.reply(item.id, { ...reply, revision }, clientId), {
+    action.run((clientId) => client.reply(item.id, { ...reply, revision, readUpTo }, clientId), {
       key: JSON.stringify(reply),
       onSuccess: draft.clear,
     });

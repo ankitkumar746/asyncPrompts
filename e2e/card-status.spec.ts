@@ -50,6 +50,74 @@ test('an approved card stays under "Claude is working" while Claude reports prog
   await expect(c.getByRole('button', { name: 'Reject' })).toBeVisible();
 });
 
+for (const when of ['while the answer is on its way', 'right before the click'] as const) {
+  test(`an approval does not count when Claude changes the text ${when}`, async ({ page }) => {
+    await open(page);
+    const c = card(page, TITLE);
+    const change = () =>
+      demo.store.agentReply(ID, {
+        text: 'One more thing.',
+        update: { impact: 'Drops the links.' },
+      });
+    if (when === 'right before the click') {
+      // Clicks the moment the new text is on the page, faster than a hand could.
+      await c.evaluate((element) => {
+        const watch = new MutationObserver(() => {
+          if (!element.textContent?.includes('Drops the links.')) return;
+          watch.disconnect();
+          [...element.querySelectorAll('button')]
+            .find((b) => b.textContent?.startsWith('Approve'))
+            ?.click();
+        });
+        watch.observe(element, { childList: true, subtree: true, characterData: true });
+      });
+      change();
+    } else {
+      await page.route(
+        (url) => url.pathname.endsWith(`/items/${ID}/messages`),
+        (route) => {
+          change();
+          return route.continue();
+        },
+        { times: 1 },
+      );
+      await c.getByRole('button', { name: /^Approve/ }).click();
+    }
+    await expect(
+      c.getByText('Claude changed this card. Review it and answer again.'),
+    ).toBeVisible();
+    await expect(c.getByText('Drops the links.')).toBeVisible();
+    const verdicts = () => demo.store.get(ID)!.thread.flatMap((m) => m.verdict ?? []);
+    expect(verdicts()).toEqual([]);
+    await page.waitForTimeout(500); // long enough to have read it
+    await c.getByRole('button', { name: /^Approve/ }).click();
+    await expect.poll(verdicts).toEqual(['approve']);
+  });
+}
+
+test('an approval does not count when the card comes back with another text right before the click', async ({
+  page,
+}) => {
+  demo.store.humanReply(ID, { text: 'Why?' });
+  await open(page);
+  const c = card(page, TITLE);
+  await expect(c.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+  await c.evaluate((element) => {
+    const watch = new MutationObserver(() => {
+      const approve = [...element.querySelectorAll('button')].find((b) =>
+        b.textContent?.startsWith('Approve'),
+      );
+      if (!approve) return;
+      watch.disconnect();
+      approve.click();
+    });
+    watch.observe(element, { childList: true, subtree: true });
+  });
+  demo.store.agentReply(ID, { text: 'Changed it.', update: { impact: 'Drops the links.' } });
+  await expect(c.getByText('Claude changed this card. Review it and answer again.')).toBeVisible();
+  expect(demo.store.get(ID)!.thread.flatMap((m) => m.verdict ?? [])).toEqual([]);
+});
+
 test('a card folds to one line, and stays folded when Claude posts in it', async ({ page }) => {
   await open(page);
   const c = card(page, TITLE);

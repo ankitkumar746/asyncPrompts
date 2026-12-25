@@ -11,7 +11,8 @@
         "card"
       ],
       "optionsVersion": 1,
-      "revision": "m2"
+      "revision": "m2",
+      "readUpTo": 2
     }
   },
   "id": 4

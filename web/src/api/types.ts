@@ -47,6 +47,8 @@ export interface HumanReply {
   optionsVersion?: number;
   /** thread[0].id of the card as shown: refused if Claude has rewritten it since. */
   revision?: string | undefined;
+  /** `seq` of the last message on the card as read: a pick or verdict is refused if its text changed since. */
+  readUpTo?: number | undefined;
 }
 
 export type ResolutionAction = 'propose' | 'accept' | 'decline' | 'reopen';

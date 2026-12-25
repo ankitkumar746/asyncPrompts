@@ -302,6 +302,9 @@ public struct ReplyInput: Codable, Equatable, Sendable {
   public var optionsVersion: Int?
   /// Id of the first message the human saw: another one means the card was replaced.
   public var revision: String?
+  /// With a pick or a verdict: the last message (`seq`) the human saw. It is refused
+  /// if Claude has changed what the card says since.
+  public var readUpTo: Int?
 }
 
 /// Something to do in one project, and what `HubSending.send` returns for it.

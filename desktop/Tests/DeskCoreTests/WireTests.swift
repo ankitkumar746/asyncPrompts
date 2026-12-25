@@ -183,8 +183,8 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
         .reply(
           item: "payment",
           ReplyInput(
-            clientId: "b1", text: "For now.", choices: ["card"], optionsVersion: 1, revision: "m2"
-          )))
+            clientId: "b1", text: "For now.", choices: ["card"], optionsVersion: 1, revision: "m2",
+            readUpTo: 2)))
     case "request-reply-other":
       return act(.reply(item: "payment", ReplyInput(clientId: "b2", other: "Cash")))
     case "request-reply-verdict":
