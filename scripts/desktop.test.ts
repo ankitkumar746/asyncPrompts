@@ -164,7 +164,7 @@ describe('building, installing and removing', () => {
     await expect(build({ home, out: join(dir, 'out'), id: ID })).rejects.toThrow(/bytes/);
     await expect(install({ ...opts(), home }, () => {})).rejects.toThrow(/bytes/);
     expect(readdirSync(dir)).toEqual([]);
-  });
+  }, 30_000); // The first call of Swift takes 3 to 5 seconds on a fresh Mac.
 
   it("another program's app with the same name is neither replaced nor deleted", async () => {
     const app = fakeApp('com.example.other');
