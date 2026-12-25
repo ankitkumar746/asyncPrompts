@@ -271,17 +271,17 @@ private let shop = "shop"
 
   // MARK: the filter
 
-  @Test func `filter None shows cards without a priority`() throws {
+  @Test func `a card without a priority shows with P3`() throws {
     let first = try card("a") { $0.agentPriority?.level = 1 }
     let mine = try card("b") { $0.humanPriority = 3 }
     let none = try card(of: "result", "c")
     load([first, mine, none])
     func shown() -> [String] { desk.needs.filter(desk.shows).map(\.id) }
     #expect(shown() == ["a", "b", "c"])
-    desk.filter = [0]
-    #expect(shown() == ["c"])
-    desk.filter = [1, 0]
-    #expect(shown() == ["a", "c"])
+    desk.filter = [3]
+    #expect(shown() == ["b", "c"])
+    desk.filter = [1]
+    #expect(shown() == ["a"])
     desk.filter = [2]  // Claude's priority for "b", but the human's own wins
     #expect(shown() == [])
   }

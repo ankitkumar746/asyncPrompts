@@ -142,7 +142,8 @@ extension Item {
   public nonisolated static let later = -1
   public var putAside: [Item] { (needs + working).filter(\.isPutAside) }
 
-  /// The priorities to show: 1, 2, 3, and 0 for cards without one; and `later`.
+  /// The priorities to show, 1 to 3, and `later`. A card without one goes with 3:
+  /// Claude can't post one, but a file from before that rule may still hold it.
   /// Empty: all of one project that aren't put aside, but none of every project.
   public var filter: Set<Int> = [] {
     didSet { if filter != oldValue { matched = Set(cards.values.filter(matches).map(\.id)) } }
@@ -152,7 +153,7 @@ extension Item {
 
   private func matches(_ item: Item) -> Bool {
     if item.isPutAside { return filter.contains(Self.later) }
-    return filter.isEmpty ? !isAll : filter.contains(item.shownPriority ?? 0)
+    return filter.isEmpty ? !isAll : filter.contains(item.shownPriority ?? 3)
   }
 
   /// Whether the filter lets this card through. Once it did, it does until the

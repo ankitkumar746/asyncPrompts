@@ -19,14 +19,15 @@ export const PRIORITY_MEANING: Record<PriorityLevel, string> = {
 export const isPutAside = (item: Pick<ItemView, 'later' | 'status'>): boolean =>
   item.later === true && item.status !== 'resolved';
 
-/** A filter chip: a priority level, cards without one, or the cards put aside. */
-export type FilterKey = '1' | '2' | '3' | 'none' | 'later';
-export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'none', 'later'];
+/** A filter chip: a priority level, or the cards put aside. */
+export type FilterKey = '1' | '2' | '3' | 'later';
+export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'later'];
 
-const keyOf = (item: ItemView): FilterKey => {
-  const level = shownPriority(item);
-  return level ? (String(level) as FilterKey) : 'none';
-};
+/**
+ * A card without a priority goes with P3, so a filter can always reach it.
+ * Claude can't post one, but cards saved before that rule may lack it.
+ */
+const keyOf = (item: ItemView) => String(shownPriority(item) ?? 3) as FilterKey;
 
 /**
  * Nothing selected shows everything but the cards put aside: those show only

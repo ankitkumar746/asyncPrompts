@@ -107,21 +107,23 @@ test('the filter hides cards without reordering them, and the counts say so', as
   // The hero and header still count every card.
   await expect(page.locator('.counts')).toContainText(`${before.length}need you`);
 
-  // Remembered across a reload; adding "None" brings back cards without a priority.
+  // Remembered across a reload; P3 also has the cards without a priority.
   await page.reload();
   await expect(filter.getByRole('button', { name: 'P1', exact: true })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await filter.getByRole('button', { name: 'None', exact: true }).click();
+  await expect(filter.getByRole('button')).toHaveText(['P1', 'P2', 'P3', 'Later']);
+  await filter.getByRole('button', { name: 'P3', exact: true }).click();
   await expect
     .poll(() => idsIn(page, 'needs'))
     .toEqual(before.filter((id) => id !== 'payment-provider'));
 
   // A filter that hides a whole section says so and offers the way back.
   await filter.getByRole('button', { name: 'P1', exact: true }).click();
-  await filter.getByRole('button', { name: 'None', exact: true }).click();
   await filter.getByRole('button', { name: 'P3', exact: true }).click();
+  setClaudes('payment-provider', 1, 'Blocks the launch');
+  await filter.getByRole('button', { name: 'P2', exact: true }).click();
   await expect(page.getByText('Your priority filter hides all')).toBeVisible();
   await page.getByRole('button', { name: 'Show all' }).first().click();
   await expect.poll(() => idsIn(page, 'needs')).toEqual(before);

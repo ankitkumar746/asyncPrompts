@@ -16,7 +16,7 @@ struct Bar: View {
       HStack(spacing: 0) {
         all
         Color.white.opacity(0.24).frame(width: 1, height: 16).padding(.horizontal, 3)
-        ForEach([1, 2, 3, 0], id: \.self, content: priority)
+        ForEach([1, 2, 3], id: \.self, content: priority)
         Color.white.opacity(0.24).frame(width: 1, height: 16).padding(.horizontal, 3)
         priority(Desk.later)
       }
@@ -50,7 +50,6 @@ struct Bar: View {
     let label =
       switch level {
       case Desk.later: count > 0 ? "Later \(count)" : "Later"
-      case 0: "None"
       default: "P\(level)"
       }
     return pill(label, isOn: isOn) {
