@@ -80,7 +80,8 @@ struct CardBody: View {
   }
 }
 
-/// In place of the text while only the card's heading is here.
+/// In place of the text while only the card's heading is here, and below the text of a
+/// closed card that is not the latest.
 struct Loading: View {
   let desk: Desk
   let item: Item

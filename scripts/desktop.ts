@@ -243,6 +243,7 @@ type BeforeSwap = () => Promise<() => Promise<void>>;
 export async function pack(
   o: { binary: string; home: string; out: string; id: string },
   beforeSwap: BeforeSwap = async () => async () => {},
+  say: Say = console.log,
 ): Promise<string> {
   const app = join(resolve(o.out), APP);
   const sock = join(o.home, 'hub.sock');
@@ -286,7 +287,13 @@ export async function pack(
     } catch {} // The first error says what went wrong.
     throw error;
   }
-  cleanUp();
+  try {
+    cleanUp();
+  } catch (error) {
+    say(
+      `The new copy is in place, but the old copy could not be deleted. Delete this folder yourself: ${stage}\n${(error as Error).message}`,
+    );
+  }
   return app;
 }
 
@@ -294,6 +301,7 @@ export async function pack(
 export async function build(
   o: { home: string; out: string; id?: string },
   beforeSwap?: BeforeSwap,
+  say?: Say,
 ): Promise<string> {
   const { id = ID } = o;
   const app = join(resolve(o.out), APP);
@@ -302,7 +310,7 @@ export async function build(
   await isOurs(app, id);
   const home = await ready(o.home);
   ensureHome(home); // The app can't watch a folder that isn't there.
-  return pack({ binary: await compile(), home, out: o.out, id }, beforeSwap);
+  return pack({ binary: await compile(), home, out: o.out, id }, beforeSwap, say);
 }
 
 /** Asks macOS about running apps. The id and pid arrive as arguments, not inside the script. */
@@ -387,12 +395,13 @@ export async function openAgain(app: string, say: Say, open = openBehind): Promi
 export async function install(o: Place & { home: string }, say: Say): Promise<string> {
   const { id = ID, folder = APPLICATIONS } = o;
   const target = join(resolve(folder), APP);
-  const app = await build({ home: o.home, out: folder, id }, async () => {
+  const beforeSwap = async () => {
     const closed = await makeWay(target, id, say);
     return async () => {
       if (closed) await openAgain(target, say);
     };
-  });
+  };
+  const app = await build({ home: o.home, out: folder, id }, beforeSwap, say);
   await openBehind(app);
   return app;
 }

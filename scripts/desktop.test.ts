@@ -371,11 +371,19 @@ describe('the packed app', () => {
 describe('an update that fails half way', () => {
   beforeEach(needsMac);
   const folder = () => join(dir, 'Applications');
-  const update = (beforeSwap: () => void, undo: () => Promise<void>) =>
-    pack({ binary: '/usr/bin/true', home: dir, out: folder(), id: ID }, async () => {
-      beforeSwap();
-      return undo;
-    });
+  const update = (
+    beforeSwap: () => void,
+    undo: () => Promise<void>,
+    say?: (line: string) => void,
+  ) =>
+    pack(
+      { binary: '/usr/bin/true', home: dir, out: folder(), id: ID },
+      async () => {
+        beforeSwap();
+        return undo;
+      },
+      say,
+    );
 
   it('undoes what was done for the swap, and says why the swap failed', async () => {
     fakeApp(ID);
@@ -390,16 +398,20 @@ describe('an update that fails half way', () => {
     expect(undone).toBe(1);
   });
 
-  it('undoes nothing when only deleting the old copy failed: the new one is there', async () => {
+  it('goes on with the new copy when the old one can not be deleted, and says where it is', async () => {
     const contents = join(fakeApp(ID), 'Contents');
     let undone = 0;
+    const said: string[] = [];
     const made = update(
       () => chmodSync(contents, 0o500),
       async () => void undone++,
+      (line) => void said.push(line),
     );
-    const error = await made.catch((e: Error) => e);
+    const result = await made.catch((e: Error) => e);
     execFileSync('chmod', ['-R', 'u+w', folder()]);
-    expect(String(error)).toMatch(/\.asyncPrompts-/);
+    expect(result).toBe(join(folder(), 'asyncPrompts.app'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatch(/old copy could not be deleted.*\.asyncPrompts-/s);
     expect(undone).toBe(0);
     expect(existsSync(join(contents, 'MacOS', 'asyncPrompts'))).toBe(true);
   });
