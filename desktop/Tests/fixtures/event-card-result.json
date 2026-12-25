@@ -1,0 +1,33 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "id": "speed",
+    "kind": "result",
+    "title": "Pages load in 0.4 s",
+    "owner": "claude",
+    "optionsVersion": 1,
+    "thread": [
+      {
+        "id": "m5",
+        "seq": 5,
+        "at": 1750000000000,
+        "author": "agent",
+        "event": "post"
+      }
+    ],
+    "resolution": {
+      "state": "open"
+    },
+    "createdAt": 1750000000000,
+    "updatedAt": 1750000000000,
+    "version": 1,
+    "status": "awaiting_human",
+    "ownerGone": true,
+    "summaryView": {
+      "folded": [],
+      "unavailable": "short"
+    }
+  }
+}

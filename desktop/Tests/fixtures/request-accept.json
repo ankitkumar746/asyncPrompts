@@ -1,0 +1,11 @@
+{
+  "t": "do",
+  "project": "0e274ce4f91e7158",
+  "action": {
+    "do": "resolve",
+    "item": "dark-mode",
+    "action": "accept",
+    "clientId": "b6"
+  },
+  "id": 9
+}

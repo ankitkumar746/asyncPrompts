@@ -1,0 +1,39 @@
+{
+  "t": "reply",
+  "id": 10,
+  "ok": true,
+  "result": {
+    "item": {
+      "id": "you-fedcba98-1",
+      "kind": "prompt",
+      "title": "Messages from you",
+      "owner": "fedcba9876543210",
+      "optionsVersion": 1,
+      "thread": [
+        {
+          "id": "m21",
+          "seq": 21,
+          "at": 1750000000000,
+          "author": "human",
+          "event": "reply",
+          "text": "Add a CSV export.",
+          "clientId": "b7",
+          "delivery": "pending"
+        }
+      ],
+      "resolution": {
+        "state": "open"
+      },
+      "createdAt": 1750000000000,
+      "updatedAt": 1750000000000,
+      "version": 1,
+      "status": "awaiting_agent",
+      "ownerGone": false,
+      "summaryView": {
+        "folded": [],
+        "unavailable": "short"
+      }
+    },
+    "duplicate": false
+  }
+}

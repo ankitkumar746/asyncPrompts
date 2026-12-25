@@ -52,6 +52,8 @@ export interface HeaderProps {
   > | null;
   needs: number;
   working: number;
+  /** Cards put aside for later. */
+  aside: number;
   resolved: number;
   filter: PriorityFilter;
   /** Once there is any card, or a filter is on. */
@@ -65,12 +67,14 @@ const CHIP: Record<FilterKey, { label: string; tip: string }> = {
   '2': { label: 'P2', tip: `P2: ${PRIORITY_MEANING[2]}` },
   '3': { label: 'P3', tip: `P3: ${PRIORITY_MEANING[3]}` },
   none: { label: 'None', tip: 'Cards without a priority' },
+  later: { label: 'Later', tip: 'Cards you put aside for later' },
 };
 
 export function Header({
   session,
   needs,
   working,
+  aside,
   resolved,
   filter,
   showFilter,
@@ -136,6 +140,7 @@ export function Header({
                 onClick={() => filter.toggle(key)}
               >
                 {CHIP[key].label}
+                {key === 'later' && aside > 0 && ` ${aside}`}
               </button>
             ))}
           </fieldset>

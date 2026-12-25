@@ -1,0 +1,15 @@
+{
+  "t": "event",
+  "event": "session",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "id": "0e274ce4f91e7158",
+    "name": "shop",
+    "path": "/demo/shop",
+    "delivery": "poll",
+    "listening": false,
+    "activity": "unknown",
+    "startedAt": 1750000000000,
+    "ended": true
+  }
+}

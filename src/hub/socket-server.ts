@@ -1,15 +1,20 @@
 /**
  * The hub's unix socket: each thin server holds one connection (its
- * session), and hooks send one-shot activity messages.
+ * session), hooks send one-shot activity messages, and the desktop app holds
+ * one connection of its own (./desk.ts), which is never a session.
  */
 import { chmod, lstat, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { TokenBucket } from '../http/security.js';
 import { log } from '../log.js';
 import type { ToolName } from '../mcp/tools.js';
+import { DeskLink, type DeskMessage, newDeskLimit } from './desk.js';
 import { AttachAbandoned, type Hub, UNREADABLE_MESSAGE } from './hub.js';
 import {
   BUILD,
+  clip,
+  type DeskRequest,
   type HubMessage,
   helloSchema,
   LineTooLongError,
@@ -50,6 +55,7 @@ export async function serveHub(
 ): Promise<() => Promise<void>> {
   await removeStaleSocket(sockPath);
   const connections = new Set<Connection>();
+  const deskLimit = newDeskLimit();
   const server = createServer((socket) => {
     const connection = new Connection(
       hub,
@@ -57,6 +63,7 @@ export async function serveHub(
       options.pushTimeoutMs ?? PUSH_TIMEOUT_MS,
       options.protocol ?? PROTOCOL_VERSION,
       'build' in options ? options.build : BUILD,
+      deskLimit,
     );
     connections.add(connection);
     socket.once('close', () => connections.delete(connection));
@@ -111,18 +118,24 @@ interface PendingPush {
   timer: ReturnType<typeof setTimeout>;
 }
 
-/** One client connection: a thin server's session, or a hook's one-shot message. */
+/** One client connection: a thin server's session, a hook's one-shot message, or a desk. */
 class Connection {
   readonly socket: Socket;
   readonly #hub: Hub;
   readonly #pushTimeoutMs: number;
   readonly #protocol: number;
   readonly #build: number | undefined;
+  /** Shared by every desk of this hub. */
+  readonly #deskLimit: TokenBucket;
   /** Set once attached; undefined before hello (and after a refused one). */
   #sessionId: string | undefined;
   /** This connection as the hub knows it: a session is detached only by the connection that holds it. */
   readonly #sessionTransport: SessionTransport;
   #attaching = false;
+  /** It said hello, accepted or not: it can't become a desk. */
+  #saidHello = false;
+  /** Set once it said it is a desktop app: it can't become a session. */
+  #desk: DeskLink | undefined;
   #closed = false;
   readonly #calls = new Map<number, AbortController>();
   readonly #pushes = new Map<number, PendingPush>();
@@ -134,12 +147,14 @@ class Connection {
     pushTimeoutMs: number,
     protocol: number,
     build: number | undefined,
+    deskLimit: TokenBucket,
   ) {
     this.#hub = hub;
     this.socket = socket;
     this.#pushTimeoutMs = pushTimeoutMs;
     this.#protocol = protocol;
     this.#build = build;
+    this.#deskLimit = deskLimit;
     this.#sessionTransport = this.#transport();
     // 'close' follows any error and cleans up; a peer hanging up isn't worth a log line.
     socket.on('error', (err: NodeJS.ErrnoException) => {
@@ -188,10 +203,38 @@ class Connection {
           message.usage,
         );
         break;
+      case 'desk':
+      case 'open':
+      case 'do':
+        this.#deskRequest(message);
+        break;
     }
   }
 
+  /** `desk` comes first and once; the rest only after it. */
+  #deskRequest(message: DeskRequest): void {
+    const expected = message.t === 'desk' ? !this.#desk && !this.#saidHello : this.#desk;
+    if (!expected) {
+      this.#drop(`sent "${message.t}" out of turn`);
+      return;
+    }
+    this.#desk ??= new DeskLink(
+      this.#hub,
+      {
+        send: (m, onFlushed) => this.#send(m, onFlushed),
+        unsent: () => this.socket.writableLength,
+      },
+      this.#deskLimit,
+    );
+    this.#desk.handle(message).catch((error) => this.#drop('a desk request failed', error));
+  }
+
   async #hello(id: number, raw: unknown): Promise<void> {
+    if (this.#desk) {
+      this.#drop('said hello as a desk');
+      return;
+    }
+    this.#saidHello = true;
     if (this.#sessionId !== undefined || this.#attaching) {
       this.#failProtocol(id, 'this connection already said hello');
       return;
@@ -317,6 +360,7 @@ class Connection {
 
   #onClose(): void {
     this.#closed = true;
+    this.#desk?.close();
     // Abort first, so a call the detach releases acts for nobody.
     for (const controller of this.#calls.values()) controller.abort();
     this.#calls.clear();
@@ -378,7 +422,7 @@ class Connection {
    * Write one message; never throws. Returns false if it is too long to send
    * (nothing written). Any other write failure drops the connection.
    */
-  #send(message: HubMessage, onFlushed?: () => void): boolean {
+  #send(message: HubMessage | DeskMessage, onFlushed?: () => void): boolean {
     if (this.#closed || this.socket.destroyed) {
       onFlushed?.();
       return true;
@@ -393,9 +437,4 @@ class Connection {
       return true;
     }
   }
-}
-
-/** Cut text from a client to a length safe to log or send back. */
-function clip(text: string, max = 50): string {
-  return text.length > max ? `${text.slice(0, max)}…` : text;
 }

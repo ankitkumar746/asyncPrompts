@@ -41,6 +41,15 @@ The end-to-end tests use your installed **Google Chrome**. GitHub Actions runs
 `npm run ci` on every pull request, and a `pre-push` git hook runs it locally
 first (installed by `npm install`, via `simple-git-hooks`).
 
+Changes in `desktop/` (the Mac app) also need these, on a Mac you leave alone
+meanwhile (about 5 minutes). GitHub's Mac skips the window's checks: its screen is
+too short for them.
+
+```bash
+swift test --package-path desktop
+npm run desktop:check
+```
+
 After rebuilding (`npm run build`), the next Claude session's first
 asyncPrompts call replaces the running hub with the new build; nothing to
 kill. Tests and `npm run demo` use temp data dirs and never touch

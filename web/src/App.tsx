@@ -16,6 +16,7 @@ import { cx, heroLine, heroSub } from './lib/format';
 import { COLLAPSE, TRAVEL } from './lib/motion';
 import { noticeTitle, notify } from './lib/notify';
 import {
+  isPutAside,
   pinnedFirst,
   pruneFilters,
   shownPriority,
@@ -66,16 +67,23 @@ export function App({
   // Messages from the prompt bar live in its panel, not among the cards.
   const all = useMemo(() => everything.filter((i) => i.kind !== 'prompt'), [everything]);
   const prompts = useMemo(() => everything.filter((i) => i.kind === 'prompt'), [everything]);
-  // Creation order, pinned cards first. Counts are always of every card; the
-  // priority filter only hides cards, it never reorders them.
-  const needs = pinnedFirst(all.filter((i) => i.status === 'awaiting_human'));
-  const working = pinnedFirst(all.filter((i) => i.status === 'awaiting_agent'));
   const filter = usePriorityFilter(session?.id);
+  // Creation order, pinned cards first. Counts are always of every card but those
+  // put aside, which count only while "Later" shows them; the priority filter only
+  // hides cards, it never reorders them.
+  const aside = all.filter(isPutAside);
+  const withAside = filter.selected.has('later');
+  const inSection = (status: ItemStatus) =>
+    pinnedFirst(all.filter((i) => i.status === status && (withAside || !isPutAside(i))));
+  const needs = inSection('awaiting_human');
+  const working = inSection('awaiting_agent');
+  const waiting = needs.filter((i) => !isPutAside(i)).length;
+  const inWork = working.filter((i) => !isPutAside(i)).length;
   const filtering = filter.selected.size > 0;
   // Latched: a card never vanishes on its own when its priority changes.
   // A card open full screen is never hidden by the filter.
   const isShown = useFilterLatch(all, filter.selected, useCardInHash());
-  const shown = (items: readonly ItemView[]) => items.filter((i) => isShown(i.id));
+  const shown = (items: readonly ItemView[]) => items.filter(isShown);
   const needsShown = shown(needs);
   const workingShown = shown(working);
   const blockerOf = (id: string | undefined): Blocker | undefined => {
@@ -95,7 +103,7 @@ export function App({
   const epoch = `${all
     .map(
       (i) =>
-        `${i.id}:${i.status}:${i.thread.length}:${i.resolution.state}:${i.pinned ? 'pin' : ''}:${shownPriority(i) ?? ''}:${isShown(i.id) ? '' : 'hidden'}`,
+        `${i.id}:${i.status}:${i.thread.length}:${i.resolution.state}:${i.pinned ? 'pin' : ''}:${shownPriority(i) ?? ''}:${isShown(i) ? '' : 'hidden'}`,
     )
     .join('|')}|filter:${[...filter.selected].join(',')}`;
   useScrollAnchor(
@@ -213,6 +221,7 @@ export function App({
           needs={0}
           working={0}
           resolved={0}
+          aside={0}
           filter={filter}
           showFilter={false}
           projectTabs={projectTabs}
@@ -230,8 +239,9 @@ export function App({
     <MotionConfig reducedMotion="user" transition={TRAVEL}>
       <Header
         session={session}
-        needs={needs.length}
-        working={working.length}
+        needs={waiting}
+        working={inWork}
+        aside={aside.length}
         resolved={resolved.length}
         filter={filter}
         showFilter={filtering || all.length > 0}
@@ -264,12 +274,12 @@ export function App({
         <SessionContext value={context}>
           <main className="column">
             <section className="hero">
-              <h1>{heroLine(needs.length)}</h1>
+              <h1>{heroLine(waiting)}</h1>
               <p>
                 {heroSub({
                   total: all.length,
-                  needs: needs.length,
-                  working: working.length,
+                  needs: waiting,
+                  working: inWork,
                   resolved: resolved.length,
                   reach: reachOf(session),
                 })}
@@ -312,7 +322,9 @@ export function App({
                     <Empty key="empty-needs" epoch={epoch}>
                       {all.length === 0
                         ? 'Nothing here yet.'
-                        : 'Nothing needs you right now. New questions from Claude land here.'}
+                        : aside.length > 0
+                          ? 'Nothing else needs you right now. What you put aside is under Later.'
+                          : 'Nothing needs you right now. New questions from Claude land here.'}
                     </Empty>
                   ),
                   <SectionHead key="head-working" id="sec-working" epoch={epoch}>

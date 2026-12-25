@@ -1,0 +1,69 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "id": "countries",
+    "kind": "multi_choice",
+    "title": "Where do we sell first?",
+    "agentPriority": {
+      "level": 3,
+      "reason": "Can wait.",
+      "at": 1750000000000
+    },
+    "owner": "claude",
+    "options": [
+      {
+        "id": "in",
+        "label": "India"
+      },
+      {
+        "id": "de",
+        "label": "Germany"
+      }
+    ],
+    "optionsVersion": 1,
+    "allowOther": true,
+    "thread": [
+      {
+        "id": "m3",
+        "seq": 3,
+        "at": 1750000000000,
+        "author": "agent",
+        "event": "post"
+      },
+      {
+        "id": "m9",
+        "seq": 9,
+        "at": 1750000000000,
+        "author": "human",
+        "event": "reply",
+        "choices": [
+          {
+            "id": "in",
+            "label": "India"
+          },
+          {
+            "id": "de",
+            "label": "Germany"
+          }
+        ],
+        "other": "Nepal",
+        "clientId": "a2",
+        "delivery": "pending"
+      }
+    ],
+    "resolution": {
+      "state": "open"
+    },
+    "createdAt": 1750000000000,
+    "updatedAt": 1750000000000,
+    "version": 2,
+    "status": "awaiting_agent",
+    "ownerGone": true,
+    "summaryView": {
+      "folded": [],
+      "unavailable": "short"
+    }
+  }
+}

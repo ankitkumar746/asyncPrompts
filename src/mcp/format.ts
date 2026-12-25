@@ -37,6 +37,7 @@ export function cardMarks(item: Item): string[] {
     priority ? `priority ${priority}` : '',
     item.humanTitle ? `the human renamed it: "${item.humanTitle}"` : '',
     item.pinned ? 'pinned by the human' : '',
+    item.later ? 'put aside for later by the human' : '',
   ].filter(Boolean);
 }
 

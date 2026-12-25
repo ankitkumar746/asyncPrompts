@@ -376,16 +376,16 @@ button.session:hover {
 }
 
 /* ---------- header contents by width ----------
-   Everything in the bar needs about 1080px. As the bar narrows, give up the
+   Everything in the bar needs about 1140px. As the bar narrows, give up the
    least needed first: the section counts (the hero and the section headings
    say them too), then the delivery badge's words (its dot stays; hover or
    focus explains), then the brand. */
-@container topbar (max-width: 1099.98px) {
+@container topbar (max-width: 1159.98px) {
   .counts {
     display: none;
   }
 }
-@container topbar (max-width: 859.98px) {
+@container topbar (max-width: 919.98px) {
   .delivery-badge {
     padding: 0 11px;
   }
@@ -397,7 +397,7 @@ button.session:hover {
     clip-path: inset(50%);
   }
 }
-@container topbar (min-width: 561px) and (max-width: 639.98px) {
+@container topbar (min-width: 561px) and (max-width: 699.98px) {
   .topbar__in {
     gap: 10px;
   }

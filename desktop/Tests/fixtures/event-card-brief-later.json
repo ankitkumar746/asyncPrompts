@@ -1,0 +1,25 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "brief": true,
+    "id": "countries",
+    "kind": "multi_choice",
+    "title": "Where do we sell first?",
+    "status": "awaiting_agent",
+    "ownerGone": true,
+    "agentPriority": {
+      "level": 3,
+      "reason": "Can wait.",
+      "at": 1750000000000
+    },
+    "humanPriority": 1,
+    "later": true,
+    "resolution": {
+      "state": "open"
+    },
+    "updatedAt": 1750000000000,
+    "version": 4
+  }
+}

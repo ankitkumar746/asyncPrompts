@@ -1,11 +1,11 @@
 // Over the real socket: a session's connection taken over by a newer one.
 // Its own file because it mocks node:fs/promises to stall one realpath.
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { createConnection } from 'node:net';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { tempDir } from '../test/temp.js';
 import { HubClient } from './client.js';
 import { type Hello, Hub } from './hub.js';
 import { projectKey } from './persist.js';
@@ -50,8 +50,8 @@ let hub: Hub;
 let stop: (() => Promise<void>) | undefined;
 
 beforeEach(async () => {
-  home = mkdtempSync(join(tmpdir(), 'ap-takeover-home-'));
-  folder = realpathSync(mkdtempSync(join(tmpdir(), 'ap-takeover-proj-')));
+  home = tempDir('ap-takeover-home-');
+  folder = realpathSync(tempDir('ap-takeover-proj-'));
   sock = join(home, 'hub.sock');
   hub = new Hub({ home, port: 0, webRoot: undefined });
   await hub.start();

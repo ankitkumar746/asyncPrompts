@@ -1,0 +1,67 @@
+{
+  "t": "reply",
+  "id": 4,
+  "ok": true,
+  "result": {
+    "item": {
+      "id": "payment",
+      "kind": "single_choice",
+      "title": "Which payment service?",
+      "humanTitle": "Payments",
+      "humanPriority": 2,
+      "pinned": true,
+      "owner": "claude",
+      "options": [
+        {
+          "id": "card",
+          "label": "Card",
+          "description": "Costs 2%."
+        },
+        {
+          "id": "bank",
+          "label": "Bank transfer"
+        }
+      ],
+      "optionsVersion": 1,
+      "allowOther": true,
+      "thread": [
+        {
+          "id": "m2",
+          "seq": 2,
+          "at": 1750000000000,
+          "author": "agent",
+          "event": "post"
+        },
+        {
+          "id": "m15",
+          "seq": 15,
+          "at": 1750000000000,
+          "author": "human",
+          "event": "reply",
+          "text": "For now.",
+          "choices": [
+            {
+              "id": "card",
+              "label": "Card"
+            }
+          ],
+          "clientId": "b1",
+          "delivery": "pending"
+        }
+      ],
+      "resolution": {
+        "state": "open"
+      },
+      "createdAt": 1750000000000,
+      "updatedAt": 1750000000000,
+      "version": 5,
+      "status": "awaiting_agent",
+      "ownerGone": true,
+      "summaryView": {
+        "folded": [],
+        "unavailable": "short"
+      }
+    },
+    "duplicate": false
+  }
+}

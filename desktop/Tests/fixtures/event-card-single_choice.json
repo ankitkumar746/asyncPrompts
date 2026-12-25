@@ -1,0 +1,48 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "id": "payment",
+    "kind": "single_choice",
+    "title": "Which payment service?",
+    "humanTitle": "Payments",
+    "humanPriority": 2,
+    "pinned": true,
+    "owner": "claude",
+    "options": [
+      {
+        "id": "card",
+        "label": "Card",
+        "description": "Costs 2%."
+      },
+      {
+        "id": "bank",
+        "label": "Bank transfer"
+      }
+    ],
+    "optionsVersion": 1,
+    "allowOther": true,
+    "thread": [
+      {
+        "id": "m2",
+        "seq": 2,
+        "at": 1750000000000,
+        "author": "agent",
+        "event": "post"
+      }
+    ],
+    "resolution": {
+      "state": "open"
+    },
+    "createdAt": 1750000000000,
+    "updatedAt": 1750000000000,
+    "version": 4,
+    "status": "awaiting_human",
+    "ownerGone": true,
+    "summaryView": {
+      "folded": [],
+      "unavailable": "short"
+    }
+  }
+}

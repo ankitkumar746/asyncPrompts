@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentActivity } from '../core/activity.js';
 import { DomainError } from '../core/errors.js';
 import { SessionStore } from '../core/store.js';
+import { tempDir } from '../test/temp.js';
 import { createApp } from './app.js';
 import { allowedHosts, generateToken, LaunchCodes, tokensEqual } from './security.js';
 import { startWebServer, type WebServer } from './server.js';
@@ -252,9 +253,13 @@ describe('security review hardening', () => {
     expect((await json(await put('pin', { pinned: true }))).item.pinned).toBe(true);
     expect((await json(await put('pin', { pinned: false }))).item.pinned).toBeUndefined();
     expect((await put('pin', { pinned: 'yes' })).status).toBe(400);
+    expect((await json(await put('later', { later: true }))).item.later).toBe(true);
+    expect((await json(await put('later', { later: false }))).item.later).toBeUndefined();
+    expect((await put('later', { later: 'yes' })).status).toBe(400);
     store.resolve('q1', 'agent', 'propose');
     store.resolve('q1', 'human', 'accept');
     expect((await put('pin', { pinned: true })).status).toBe(409);
+    expect((await put('later', { later: true })).status).toBe(409);
   });
 
   it('requires clientId on HTTP writes', async () => {
@@ -657,10 +662,9 @@ describe('projects', () => {
 
 describe('static UI', () => {
   it('serves assets with their type, and a missing asset is a 404 (not the SPA shell)', async () => {
-    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { mkdirSync, writeFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const { tmpdir } = await import('node:os');
-    const root = mkdtempSync(join(tmpdir(), 'ap-web-'));
+    const root = tempDir('ap-web-');
     mkdirSync(join(root, 'assets'));
     writeFileSync(join(root, 'index.html'), '<!doctype html><title>x</title>');
     writeFileSync(join(root, 'assets', 'app.js'), 'export {}');
@@ -674,10 +678,9 @@ describe('static UI', () => {
   });
 
   it('serves the page it started with, even after a new build replaces the files', async () => {
-    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const { mkdirSync, rmSync, writeFileSync } = await import('node:fs');
     const { join } = await import('node:path');
-    const { tmpdir } = await import('node:os');
-    const root = mkdtempSync(join(tmpdir(), 'ap-web-'));
+    const root = tempDir('ap-web-');
     mkdirSync(join(root, 'assets'));
     writeFileSync(join(root, 'index.html'), '<!doctype html><title>old</title>');
     writeFileSync(join(root, 'assets', 'old-1.js'), 'export const v = 1');

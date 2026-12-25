@@ -1,0 +1,46 @@
+{
+  "t": "reply",
+  "id": 6,
+  "ok": true,
+  "result": {
+    "item": {
+      "id": "speed",
+      "kind": "result",
+      "title": "Pages load in 0.4 s",
+      "owner": "claude",
+      "optionsVersion": 1,
+      "thread": [
+        {
+          "id": "m5",
+          "seq": 5,
+          "at": 1750000000000,
+          "author": "agent",
+          "event": "post"
+        },
+        {
+          "id": "m17",
+          "seq": 17,
+          "at": 1750000000000,
+          "author": "human",
+          "event": "reply",
+          "verdict": "acknowledge",
+          "clientId": "b3",
+          "delivery": "pending"
+        }
+      ],
+      "resolution": {
+        "state": "open"
+      },
+      "createdAt": 1750000000000,
+      "updatedAt": 1750000000000,
+      "version": 2,
+      "status": "awaiting_agent",
+      "ownerGone": true,
+      "summaryView": {
+        "folded": [],
+        "unavailable": "short"
+      }
+    },
+    "duplicate": false
+  }
+}

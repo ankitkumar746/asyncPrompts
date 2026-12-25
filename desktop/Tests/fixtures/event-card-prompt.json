@@ -1,0 +1,36 @@
+{
+  "t": "event",
+  "event": "card",
+  "project": "0e274ce4f91e7158",
+  "data": {
+    "id": "you-claude-1",
+    "kind": "prompt",
+    "title": "Messages from you",
+    "owner": "claude",
+    "optionsVersion": 1,
+    "thread": [
+      {
+        "id": "m14",
+        "seq": 14,
+        "at": 1750000000000,
+        "author": "human",
+        "event": "reply",
+        "text": "Also check the footer.",
+        "clientId": "a5",
+        "delivery": "pending"
+      }
+    ],
+    "resolution": {
+      "state": "open"
+    },
+    "createdAt": 1750000000000,
+    "updatedAt": 1750000000000,
+    "version": 1,
+    "status": "awaiting_agent",
+    "ownerGone": true,
+    "summaryView": {
+      "folded": [],
+      "unavailable": "short"
+    }
+  }
+}

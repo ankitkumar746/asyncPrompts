@@ -184,6 +184,12 @@ export interface Item {
   humanPriority?: PriorityLevel | undefined;
   /** Pinned to the top of its section by the human. Only the page sets it; resolving clears it. */
   pinned?: true | undefined;
+  /**
+   * Put aside by the human: not shown or counted among the cards that wait until
+   * they bring it back or act on it. Nothing Claude does changes it, but closing
+   * the card clears it.
+   */
+  later?: true | undefined;
   /** The session id that posted or adopted this card; answers are pushed only to it. */
   owner?: string | undefined;
   createdAt: number;

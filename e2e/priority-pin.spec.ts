@@ -252,7 +252,7 @@ test('the priority menu stays on a narrow screen; Home and End move through it',
   expect(box && box.x >= 0 && box.x + box.width <= 360).toBe(true);
   const items = menu.getByRole('menuitemradio');
   await page.keyboard.press('End');
-  await expect(items.last()).toBeFocused();
+  await expect(menu.getByRole('menuitem', { name: /^Later/ })).toBeFocused();
   await page.keyboard.press('Home');
   await expect(items.first()).toBeFocused();
 });
@@ -274,4 +274,69 @@ test('pin and unpin from the keyboard keep focus on the button as the card moves
   await expect(
     card.getByRole('button', { name: 'Pin card to the top of its section' }),
   ).toBeFocused();
+});
+
+test('a card marked Later is put aside: only its chip shows it, and it can come back', async ({
+  page,
+}) => {
+  setClaudes('guest-cart', 1, 'Blocks checkout');
+  setClaudes('rate-limits', 1, 'Blocks the launch');
+  await open(page);
+  const before = await idsIn(page, 'needs');
+  const others = before.filter((id) => id !== 'guest-cart');
+  const card = byId(page, 'guest-cart');
+  const chip = (name: string | RegExp) =>
+    page.locator('.pfilter').getByRole('button', { name, exact: true });
+  const count = page.locator('.counts button').first().locator('b');
+
+  await card.getByRole('button', { name: /^Priority: P1/ }).click();
+  await card.getByRole('menuitem', { name: /^Later/ }).click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(others);
+  expect(demo.store.get('guest-cart')?.later).toBe(true);
+  await expect(count).toHaveText(String(others.length));
+  await expect(chip('Later 1')).toBeFocused(); // not lost with the card
+
+  // Not among the P1 cards either, and there after a reload.
+  await chip('P1').click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(['rate-limits']);
+  await chip('P1').click();
+  await page.reload();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(others);
+  await chip('Later 1').click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(['guest-cart']);
+  await expect(card.locator('.card__top .prio')).toHaveText('P1 · Later');
+
+  // Claude writing on it doesn't bring it back; you do.
+  demo.store.agentReply('guest-cart', { text: 'One more detail.' });
+  await expect(card).toContainText('One more detail.');
+  await chip('Later 1').click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(others);
+  await chip('Later 1').click();
+  await card.getByRole('button', { name: /^Priority: P1/ }).click();
+  await card.getByRole('menuitem', { name: 'Bring back' }).click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual([]);
+  await chip('Later').click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(before);
+  expect(demo.store.get('guest-cart')?.later).toBeUndefined();
+});
+
+test('with every card put aside, the page says where they are; answering one brings it back', async ({
+  page,
+}) => {
+  await open(page);
+  const ids = (await idsIn(page, 'needs')).filter((id) => id !== undefined);
+  for (const id of ids) demo.store.setLater(id, true);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing needs you.');
+  await expect(page.getByText('What you put aside is under Later.')).toBeVisible();
+  // The chips show though no card has a priority.
+  await page
+    .locator('.pfilter')
+    .getByRole('button', { name: `Later ${ids.length}` })
+    .click();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(ids);
+  const first = ids[0] ?? '';
+  demo.store.humanReply(first, { text: 'Now', clientId: 'later-1' });
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(ids.slice(1));
+  expect(demo.store.get(first)?.later).toBeUndefined();
+  await expect(page.locator('.counts')).toContainText('1working');
 });

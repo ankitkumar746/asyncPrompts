@@ -230,6 +230,12 @@ export function createClient(token: string, key: string) {
         method: 'PUT',
         body: JSON.stringify({ pinned }),
       }),
+    /** Put a card aside for later, or bring it back. */
+    setLater: (itemId: string, later: boolean) =>
+      request<{ item: ItemView }>(`/items/${encodeURIComponent(itemId)}/later`, {
+        method: 'PUT',
+        body: JSON.stringify({ later }),
+      }),
     resolve: (
       itemId: string,
       action: ResolutionAction,
