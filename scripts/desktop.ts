@@ -92,6 +92,7 @@ export function infoPlist(o: { id: string; sock: string; build: number; commit: 
 <key>CFBundleName</key><string>asyncPrompts</string>
 <key>CFBundleExecutable</key><string>asyncPrompts</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleVersion</key><string>${o.build}</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>
 <key>LSUIElement</key><true/>
@@ -260,6 +261,9 @@ export async function pack(
     copyFileSync(o.binary, join(contents, 'MacOS', 'asyncPrompts'));
     for (const font of FONTS)
       copyFileSync(join(ROOT, 'node_modules', font), join(contents, 'Resources', basename(font)));
+    // Drawn from AppIcon.svg beside it, in every size macOS asks for.
+    const icon = 'AppIcon.icns';
+    copyFileSync(join(ROOT, 'desktop', icon), join(contents, 'Resources', icon));
     const info = infoPlist({
       id: o.id,
       sock,
