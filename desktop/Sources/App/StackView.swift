@@ -35,6 +35,7 @@ struct StackView: View {
             Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 24, y: 14)),
             in: .rect(cornerRadius: 16)
           )
+          .edged(16)
           .spot(.front, in: window).id(front.item.id).transition(.opacity)
       }
       if !behind.isEmpty { OtherCards() }
@@ -75,7 +76,9 @@ private struct CardBehind: View {
       RoundedRectangle(cornerRadius: 12)
         .fill(
           (slot.role == .edge ? Type.sunken : Type.paper)
-            .shadow(.drop(color: .black.opacity(0.16), radius: 4)))
+            .shadow(.drop(color: .black.opacity(0.16), radius: 4))
+        )
+        .edged(12)
       if slot.role == .line {
         CardLine(item: slot.item, from: window.board.desk.projectName(of: slot.item.id), width: width).modifier(OnScreen(id: slot.item.id))
           .transition(.opacity)

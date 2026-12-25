@@ -353,9 +353,10 @@ private struct StatusRow: View {
   var body: some View {
     let (ink, paper) =
       status.step == .delivered
-      ? (Type.rgb(0x1F5B39), Type.rgb(0xE2F1E6))
+      ? (Type.pair(0x1F5B39, 0x74D19D), Type.pair(0xE2F1E6, 0x1C2F2B))
       : status.step == .waiting
-        ? (Type.rgb(0x6E4A0E), Type.rgb(0xFCEFD9)) : (Type.ink2, Type.field)
+        ? (Type.pair(0x6E4A0E, 0xECB85E), Type.pair(0xFCEFD9, 0x332C22))
+        : (Type.ink2, Type.field)
     HStack(spacing: 12) {
       VStack(alignment: .leading, spacing: 1) {
         HStack(spacing: 5) {
@@ -405,7 +406,7 @@ private struct OptionMark: View {
           .overlay {
             if isOn {
               Image(systemName: "checkmark").font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(Type.onBlue)
             }
           }
       } else {
@@ -437,7 +438,7 @@ private struct AnswerButton: View {
       }
       Task { await press() }
     } label: {
-      Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? .white : Type.ink2)
+      Text(verbatim: label).font(Type.ui(16, 600)).foregroundStyle(isMain ? Type.onBlue : Type.ink2)
         .padding(.horizontal, isMain ? 18 : fills ? 34 : 17)
         .frame(maxWidth: isMain && fills ? .infinity : nil).frame(height: 43)
         .fixedSize(horizontal: !(isMain && fills), vertical: true)

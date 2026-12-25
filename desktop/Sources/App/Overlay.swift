@@ -93,7 +93,8 @@ struct Overlay: View {
       }
     }
     .frame(width: size.width, height: size.height)
-    .environment(\.colorScheme, .light).environment(\.windowSize, size).buttonStyle(.plain)
+    .environment(\.colorScheme, window.isDark ? .dark : .light)
+    .environment(\.windowSize, size).buttonStyle(.plain)
     .linkTips { window.namedLink = $0 }
     // Only a card opens links, and only those it looked at first (`CardBody`).
     .environment(\.openURL, OpenURLAction { _ in .discarded })

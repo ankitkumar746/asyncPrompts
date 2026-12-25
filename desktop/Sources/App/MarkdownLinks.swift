@@ -279,6 +279,8 @@ private struct LinkTipBox: View {
     .foregroundStyle(Type.ink).padding(.horizontal, 14).padding(.vertical, 10)
     .background(
       RoundedRectangle(cornerRadius: 9)
-        .fill(Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 12, y: 5))))
+        .fill(Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 12, y: 5)))
+    )
+    .edged(9)
   }
 }

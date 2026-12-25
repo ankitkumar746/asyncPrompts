@@ -37,8 +37,8 @@ struct MarkdownCode: View {
 
   private func color(of kind: CodeParts.Kind) -> Color {
     switch kind {
-    case .keyword: Type.rgb(0x8A2B8F)
-    case .text: Type.rgb(0x2E6B1F)
+    case .keyword: Type.pair(0x8A2B8F, 0xE2A6EF)
+    case .text: Type.pair(0x2E6B1F, 0xA8D58B)
     case .comment: Type.ink3
     }
   }

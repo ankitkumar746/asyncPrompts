@@ -28,6 +28,7 @@ struct ProjectMenu: View {
       .background(
         RoundedRectangle(cornerRadius: 12)
           .fill(Type.paper.shadow(.drop(color: .black.opacity(0.45), radius: 24, y: 14)))
+          .edged(12)
       )
       .offset(x: place.minX, y: top)
       .accessibilityElement(children: .contain).accessibilityLabel("Projects")
@@ -58,7 +59,7 @@ struct ProjectMenu: View {
         .lineLimit(1)
         Spacer(minLength: 0)
         if project.needs > 0 {
-          Text(verbatim: "\(project.needs)").font(Type.ui(12.5, 600)).foregroundStyle(.white)
+          Text(verbatim: "\(project.needs)").font(Type.ui(12.5, 600)).foregroundStyle(Type.onBlue)
             .padding(.horizontal, 6).frame(minWidth: 24, minHeight: 24)
             .background(Type.blue, in: .capsule)
         } else {

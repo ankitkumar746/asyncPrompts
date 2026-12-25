@@ -33,8 +33,8 @@ struct Sheet {
 
   /// How tall a card behind is; the front one covers its lower part.
   static let behind: CGFloat = 150
-  static let paper = NSColor(Type.paper).cgColor
-  static let sunken = NSColor(Type.sunken).cgColor
+  static var paper: CGColor { Type.now(Type.paper) }
+  static var sunken: CGColor { Type.now(Type.sunken) }
 
   let layer = CALayer()
   private let sheet = CALayer()
@@ -88,6 +88,10 @@ struct Sheet {
     }
     paper.anchorPoint = .zero
     paper.shadowColor = .black
+    if Type.isDark {
+      paper.borderWidth = 1
+      paper.borderColor = Type.now(Type.edge)
+    }
     change("bounds", on: paper, from: rect(start, width), to: rect(end, width))
     change("cornerRadius", on: paper, from: start.corner, to: end.corner)
     change("backgroundColor", on: paper, from: start.color, to: end.color)

@@ -49,6 +49,8 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     return isSeen ? 1 : 0.002
   }
 
+  /// Does what the button for light or dark cards asks for.
+  var chooseShade: (Shade) -> Void = { _ in }
   /// Told when the cards open and when they close.
   var onOpen: (Bool) -> Void = { _ in }
 
@@ -118,6 +120,12 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     place = nil
   }
 
+  /// The cards turned light or dark. Pictures of them as they were are of no use.
+  func shadeChanged() {
+    stage?.cleared()
+    parts?.isDark = Type.isDark
+  }
+
   func windowDidResignKey(_ notification: Notification) { close() }
 
   /// `done` is left out when another fade has begun in the meantime.
@@ -139,6 +147,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
   private func build(in place: Place) -> Panel {
     let parts = WindowParts(board, visit: visit, pictures: pictures, hub: hub)
     parts.close = { [weak self] in self?.close() }
+    parts.chooseShade = { [weak self] in self?.chooseShade($0) }
     if isChecking { parts.tips.pasteboard = .withUniqueName() }
     let panel = Panel(level: .statusBar)
     parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }

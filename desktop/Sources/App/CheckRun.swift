@@ -123,9 +123,10 @@ final class CheckRun {
       // The tab's own menu; with a text, that line of it is pressed.
       let menu = app.tabView.makeMenu()
       if !order.text.isEmpty {
-        let index = menu.indexOfItem(withTitle: order.text)
-        guard index >= 0 else { return "no such line" }
-        menu.performActionForItem(at: index)
+        let menus = [menu] + menu.items.compactMap(\.submenu)
+        guard let menu = menus.first(where: { $0.indexOfItem(withTitle: order.text) >= 0 })
+        else { return "no such line" }
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: order.text))
       }
       return menu.items.filter { !$0.isSeparatorItem }
         .map { ($0.state == .on ? "✓ " : "") + $0.title }.joined(separator: " | ")
@@ -374,6 +375,9 @@ final class CheckRun {
     /// How much of it you see, and whether macOS draws it.
     var opacity: CGFloat
     var isDrawn: Bool
+    /// What was chosen, and what the cards are now.
+    var shade: String
+    var isDark: Bool
     var arrangement: String
     /// The cards of the stack that can be seen, as `id role`.
     var stack: [String]
@@ -500,6 +504,7 @@ final class CheckRun {
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
       opacity: app.window.panel?.alphaValue ?? 0,
       isDrawn: app.window.panel?.occlusionState.contains(.visible) == true,
+      shade: app.tabView.shade.rawValue, isDark: app.window.parts?.isDark ?? Type.isDark,
       arrangement: board.arrangement.rawValue,
       stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
       isMoving: app.window.parts?.isTurning == true,

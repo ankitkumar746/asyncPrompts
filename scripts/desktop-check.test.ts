@@ -34,6 +34,7 @@ import { ensureHub } from '../src/hub/spawn.js';
 import { APP, build, entitlements, install, remove, runningCopies } from './desktop.js';
 import { allChecks } from './desktop-check-all.js';
 import { bigChecks } from './desktop-check-big.js';
+import { darkChecks } from './desktop-check-dark.js';
 import { listChecks } from './desktop-check-lists.js';
 import { messageChecks } from './desktop-check-message.js';
 import { placeChecks } from './desktop-check-places.js';
@@ -363,6 +364,7 @@ listChecks(world);
 messageChecks(world);
 bigChecks(world);
 placeChecks(world);
+darkChecks(world);
 allChecks(world);
 
 describe("the cards' window, with all cards in a list", () => {
@@ -570,11 +572,11 @@ describe("the cards' window, with all cards in a list", () => {
   it('offers to open when you log in, off until you say so', async () => {
     const line = 'Open when you log in';
     const menu = (text = '') => driven.tell('menu', { text });
-    expect(await menu()).toBe(`${line} | Quit`);
-    expect(await menu(line)).toBe(`${line} | Quit`);
-    expect(await menu()).toBe(`✓ ${line} | Quit`);
+    expect(await menu()).toBe(`${line} | Light or dark | Quit`);
+    expect(await menu(line)).toBe(`${line} | Light or dark | Quit`);
+    expect(await menu()).toBe(`✓ ${line} | Light or dark | Quit`);
     await menu(line);
-    expect(await menu()).toBe(`${line} | Quit`);
+    expect(await menu()).toBe(`${line} | Light or dark | Quit`);
   });
 
   it('draws a picture of itself without disturbing the window', async () => {

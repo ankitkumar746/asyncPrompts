@@ -113,7 +113,9 @@ extension View {
   func tipBox() -> some View {
     foregroundStyle(Type.ink).background(
       RoundedRectangle(cornerRadius: 9)
-        .fill(Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 12, y: 5))))
+        .fill(Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 12, y: 5)))
+    )
+    .edged(9)
   }
 }
 

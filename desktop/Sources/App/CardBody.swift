@@ -293,7 +293,7 @@ struct Trouble: View {
     } icon: {
       Image(systemName: "exclamationmark.circle")
     }
-    .font(Type.ui(14, 500)).foregroundStyle(Type.rgb(0xA8281F))
+    .font(Type.ui(14, 500)).foregroundStyle(Type.red)
     .onAppear { if !isPicture { say(words) } }
     .onChange(of: words) { say(words) }
   }

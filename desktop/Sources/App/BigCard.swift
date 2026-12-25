@@ -94,6 +94,10 @@ private struct Growth: ViewModifier, Animatable {
           .frame(width: place.width, height: place.height)
           .offset(x: place.minX, y: place.minY)
       }
+      .overlay(alignment: .topLeading) {
+        Color.clear.edged(16).frame(width: place.width, height: place.height)
+          .offset(x: place.minX, y: place.minY).allowsHitTesting(false)
+      }
       .opacity(min(1, done * 4))
   }
 }

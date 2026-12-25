@@ -35,7 +35,8 @@ import Testing
   @Test func `every box says what it is about`() {
     #expect(
       InfoSpot.every.map(\.words) == [
-        "Project", "Cards from All Projects", "Claude is working", "Resolved", "Quit asyncPrompts on the desktop (⌘Q)",
+        "Project", "Cards from All Projects", "Claude is working", "Resolved",
+        "Light or Dark", "Quit asyncPrompts on the desktop (⌘Q)",
         "Message Claude (/)", "Put Aside for Later", "Highest Priority", "Medium Priority", "Low Priority",
       ])
   }

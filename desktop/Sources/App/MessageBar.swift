@@ -233,6 +233,7 @@ private struct MessageList: View {
       ZStack {
         RoundedRectangle(cornerRadius: 16)
           .fill(Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 24, y: 14)))
+          .edged(16)
         // Cards that came without their messages are asked for whole.
         ForEach(desk.messageCards, id: \.self) { Color.clear.modifier(OnScreen(id: $0)) }
       }

@@ -35,7 +35,7 @@ extension EnvironmentValues {
 /// A picture of a view, made by the app itself; the screen is never captured.
 func picture(_ view: some View, scale: CGFloat) -> CGImage? {
   let renderer = ImageRenderer(
-    content: view.environment(\.isPicture, true).environment(\.colorScheme, .light))
+    content: view.environment(\.isPicture, true).environment(\.colorScheme, Type.isDark ? .dark : .light))
   renderer.scale = scale
   return renderer.cgImage
 }

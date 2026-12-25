@@ -112,6 +112,7 @@ struct ListView: View {
           }
         }
         .background(Type.paper, in: .rect(cornerRadius: 16))
+        .edged(16)
         .transition(.opacity)
       }
     }
