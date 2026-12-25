@@ -86,9 +86,9 @@ test("Claude's priority shows as a label; yours wins, survives reloads, and can 
 });
 
 test('the filter hides cards without reordering them, and the counts say so', async ({ page }) => {
-  // Before any card has a priority, there is no filter to show.
+  // Shown even before any card has a priority.
   await open(page);
-  await expect(page.locator('.pfilter')).toHaveCount(0);
+  await expect(page.locator('.pfilter')).toBeVisible();
   const before = await idsIn(page, 'needs');
 
   setClaudes('rate-limits', 1, 'Blocks the launch');

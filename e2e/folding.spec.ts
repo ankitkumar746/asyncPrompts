@@ -35,14 +35,15 @@ test('new cards start folded, with a line of background and a "New" dot', async 
   await expect(card(page, /guest cart/)).toHaveClass(/card--folded/);
 });
 
-test('the header setting makes new cards start open', async ({ page }) => {
+test('the setting makes new cards start open', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('asyncPrompts.newCards', 'folded'));
   await open(page);
-  const setting = page.getByRole('button', { name: 'New cards start folded' });
-  await expect(setting).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  const setting = page.getByRole('group', { name: 'New cards start' });
+  await expect(setting.getByRole('radio', { name: 'Folded' })).toBeChecked();
   await expect(page.locator(`${NEEDS}.card--folded`).first()).toBeVisible();
-  await setting.click();
-  await expect(setting).toHaveAttribute('aria-pressed', 'false');
+  await setting.getByText('Open', { exact: true }).click();
+  await expect(setting.getByRole('radio', { name: 'Open' })).toBeChecked();
   await expect(page.locator(`${NEEDS}.card--folded`)).toHaveCount(0);
 });
 

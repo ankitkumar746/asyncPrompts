@@ -253,11 +253,6 @@
   font-size: 0.85em;
 }
 
-/* beside the rail the bar is narrower: keep some of the folder readable */
-.topbar .session {
-  min-width: 12ch;
-}
-
 /* the cards' column in what is left of the window */
 .project-gone {
   padding-top: 72px;

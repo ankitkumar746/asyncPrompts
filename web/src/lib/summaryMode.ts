@@ -35,9 +35,3 @@ export function useSummaryMode(): [SummaryMode, (mode: SummaryMode) => void] {
   }, []);
   return [mode, set];
 }
-
-export const SUMMARY_MODE_LABEL: Record<SummaryMode, string> = {
-  fold: 'Folded away',
-  delete: 'Deleted',
-  keep_last: 'Kept: only the last exchange stays open',
-};

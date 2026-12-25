@@ -345,8 +345,11 @@ async function projects(browser: Browser) {
       await h.click(page.getByRole('button', { name: 'Show project list' }));
       await page.waitForTimeout(900);
       const theme = page.getByRole('group', { name: 'Theme' }).locator('label');
+      await h.glide(page.getByRole('group', { name: 'Theme' }));
       await h.click(theme.nth(1));
       await page.waitForTimeout(1500);
+      await h.glide(page.getByRole('heading', { level: 1 }));
+      await h.glide(page.getByRole('group', { name: 'Theme' }));
       await h.click(theme.nth(2));
       await page.waitForTimeout(800);
     });

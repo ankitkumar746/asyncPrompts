@@ -244,9 +244,7 @@ export function App({
         aside={aside.length}
         resolved={resolved.length}
         filter={filter}
-        showFilter={
-          filtering || aside.length > 0 || all.some((i) => shownPriority(i) !== undefined)
-        }
+        showFilter={filtering || all.length > 0}
         projectTabs={projectTabs}
       />
       <PageStatus>

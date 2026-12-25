@@ -130,6 +130,14 @@ export const RowsIcon = ({ size = 15 }: IconProps) => (
   </Svg>
 );
 
+/** Settings: sliders would read as a filter, so a gear. */
+export const GearIcon = ({ size = 17 }: IconProps) => (
+  <Svg size={size}>
+    <circle cx="8" cy="8" r="2" />
+    <path d="M6.9 2.35h2.2l.35 1.75 1.2.7 1.7-.58 1.1 1.9L12.1 7.3v1.4l1.35 1.18-1.1 1.9-1.7-.58-1.2.7-.35 1.75H6.9l-.35-1.75-1.2-.7-1.7.58-1.1-1.9L3.9 8.7V7.3L2.55 6.12l1.1-1.9 1.7.58 1.2-.7z" />
+  </Svg>
+);
+
 export const SystemIcon = ({ size = 15 }: IconProps) => (
   <Svg size={size}>
     <rect x="1.75" y="2.75" width="12.5" height="8.5" rx="1.5" />

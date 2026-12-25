@@ -217,6 +217,8 @@ export interface SessionInfo {
   name: string;
   /** Hub only: the project folder, as the page shows it (`~/…`). */
   path?: string | undefined;
+  /** Hub only: the same folder, absolute, to copy. */
+  fullPath?: string | undefined;
   startedAt: number;
   delivery: DeliveryHealth;
   /** Claude is blocked in get_updates right now, so an answer reaches it at once. */

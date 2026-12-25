@@ -1279,11 +1279,6 @@ button.prio[data-level="1"]:hover {
   cursor: default;
   color: var(--c-ink-4, var(--c-ink-3));
 }
-.summary-menu .prio-menu__note:first-child {
-  margin-top: 2px;
-  padding-top: 0;
-  border-top: 0;
-}
 .thread__summary {
   border-left: 2px solid var(--c-accent);
   padding-left: 10px;

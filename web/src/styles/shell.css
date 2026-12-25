@@ -5,7 +5,8 @@
   container: topbar / inline-size;
   position: sticky;
   top: 0;
-  z-index: 20;
+  /* over the prompt bar (20): its settings can reach down there */
+  z-index: 21;
   background: color-mix(in srgb, var(--c-page) 86%, transparent);
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
@@ -37,6 +38,12 @@
   border-radius: var(--r-pill);
   background: var(--c-sunken);
   white-space: nowrap;
+}
+button.session {
+  max-width: 100%;
+}
+button.session:hover {
+  color: var(--c-ink);
 }
 .session span {
   overflow: hidden;
@@ -173,56 +180,6 @@
 .icon-btn[aria-pressed="true"] {
   color: var(--c-accent);
   background: var(--c-accent-tint);
-}
-
-.theme {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(3, 32px);
-  padding: 3px;
-  border-radius: var(--r-pill);
-  background: var(--c-sunken);
-}
-.theme label {
-  position: relative;
-  z-index: 1;
-  height: 26px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--r-pill);
-  color: var(--c-ink-3);
-  cursor: pointer;
-  transition: color var(--dur-med);
-}
-.theme label:hover,
-.theme label:has(input:checked) {
-  color: var(--c-ink);
-}
-.theme input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.theme label:has(input:focus-visible) {
-  outline: 2px solid var(--c-accent);
-  outline-offset: 1px;
-}
-.theme__thumb {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 32px;
-  height: 26px;
-  border-radius: var(--r-pill);
-  background: var(--c-sheet);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
-  transition: transform var(--dur-med) var(--ease-out);
-}
-.theme[data-mode="light"] .theme__thumb {
-  transform: translateX(32px);
-}
-.theme[data-mode="dark"] .theme__thumb {
-  transform: translateX(64px);
 }
 
 /* connection strip, shown only when the stream drops */
@@ -419,33 +376,16 @@
 }
 
 /* ---------- header contents by width ----------
-   Everything in the bar needs about 1250px with the priority filter, 1030px
-   without. As the bar narrows, give up the least needed first: the section
-   counts (the hero and the section headings say them too), then the delivery
-   badge's words (its dot stays; hover or focus explains), then the brand. */
-@container topbar (max-width: 1259.98px) {
-  .topbar__in:has(.pfilter) .counts {
-    display: none;
-  }
-}
-@container topbar (max-width: 1039.98px) {
+   Everything in the bar needs about 1140px. As the bar narrows, give up the
+   least needed first: the section counts (the hero and the section headings
+   say them too), then the delivery badge's words (its dot stays; hover or
+   focus explains), then the brand. */
+@container topbar (max-width: 1159.98px) {
   .counts {
     display: none;
   }
 }
-@container topbar (max-width: 999.98px) {
-  .topbar__in:has(.pfilter) .delivery-badge {
-    padding: 0 11px;
-  }
-  .topbar__in:has(.pfilter) .delivery-badge > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-}
-@container topbar (max-width: 779.98px) {
+@container topbar (max-width: 919.98px) {
   .delivery-badge {
     padding: 0 11px;
   }
@@ -457,11 +397,11 @@
     clip-path: inset(50%);
   }
 }
-@container topbar (min-width: 561px) and (max-width: 829.98px) {
-  .topbar__in:has(.pfilter) {
+@container topbar (min-width: 561px) and (max-width: 699.98px) {
+  .topbar__in {
     gap: 10px;
   }
-  .topbar__in:has(.pfilter) .brand {
+  .brand {
     display: none;
   }
 }
@@ -490,13 +430,11 @@
   .topbar__gap {
     display: none;
   }
-  .icon-btn {
-    order: 2;
-  }
+  .settings,
   .theme {
     order: 2;
   }
-  .session {
+  .folder {
     order: 3;
   }
   .delivery {
