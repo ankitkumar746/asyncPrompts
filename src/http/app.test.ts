@@ -262,6 +262,17 @@ describe('security review hardening', () => {
     expect((await put('later', { later: true })).status).toBe(409);
   });
 
+  it('hands a card of a closed session to another only where there are others', async () => {
+    const { req, store } = setup();
+    const path = '/api/p/k1/items/q1/hand-over';
+    expect((await req(path, { method: 'POST', body: '{}' })).status).toBe(404);
+    const handOver = (id: string) => store.setOwner(id, 'b', true);
+    const hub = setup({ projects: () => ({ store, deliverNow: () => {}, handOver }) });
+    const res = await hub.req(path, { method: 'POST', body: '{}' });
+    expect((await json(res)).item).toMatchObject({ id: 'q1', owner: 'b' });
+    expect((await hub.req(path, { method: 'POST', body: '{}', auth: false })).status).toBe(401);
+  });
+
   it('requires clientId on HTTP writes', async () => {
     const { req } = setup();
     const res = await req('/api/p/k1/items/q1/messages', {

@@ -2,7 +2,7 @@ import { memo, useState } from 'react';
 import type { Delivery, ItemView, Message } from '../api/types';
 import { AGENT_EVENT, HUMAN_ACTION, messageText, VERDICT_LABEL } from '../lib/copy';
 import { clock, cx, list } from '../lib/format';
-import { mayNeedNudge, OWNER_GONE_TICKS } from '../lib/reach';
+import { mayNeedNudge, OWNER_GONE } from '../lib/reach';
 import { summaryViewOf } from '../lib/summary';
 import { useSession } from '../session';
 import { Attachments } from './Attachments';
@@ -33,7 +33,7 @@ function changesText(changes: readonly string[]): string | null {
   return parts.length ? `Claude updated ${list(parts)}` : null;
 }
 
-/** `gone`: the card's asking session is gone, so an undelivered message waits for Claude to check. */
+/** `gone`: the card's asking session is gone, so an undelivered message waits. */
 export function Ticks({ state, gone = false }: { state: Delivery; gone?: boolean }) {
   const { reach } = useSession();
   const queued = state !== 'delivered' && (gone || mayNeedNudge(reach));
@@ -41,7 +41,7 @@ export function Ticks({ state, gone = false }: { state: Delivery; gone?: boolean
     state === 'delivered'
       ? 'Delivered'
       : gone
-        ? OWNER_GONE_TICKS
+        ? OWNER_GONE
         : state === 'pushed'
           ? 'Sent'
           : reach === 'busy'

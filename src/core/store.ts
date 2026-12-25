@@ -283,10 +283,18 @@ export class SessionStore {
     return this.#commit(item);
   }
 
-  /** Hand a card to another session. Page-only: no thread message. */
-  setOwner(itemId: string, owner: string): Item {
+  /**
+   * Hand a card to another session. Page-only: no thread message. What was
+   * pushed to the session before, and never confirmed, is pending again: it
+   * says nothing about the new one. `byHuman`: the human did it.
+   */
+  setOwner(itemId: string, owner: string, byHuman = false): Item {
     const item = this.#require(itemId);
+    if (item.owner !== owner) {
+      for (const m of item.thread) if (m.delivery === 'pushed') m.delivery = 'pending';
+    }
     item.owner = owner;
+    item.handedOver = byHuman || undefined;
     return this.#commit(item);
   }
 
@@ -785,6 +793,7 @@ export class SessionStore {
     const seq = ++this.#seq;
     const message: Message = { id: `m${seq}`, seq, at: this.#now(), ...stripUndefined(fields) };
     item.thread.push(message);
+    if (message.author === 'agent') item.handedOver = undefined; // it knows the card now
     return message;
   }
 

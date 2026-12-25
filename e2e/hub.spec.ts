@@ -7,8 +7,7 @@ import { startDemo } from '../scripts/demo-agent.js';
 import { type BrowserContext, expect, type Page, test } from './test.js';
 
 // As the page says it (web/src/lib/reach.ts).
-const OWNER_GONE = 'Waiting: the session that asked is gone. Tell Claude: check asyncPrompts';
-const OWNER_GONE_TICKS = 'Waiting: the session that asked is gone';
+const OWNER_GONE = 'Waiting: the window that asked is closed';
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 let demo: Demo;
@@ -161,7 +160,7 @@ test('a tab that saw the hub stop moves to the gate when it is back and you retu
   await expect(page.getByRole('article')).toHaveCount(0);
 });
 
-test('an answer on a card whose session has left says who to tell, until a session takes it', async ({
+test('an answer on a card whose session has left waits, until you send it to the open one', async ({
   page,
 }) => {
   const other = await demo.addSession([
@@ -171,26 +170,42 @@ test('an answer on a card whose session has left says who to tell, until a sessi
       title: 'How long should the price cache keep an entry?',
       background: 'Prices are cached per product; nothing expires them today.',
     },
+    { id: 'cache-size', kind: 'question', title: 'How large may the price cache grow?' },
   ]);
   await open(page);
-  const cache = card(page, /price cache/);
-  await cache.getByRole('textbox').first().fill('Five minutes.');
-  await cache.getByRole('button', { name: 'Send answer' }).click();
-  await expect(cache.getByText('Five minutes.')).toBeVisible();
-  await expect(cache.getByText(OWNER_GONE)).toHaveCount(0); // its session is still here
+  const cache = card(page, /price cache keep/);
+  const size = card(page, /price cache grow/);
+  for (const [asked, answer] of [
+    [cache, 'Five minutes.'],
+    [size, '100 MB.'],
+  ] as const) {
+    if ((await asked.locator('.folded').count()) > 0) await asked.locator('.folded').click();
+    await asked.getByRole('textbox').first().fill(answer);
+    await asked.getByRole('button', { name: 'Send answer' }).click();
+    await expect(asked.getByText(answer)).toBeVisible();
+    await expect(asked.getByText(OWNER_GONE)).toHaveCount(0); // its session is still here
+  }
 
   other.detach(); // that Claude session ends
-  await expect(cache.getByText(OWNER_GONE, { exact: true })).toBeVisible();
-  await expect(cache.getByText(OWNER_GONE_TICKS, { exact: true })).toBeVisible();
-  await expect(cache.getByText('Claude is working')).toHaveCount(0);
+  for (const asked of [cache, size]) {
+    // On its working line and beside your answer.
+    await expect(asked.getByText(OWNER_GONE, { exact: true })).toHaveCount(2);
+    await expect(asked.getByText('Claude is working')).toHaveCount(0);
+  }
   // The demo's own cards are untouched: their session is still here.
-  await expect(page.getByText(OWNER_GONE)).toHaveCount(1);
+  await expect(page.getByText(OWNER_GONE)).toHaveCount(4);
+  await expect(page.getByRole('button', { name: 'Send to open window' })).toHaveCount(2);
 
-  // A session checks asyncPrompts (get_updates): it takes the card and the answer.
-  expect(demo.inbox.takeWithOrphans().adopted.has('cache-ttl')).toBe(true);
+  await cache.getByRole('button', { name: 'Send to open window' }).click();
   await expect(cache.getByText(OWNER_GONE)).toHaveCount(0);
+  await expect(cache.getByRole('button', { name: 'Send to open window' })).toHaveCount(0);
+  await expect(size.getByText(OWNER_GONE)).toHaveCount(2); // only the one you sent
+
+  // Or a session checks asyncPrompts (get_updates): it takes the card and the answer.
+  expect([...demo.inbox.takeWithOrphans().adopted]).toEqual(['cache-size']);
+  await expect(size.getByText(OWNER_GONE)).toHaveCount(0);
   // Claude has it now: nothing left for you there, so the card folds.
-  await expect(cache).toHaveClass(/card--folded/);
-  await cache.locator('.folded').click();
-  await expect(cache.getByText('Delivered')).toBeVisible();
+  await expect(size).toHaveClass(/card--folded/);
+  await size.locator('.folded').click();
+  await expect(size.getByText('Delivered')).toBeVisible();
 });

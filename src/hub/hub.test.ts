@@ -188,6 +188,70 @@ describe('Hub', () => {
     expect(tb.pushes).toHaveLength(1);
   });
 
+  it('the human hands a card of a closed session to the open one, which gets the answer and the question', async () => {
+    let now = 1_000;
+    const hub = await startHub({ now: () => now });
+    const a = await hub.attach(hello(), new FakeTransport());
+    await call(hub, a.sessionId, 'ask', card('db', 'Which database?'));
+    const project = hub.project(a.projectKey);
+    const store = project?.store;
+    store?.humanReply('db', { text: 'Postgres' });
+    await tick();
+    expect(store?.get('db')?.thread.at(-1)?.delivery).toBe('pushed'); // and never confirmed
+    expect(() => project?.handOver('db')).toThrow(
+      expect.objectContaining({ code: 'invalid_state' }), // the one that asked is still here
+    );
+    hub.detach(a.sessionId);
+    expect(() => project?.handOver('db')).toThrow(
+      expect.objectContaining({ code: 'invalid_state' }), // nobody to give it to
+    );
+    expect(() => project?.handOver('nope')).toThrow(expect.objectContaining({ code: 'not_found' }));
+
+    const [tb, tc] = [new FakeTransport(), new FakeTransport()];
+    await hub.attach(hello({ parentPid: 2 }), tb);
+    now = 2_000;
+    const c = await hub.attach(hello({ parentPid: 3 }), tc);
+    await tick();
+    expect([...tb.pushes, ...tc.pushes]).toHaveLength(0); // nothing goes by itself
+
+    expect(project?.handOver('db').owner).toBe(c.sessionId); // the one active last
+    await tick();
+    expect(tb.pushes).toHaveLength(0);
+    expect(tc.pushes).toHaveLength(1);
+    expect(tc.pushes[0]?.content).toContain('Postgres');
+    expect(tc.pushes[0]?.content).toContain('the human handed this card to you');
+    expect(tc.pushes[0]?.content).toContain('Which database?');
+    expect(tc.pushes[0]?.content).toContain('background:');
+    expect(store?.get('db')?.thread.at(-1)?.delivery).toBe('pushed');
+
+    // Once it has answered there it knows the card: later answers come as usual.
+    await call(hub, c.sessionId, 'reply', { item_id: 'db', text: 'Setting it up' });
+    store?.humanReply('db', { text: 'and managed' });
+    await tick();
+    expect(tc.pushes[1]?.content).toContain('and managed');
+    expect(tc.pushes[1]?.content).not.toContain('handed this card to you');
+  });
+
+  it('a card handed to a busy session waits until it is idle, still with the question', async () => {
+    const hub = await startHub();
+    const a = await hub.attach(hello(), new FakeTransport());
+    await call(hub, a.sessionId, 'ask', card('db', 'Which database?'));
+    hub.detach(a.sessionId);
+    const tb = new FakeTransport();
+    const b = await hub.attach(hello({ parentPid: 2 }), tb);
+    const project = hub.project(b.projectKey);
+    project?.store.humanReply('db', { text: 'Postgres' });
+    for (const link of project?.sessions ?? []) link.activity.busy('hook');
+    project?.handOver('db');
+    await tick();
+    expect(tb.pushes).toHaveLength(0);
+    expect(project?.store.get('db')?.thread.at(-1)?.delivery).toBe('pending');
+    // Its next tool result brings it.
+    const listed = await call(hub, b.sessionId, 'ask', card('other'));
+    expect(listed.text).toContain('Postgres');
+    expect(listed.text).toContain('the human handed this card to you');
+  });
+
   it('a get_updates released by detach takes nothing; the answer waits for the next session', async () => {
     const hub = await startHub();
     const c = await hub.attach(hello({ delivery: 'poll', parentPid: 3 }), new FakeTransport());

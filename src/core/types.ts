@@ -190,6 +190,11 @@ export interface Item {
    * the card clears it.
    */
   later?: true | undefined;
+  /**
+   * The human gave the card to a session that didn't ask it, and Claude hasn't
+   * written on it since: its answers are sent with the whole card.
+   */
+  handedOver?: true | undefined;
   /** The session id that posted or adopted this card; answers are pushed only to it. */
   owner?: string | undefined;
   createdAt: number;

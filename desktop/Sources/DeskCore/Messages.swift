@@ -74,6 +74,11 @@ extension Desk {
     projects.first { $0.key == partner }?.sessions ?? []
   }
 
+  /// The Claude sessions open in the folder of a card's project.
+  public func sessions(for id: String) -> [LiveSession] {
+    project(of: id).flatMap { key in projects.first { $0.key == key }?.sessions } ?? []
+  }
+
   /// The one you picked, while it is open, or the one active last.
   public var recipient: LiveSession? {
     recipients.first { $0.id == picked } ?? recipients.first

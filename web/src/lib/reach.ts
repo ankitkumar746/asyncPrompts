@@ -31,11 +31,8 @@ export const reachOf = ({
 /** Claude will not see an answer by itself: the human may need to nudge it. */
 export const mayNeedNudge = (reach: Reach) => reach === 'unconfirmed' || reach === 'away';
 
-/** An answer on a card whose asking session is gone: no session gets it until Claude checks. */
-export const OWNER_GONE =
-  'Waiting: the session that asked is gone. Tell Claude: check asyncPrompts';
-/** The same, short, beside the message's time. */
-export const OWNER_GONE_TICKS = 'Waiting: the session that asked is gone';
+/** An answer on a card whose asking session is gone: no session gets it until you or Claude act. */
+export const OWNER_GONE = 'Waiting: the window that asked is closed';
 
 export const NUDGE = 'If Claude has gone quiet, tell it in your terminal: “check asyncPrompts”.';
 

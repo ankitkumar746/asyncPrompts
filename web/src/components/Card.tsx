@@ -839,7 +839,7 @@ function WorkingBody({
   layout,
   onLayout,
 }: BodyProps) {
-  const { client, reach } = useSession();
+  const { client, reach, isOpen, upsert } = useSession();
   const last = decidingMessage(item.thread);
   // Something typed before the card moved here keeps its field open, unless
   // the card moved because of its own send (the live echo can beat the POST
@@ -852,16 +852,23 @@ function WorkingBody({
   const { label: status, held, nudge, gone, work } = waitStatus(item, reach, proposedBy, blocker);
   const [delivering, setDelivering] = useState(false);
   const [deliverError, setDeliverError] = useState('');
-  const deliverNow = () => {
+  const deliver = (ask: () => Promise<unknown>) => {
     setDelivering(true);
     setDeliverError('');
-    client
-      .deliverNow()
+    ask()
       .catch((error: unknown) =>
         setDeliverError(error instanceof Error ? error.message : 'Could not reach asyncPrompts'),
       )
       .finally(() => setDelivering(false));
   };
+  const deliverNow = () => deliver(client.deliverNow);
+  const handOver = () => deliver(async () => upsert((await client.handOver(item.id)).item));
+  const deliverAlert = deliverError && (
+    <span role="alert" className="working__error">
+      {' '}
+      {deliverError}
+    </span>
+  );
 
   const send = async () => {
     const text = (draft.value.text ?? '').trim();
@@ -938,12 +945,28 @@ function WorkingBody({
             </button>{' '}
             if you stopped Claude (Esc) or it looks stuck; it may then ask you to confirm in the
             terminal.
-            {deliverError && (
-              <span role="alert" className="working__error">
-                {' '}
-                {deliverError}
-              </span>
+            {deliverAlert}
+          </p>
+        )}
+        {gone && (
+          <p className="working__hint">
+            {isOpen ? (
+              <>
+                Another one is open in this folder.{' '}
+                <button
+                  type="button"
+                  className="linkish"
+                  data-tip="Gives this card and your answer to the Claude window used last"
+                  disabled={delivering}
+                  onClick={handOver}
+                >
+                  Send to open window
+                </button>
+              </>
+            ) : (
+              'Open Claude in this folder, then send it from here.'
             )}
+            {deliverAlert}
           </p>
         )}
         <AnimatePresence initial={false}>

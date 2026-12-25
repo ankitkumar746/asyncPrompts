@@ -639,6 +639,19 @@ describe('persistence', () => {
     expect(b.list()).toHaveLength(1);
   });
 
+  it('a card handed over by the human is marked until Claude writes on it', () => {
+    const store = makeStore();
+    store.postItems([question], 'sess-a');
+    const { message } = store.humanReply('q1', { text: 'Yes' });
+    store.setDelivery(new Set([message.id]), 'pushed');
+    const handed = store.setOwner('q1', 'sess-b', true);
+    expect(handed.handedOver).toBe(true);
+    expect(handed.thread.at(-1)?.delivery).toBe('pending'); // the push went to sess-a
+    store.setDelivery(new Set([message.id]), 'pushed');
+    expect(store.setOwner('q1', 'sess-b', true).thread.at(-1)?.delivery).toBe('pushed');
+    expect(store.agentReply('q1', { text: 'On it' }).handedOver).toBeUndefined();
+  });
+
   it('post records the owner; setOwner changes it without a thread message', () => {
     const store = makeStore();
     const [item] = store.postItems([question], 'sess-a');

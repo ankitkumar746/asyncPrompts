@@ -37,9 +37,16 @@ import Testing
     guard case .session(_, var session) = try Fixtures.event("event-session") else { return }
     session.ended = true
     let gone = try TestDeskCard.make { $0.ownerGone = true }
-    #expect(gone.waitNote(session) == "Waits for your next Claude Code session in this folder.")
+    let asked = try TestDeskCard.make {
+      $0.ownerGone = true
+      $0.status = .needsHuman
+    }
+    let closed = "The window that asked is closed."
+    #expect(gone.waitNote(session) == closed)
+    #expect(asked.waitNote(session)?.contains("until you open Claude in this folder") == true)
     session.ended = nil
-    #expect(gone.waitNote(session)?.hasPrefix("The session that asked is gone.") == true)
+    #expect(gone.waitNote(session) == closed)
+    #expect(asked.waitNote(session) == closed + " After you answer, you can send it to the open one.")
     #expect(try TestDeskCard.make { $0.ownerGone = false }.waitNote(session) == nil)
     session.ended = true
     #expect(try TestDeskCard.make { $0.status = .resolved }.waitNote(session) == nil)

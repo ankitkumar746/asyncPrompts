@@ -18,6 +18,7 @@ import { type HumanReplyResult, SessionStore, statusOf } from '../core/store.js'
 import type {
   AccountUsage,
   DeliveryMode,
+  Item,
   Notice,
   ProjectSummary,
   ProjectUsage,
@@ -275,7 +276,7 @@ export class Project {
    * connected, not_found for a session that isn't.
    */
   prompt(text: string, sessionId: string | undefined, clientId: string): HumanReplyResult {
-    const live = [...this.sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
+    const live = this.#latestFirst();
     if (live.length === 0) {
       throw new DomainError(
         'invalid_state',
@@ -287,6 +288,33 @@ export class Project {
       throw new DomainError('not_found', 'That Claude session has ended. Pick another.');
     }
     return this.store.postPrompt(target.id, { text, clientId });
+  }
+
+  /**
+   * The human's "Send to open window": a card whose session is gone goes, with
+   * its answers, to the most recently active session. Throws not_found, or
+   * invalid_state when its session is still here or none is.
+   */
+  handOver(itemId: string): Item {
+    const item = this.store.get(itemId);
+    if (!item) throw new DomainError('not_found', `No item "${itemId}".`);
+    if (this.isLive(item.owner)) {
+      throw new DomainError('invalid_state', 'The Claude window that asked this is open.');
+    }
+    const [target] = this.#latestFirst();
+    if (!target) {
+      throw new DomainError(
+        'invalid_state',
+        'No Claude session is open in this folder. Start one, then send again.',
+      );
+    }
+    this.store.setOwner(itemId, target.id, true);
+    target.flush();
+    return this.store.get(itemId) ?? item;
+  }
+
+  #latestFirst(): SessionLink[] {
+    return [...this.sessions].sort((a, b) => b.lastActiveAt - a.lastActiveAt);
   }
 
   /** Whether `owner` is a session attached to this project right now. */
@@ -445,6 +473,7 @@ export class Hub {
       project && {
         store: project.store,
         deliverNow: () => project.deliverNow(),
+        handOver: (itemId: string) => project.handOver(itemId),
         prompt: (text: string, session: string | undefined, clientId: string) =>
           project.prompt(text, session, clientId),
         isLive: (owner?: string) => project.isLive(owner),

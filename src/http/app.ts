@@ -346,6 +346,13 @@ export function createApp(options: AppOptions): AppHandle {
     return c.json({ item: viewOf(c.get('project'), item) });
   });
 
+  // The human's "Send to open window", for a card whose session is gone.
+  app.post('/api/p/:key/items/:id/hand-over', (c) => {
+    const project = c.get('project');
+    if (!project.handOver) throw new DomainError('not_found', 'It has no other sessions.');
+    return c.json({ item: viewOf(project, project.handOver(c.req.param('id'))) });
+  });
+
   // The human's override when Claude looks stuck busy (e.g. after Esc, when
   // no Stop hook fires): push held answers now.
   app.post('/api/p/:key/deliver-now', (c) => {

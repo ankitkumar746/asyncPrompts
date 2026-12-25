@@ -297,9 +297,11 @@ new request and answers on that card with `reply`.
 - **Log:** `~/.asyncPrompts/hub.log`.
 
 An answer is pushed live only to the session that posted the card. If that
-session is gone, the answer waits until a session in the folder picks the card
-up (by replying on it, or by calling `get_updates`). The card then says
-"Waiting: the session that asked is gone. Tell Claude: check asyncPrompts".
+session is gone, the answer waits, and the card says "Waiting: the window that
+asked is closed". Press **Send to open window** on the card to give it, with your
+answer, to the Claude session you used last in that folder. Nothing is sent until
+you do, unless a session picks the card up itself (by replying on it, or by calling
+`get_updates`).
 
 ### Stopping the hub
 

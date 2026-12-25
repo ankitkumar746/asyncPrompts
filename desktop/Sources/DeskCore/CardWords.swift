@@ -23,6 +23,7 @@ extension Item {
     switch status {
     case .needsHuman: isNewFromClaude ? "New from Claude" : ""
     case .resolved: "Resolved"
+    case .needsAgent where isUnseen: "Your answer waits"
     case .needsAgent:
       switch work?.state {
       case .onHold: "On hold"
@@ -67,11 +68,15 @@ extension Item {
     }
   }
 
-  /// Why an answer will not reach Claude at once, when that is known.
+  /// Why an answer you give now will not reach Claude at once, when that is known.
+  /// For one you gave, see `answerStatus`.
   public func waitNote(_ session: SessionInfo?) -> String? {
-    if status == .resolved { return nil }
-    if session?.ended == true { return "Waits for your next Claude Code session in this folder." }
-    return ownerGone ? "The session that asked is gone. Tell Claude: check asyncPrompts." : nil
+    if status == .resolved || !ownerGone && session?.ended != true { return nil }
+    let closed = "The window that asked is closed."
+    if status == .needsAgent { return closed }
+    return session?.ended == true
+      ? "\(closed) Your answer waits until you open Claude in this folder and send it there."
+      : "\(closed) After you answer, you can send it to the open one."
   }
 }
 

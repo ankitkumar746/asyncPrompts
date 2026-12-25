@@ -103,8 +103,9 @@ async function demoHub(home: string) {
     startedAt: NOW - 60_000,
     lastActiveAt: NOW,
     inbox: { health: 'channel_live', listening: false },
-    activity: { state: 'busy' },
-  } as SessionLink);
+    activity: { state: 'busy', idle: () => {} },
+    flush: () => {},
+  } as unknown as SessionLink);
   store.postPrompt('claude', { text: 'Also check the footer.', clientId: 'a5' });
   return { store, image: image.id };
 }
@@ -206,6 +207,9 @@ beforeAll(async () => {
   await act('card', { do: 'card', item: 'shop-name' });
   narrow = false;
   await act('later', { do: 'later', item: 'payment', later: true });
+  store.setOwner('payment', 'left');
+  await act('hand-over', { do: 'handOver', item: 'payment' });
+  await act('deliver-now', { do: 'deliverNow' });
   link.close();
 
   link = newLink();
