@@ -357,6 +357,17 @@ export class SessionStore {
         `Claude rewrote "${item.id}" since you loaded it. Read it again before answering.`,
       );
     }
+    const { readUpTo } = input;
+    if (
+      (input.verdict || input.choices?.length || input.other) &&
+      readUpTo !== undefined &&
+      item.thread.some((m) => m.seq > readUpTo && m.changes?.some((c) => c !== 'priority'))
+    ) {
+      throw new DomainError(
+        'conflict',
+        `Claude changed "${item.id}" since you read it. Read it again before answering.`,
+      );
+    }
     if (
       input.choices?.length &&
       input.optionsVersion !== undefined &&

@@ -93,6 +93,40 @@ describe('SessionStore', () => {
       store.humanReply(question.id, { text: 'yes', revision: v2?.thread[0]?.id });
     });
 
+    it('counts a verdict or a pick only for the text that was read', () => {
+      store.postItems([{ ...question, id: 'drop', kind: 'suggestion', title: 'Drop table A?' }]);
+      store.postItems([choice]);
+      const read = (id: string) => store.get(id)!.thread.at(-1)!.seq;
+      const [drop, pick] = [read('drop'), read(choice.id)];
+      // Changes nothing the card says: what was read still stands.
+      store.agentReply('drop', {
+        text: 'Any news?',
+        update: { priority: { level: 1, reason: 'Blocks.' } },
+      });
+      expect(store.humanReply('drop', { verdict: 'reject', readUpTo: drop }).message.verdict).toBe(
+        'reject',
+      );
+
+      store.agentReply('drop', { text: 'Better so.', update: { title: 'Drop table B?' } });
+      store.agentReply(choice.id, { text: 'Sorry.', update: { background: 'For live data.' } });
+      expectDomainError(
+        () => store.humanReply('drop', { verdict: 'approve', readUpTo: drop }),
+        'conflict',
+      );
+      const picks = [choice.options![0]!.id];
+      expectDomainError(
+        () => store.humanReply(choice.id, { choices: picks, readUpTo: pick }),
+        'conflict',
+      );
+      expect(store.get('drop')!.thread.at(-1)!.author).toBe('agent');
+
+      // Words say for themselves what they are about.
+      store.humanReply('drop', { text: 'Why?', readUpTo: drop });
+      store.humanReply('drop', { verdict: 'approve', readUpTo: read('drop') });
+      store.humanReply(choice.id, { choices: picks, readUpTo: read(choice.id) });
+      expect(store.get('drop')!.thread.at(-1)!.verdict).toBe('approve');
+    });
+
     it('bumps optionsVersion when a replacement changes the kind', () => {
       store.postItems([{ ...choice, kind: 'multi_choice' }]);
       const [single] = store.postItems([choice]);

@@ -507,6 +507,9 @@ conversation.
     "Claude rewrote".
   - Answers carry the revision they were written against (`thread[0].id`),
     and an answer to an older revision gets a 409.
+  - A pick or a verdict also carries the last message the human had read
+    (`readUpTo`). If Claude has changed the card's text in place since, it
+    gets a 409: an approval counts only for the text that was on screen.
   - A change of kind, options or `allowOther` bumps `optionsVersion`, so a
     pick in progress is dropped.
   - Images of the old post are freed after the whole batch succeeds, and

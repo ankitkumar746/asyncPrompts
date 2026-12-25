@@ -182,9 +182,12 @@ public enum Answer {
     case .question, .prompt, .other:
       break
     }
-    let isEmpty =
-      input.text == nil && input.choices == nil && input.other == nil && input.verdict == nil
-    return isEmpty ? nil : input
+    if input.choices != nil || input.other != nil || input.verdict != nil {
+      input.readUpTo = item.thread.last?.seq
+    } else if input.text == nil {
+      return nil
+    }
+    return input
   }
 
   /// Without the space around it; nil when nothing is left.

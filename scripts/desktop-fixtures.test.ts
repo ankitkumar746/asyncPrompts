@@ -165,12 +165,12 @@ beforeAll(async () => {
     else keep(`event-card-${'brief' in event.data ? 'brief' : event.data.kind}`, event);
   }
 
-  const { id: revision } = store.get('payment')!.thread[0]!;
+  const { id: revision, seq: readUpTo } = store.get('payment')!.thread[0]!;
   const answer = { clientId: 'b1', text: 'For now.', choices: ['card'] };
   await act('reply', {
     do: 'reply',
     item: 'payment',
-    input: { ...answer, optionsVersion: 1, revision },
+    input: { ...answer, optionsVersion: 1, revision, readUpTo },
   });
   await act('reply-other', {
     do: 'reply',

@@ -188,6 +188,11 @@ export const humanReplySchema = z
     optionsVersion: z.number().int().positive().optional(),
     /** The post the human answered (thread[0].id): changes when the card is replaced. */
     revision: z.string().max(32).optional(),
+    /**
+     * `seq` of the last message on the card as the human read it. A pick or a
+     * verdict is refused if Claude has changed what the card says since.
+     */
+    readUpTo: z.number().int().nonnegative().optional(),
   })
   .refine((r) => Boolean(r.text || r.choices?.length || r.other || r.verdict), {
     message: 'A reply needs text, a choice, an "other" answer, or a verdict.',

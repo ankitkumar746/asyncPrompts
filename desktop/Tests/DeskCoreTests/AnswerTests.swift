@@ -38,7 +38,8 @@ import Testing
     #expect(
       input(draft, one)
         == ReplyInput(
-          clientId: "c", text: "For now.", choices: ["card"], optionsVersion: 1, revision: "m2"))
+          clientId: "c", text: "For now.", choices: ["card"], optionsVersion: 1, revision: "m2",
+          readUpTo: one.thread.last?.seq))
   }
 
   @Test func `a choice with only a note sends the note`() {
@@ -55,7 +56,9 @@ import Testing
     draft.other = " Cash "
     #expect(
       input(draft, one)
-        == ReplyInput(clientId: "c", text: "A note.", other: "Cash", revision: "m2"))
+        == ReplyInput(
+          clientId: "c", text: "A note.", other: "Cash", revision: "m2",
+          readUpTo: one.thread.last?.seq))
   }
 
   @Test func `picks go without an Other that is not filled in`() {
@@ -63,7 +66,9 @@ import Testing
     draft = Answer.toggle(Answer.other, in: draft, for: several)
     #expect(
       input(draft, several)
-        == ReplyInput(clientId: "c", choices: ["in"], optionsVersion: 1, revision: "m3"))
+        == ReplyInput(
+          clientId: "c", choices: ["in"], optionsVersion: 1, revision: "m3",
+          readUpTo: several.thread.last?.seq))
   }
 
   @Test func `the text of an Other that is not picked stays here`() {
@@ -79,13 +84,16 @@ import Testing
     let draft = Answer.toggle(.reject, in: Draft(text: "Too much."), for: suggestion)
     #expect(
       input(draft, suggestion)
-        == ReplyInput(clientId: "c", text: "Too much.", verdict: .reject, revision: "m4"))
+        == ReplyInput(
+          clientId: "c", text: "Too much.", verdict: .reject, revision: "m4",
+          readUpTo: suggestion.thread.last?.seq))
   }
 
   @Test func `a result sends that it was read, with the comment if there is one`() {
     #expect(
       input(Draft(), result)
-        == ReplyInput(clientId: "c", verdict: .acknowledge, revision: "m5"))
+        == ReplyInput(
+          clientId: "c", verdict: .acknowledge, revision: "m5", readUpTo: result.thread.last?.seq))
     #expect(input(Draft(text: "Nice."), result)?.text == "Nice.")
   }
 

@@ -19,7 +19,7 @@ export interface RunOptions {
   key?: string;
   /** Runs before the returned item is applied, e.g. to clear the draft first. */
   onSuccess?: () => void;
-  /** Show the server's own text for a conflict (the default text is about changed options). */
+  /** Show the server's own text for a conflict (the default text is about a changed card). */
   serverText?: boolean;
 }
 
@@ -69,7 +69,7 @@ export function useAction(): Action {
           // The server answered: retrying the same request would not help.
           setError(
             cause.status === 409 && cause.code === 'conflict' && !serverText
-              ? { tone: 'conflict', text: 'Options changed. Review them and choose again.' }
+              ? { tone: 'conflict', text: 'Claude changed this card. Review it and answer again.' }
               : { tone: 'error', text: cause.message },
           );
         } else {

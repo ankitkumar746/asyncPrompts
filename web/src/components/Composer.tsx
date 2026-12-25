@@ -12,11 +12,15 @@ import type { HumanReply, ItemView } from '../api/types';
 import type { Action } from '../hooks/useAction';
 import type { DraftHandle } from '../hooks/useDraft';
 import { useKept } from '../hooks/useKept';
+import { useSettled } from '../hooks/useSettled';
 import { cx, isMac, SEND_HINT } from '../lib/format';
 import { settledAnswer } from '../lib/settled';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
 import { CheckIcon, ChevronIcon, PencilIcon } from './Icons';
+
+/** A change this fresh was not read yet: too short to read, longer than a click under way. */
+const READ_MS = 400;
 
 /** Marks "Other" as selected inside a draft's choices. Never a valid option id (ids can't start with "_"). */
 export const OTHER = '__other';
@@ -163,6 +167,7 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   const multi = item.kind === 'multi_choice';
   const started = item.thread.length > 1;
   const revision = item.thread[0]?.id;
+  const readUpTo = useSettled(item.thread.at(-1)?.seq, READ_MS);
 
   // Picks are only valid for the options they were made against. If Claude
   // changed the options since (even while this tab was closed), drop them and
@@ -230,9 +235,10 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   };
 
   // The answer names the version of the card it was written against: if
-  // Claude rewrote the card meanwhile, the server refuses it (409).
+  // Claude rewrote the card meanwhile, the server refuses it (409). The same
+  // for a pick or a verdict sent just as Claude changed the text.
   const submit = (reply: HumanReply) =>
-    action.run((clientId) => client.reply(item.id, { ...reply, revision }, clientId), {
+    action.run((clientId) => client.reply(item.id, { ...reply, revision, readUpTo }, clientId), {
       key: JSON.stringify(reply),
       onSuccess: draft.clear,
     });
