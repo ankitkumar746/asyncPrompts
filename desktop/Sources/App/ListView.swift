@@ -44,31 +44,51 @@ struct ListView: View {
       }
       .clipped()
     } else {
-      ScrollView { padded(LazyVStack(alignment: .leading, spacing: 12) { sections }) }
-        .onScrollGeometryChange(for: CGFloat.self) { list in
-          let hidden = list.contentSize.height - Self.below - list.contentOffset.y
-          return max(0, min(Dusk.height, hidden - list.containerSize.height + Dusk.height))
-            .rounded()
-        } action: {
-          window.reach = $1
+      ScrollViewReader { list in
+        scroller.onChange(of: window.found, initial: true) {
+          guard let found = window.found else { return }
+          list.scrollTo(found, anchor: .top)
+          window.found = nil
         }
-        .onScrollGeometryChange(for: CGFloat.self) { list in
-          max(0, min(1, (list.contentOffset.y / 2).rounded() / 20))
-        } action: {
-          window.under = $1
+        // Not before all cards have come: the list would be too short.
+        .onChange(of: window.visit.isLoaded ? shown : nil, initial: true) {
+          guard window.visit.isLoaded, window.found == nil, let place = window.board.listPlace
+          else { return }
+          window.goBack(to: place) { list.scrollTo($0, anchor: .top) }
         }
-        .onScrollGeometryChange(for: ListMoves.Reach.self) { list in
-          .init(
-            offset: list.contentOffset.y,
-            end: max(0, list.contentSize.height - list.containerSize.height))
-        } action: {
-          window.moves.reaches($1, after: $0, at: .now)
-        }
-        .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
-        // Another project's card with the same id is another card, and each
-        // list starts at the top.
-        .id(Shown(project: desk.current, arrangement: window.board.arrangement))
+      }
     }
+  }
+
+  private var scroller: some View {
+    ScrollView { padded(LazyVStack(alignment: .leading, spacing: 12) { sections }) }
+      .onScrollGeometryChange(for: CGFloat.self) { list in
+        let hidden = list.contentSize.height - Self.below - list.contentOffset.y
+        return max(0, min(Dusk.height, hidden - list.containerSize.height + Dusk.height))
+          .rounded()
+      } action: {
+        window.reach = $1
+      }
+      .onScrollGeometryChange(for: CGFloat.self) { list in
+        max(0, min(1, (list.contentOffset.y / 2).rounded() / 20))
+      } action: {
+        window.under = $1
+      }
+      .onScrollGeometryChange(for: ListMoves.Reach.self) { list in
+        .init(
+          offset: list.contentOffset.y,
+          end: max(0, list.contentSize.height - list.containerSize.height))
+      } action: {
+        window.moves.reaches($1, after: $0, at: .now)
+      }
+      .onChange(of: places, initial: true) { window.moves.rearranged(at: .now) }
+      .spot(.list, in: window)
+      // Another project's card with the same id is another card.
+      .id(shown)
+  }
+
+  private var shown: Shown {
+    Shown(project: desk.current, arrangement: window.board.arrangement)
   }
 
   private func padded(_ list: some View) -> some View {
@@ -82,18 +102,29 @@ struct ListView: View {
       if window.board.arrangement.isHome { heading(section.title, section.items.count) }
       ForEach(section.items, id: \.id) { item in
         Group {
-          if window.board.isUnfolded(item) {
+          if window.board.big?.id == item.id {
+            Color.clear.frame(height: window.places[.card(item.id)]?.height)
+          } else if window.board.isUnfolded(item) {
             CardBody(desk: desk, item: item, style: .listed)
+              .background { place(of: item, isOpen: true) }
           } else {
-            FoldedCard(item: item)
+            FoldedCard(item: item).background { place(of: item, isOpen: false) }
           }
         }
         .background(Type.paper, in: .rect(cornerRadius: 16))
-        // On the card itself, it would keep the list from closing up.
-        .background { Color.clear.spot(.card(item.id), in: window) }
         .transition(.opacity)
       }
     }
+  }
+
+  /// On the card itself, it would keep the list from closing up. The view it had
+  /// before it was opened or folded is put aside, and must not say where.
+  private func place(of item: Item, isOpen: Bool) -> some View {
+    Color.clear.spot(.card(item.id), in: window) { window.board.isUnfolded(item) == isOpen }
+      .onAppear { if !isPicture { window.laidOut[item.id, default: 0] += 1 } }
+      .onDisappear {
+        if !isPicture { window.laidOut[item.id] = window.laidOut[item.id].flatMap { $0 > 1 ? $0 - 1 : nil } }
+      }
   }
 
   private func heading(_ title: String, _ count: Int) -> some View {
@@ -116,7 +147,7 @@ private struct FoldedCard: View {
 
   var body: some View {
     Button {
-      window.board.fold(item.id)
+      window.clickFolded(item.id)
     } label: {
       HStack(spacing: 10) {
         Tags(item: item)
@@ -130,9 +161,10 @@ private struct FoldedCard: View {
   }
 }
 
-/// The card's kind and priority.
+/// The card's kind and priority, and its project while every one is shown.
 struct Tags: View {
   let item: Item
+  @Environment(WindowParts.self) private var window
 
   static func meaning(of priority: Int) -> String {
     switch priority {
@@ -144,6 +176,15 @@ struct Tags: View {
 
   var body: some View {
     HStack(spacing: 8) {
+      if let project = window.board.desk.projectName(of: item.id) {
+        Label {
+          Text(verbatim: project).lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+        } icon: {
+          Image(systemName: "folder")
+        }
+        .labelStyle(.titleAndIcon).font(Type.mono(12.5)).foregroundStyle(Type.ink2)
+        .accessibilityLabel(Text(verbatim: "Project \(project)"))
+      }
       Text(verbatim: item.kindName).font(Type.ui(13)).foregroundStyle(Type.ink2)
         .padding(.horizontal, 10).padding(.vertical, 3)
         .overlay(Capsule().strokeBorder(Type.strong))

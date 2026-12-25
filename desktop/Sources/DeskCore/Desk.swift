@@ -9,6 +9,9 @@ extension Item {
   public var isNewFromClaude: Bool {
     status == .needsHuman && thread.contains { $0.author == .human }
   }
+
+  /// The human put it aside, and it is still open.
+  public var isPutAside: Bool { later == true && status != .resolved }
 }
 
 /// What the app knows: the projects, the cards of the one it shows, and what
@@ -20,23 +23,84 @@ extension Item {
   }
 
   public private(set) var projects: [ProjectSummary] = []
-  /// The project whose cards are shown. Another one, or nil, lets go of them.
+  /// The project whose cards are shown, or `all`. Another one, or nil, lets go of them.
   /// Ask for the new one's cards with `HubLink.open`.
   public var current: String? {
     didSet { if current != oldValue { letGo() } }
   }
-  public private(set) var session: SessionInfo?
+  /// The session of each project that is shown.
+  private var sessions: [String: SessionInfo] = [:]
+
+  /// Says which project the card in front of you is from, while all are shown.
+  @ObservationIgnored var findFront: (() -> String?)?
+  /// You are writing a message: it stays with the project it began with.
+  public var isMessaging = false {
+    didSet { if isMessaging != oldValue { talksTo = isMessaging ? partner : nil } }
+  }
+  private var talksTo: String?
+  /// The project your messages go to.
+  public var partner: String? { isAll ? talksTo ?? findFront?() ?? home : current }
+
+  /// The session you picked for your messages; nil for the one active last.
+  var picked: String?
+  /// The last reply to your messages that you have seen, by project.
+  public var seen: [String: Int] = [:]
+  /// Told when you have seen another one, to keep it for the next start.
+  @ObservationIgnored public var onSeen: ([String: Int]) -> Void = { _ in }
+
+  // MARK: every project at once
+
+  /// In place of a project's key: every project. No project can have it.
+  public nonisolated static let all = "*"
+  public var isAll: Bool { current == Self.all }
+  /// The hub is from before it could send every project's cards.
+  public private(set) var hasNoAll = false
+  /// The project shown last, while all are.
+  @ObservationIgnored var home: String?
+
+  /// A card's id in this app, from its own project's: with every project shown it
+  /// begins with the project's key and "/", which neither can hold. Nil for a
+  /// project that is not shown.
+  func id(of item: String, in project: String) -> String? {
+    if isAll { return project == Self.all ? nil : project + "/" + item }
+    return project == current ? item : nil
+  }
+  private func key(of id: String) -> CardKey? {
+    if id == Drafts.message { return partner.map { CardKey(project: $0, item: id) } }
+    guard isAll else { return current.map { CardKey(project: $0, item: id) } }
+    guard let slash = id.firstIndex(of: "/") else { return nil }
+    return CardKey(project: String(id[..<slash]), item: String(id[id.index(after: slash)...]))
+  }
+
+  public func project(of id: String) -> String? { key(of: id)?.project }
+  /// To say on the card where it is from; nil while one project is shown.
+  public func projectName(of id: String) -> String? {
+    guard isAll, let key = project(of: id) else { return nil }
+    return projects.first { $0.key == key }?.name
+  }
+  public func session(of id: String) -> SessionInfo? { project(of: id).flatMap { sessions[$0] } }
+
+  // MARK: its cards
 
   private var cards: [String: Item] = [:]
-  /// Every card's id, as created.
-  private var order: [String] = []
+  /// Every card's id, as created, by project.
+  private var orders: [String: [String]] = [:]
+  private var order: [String] {
+    isAll
+      ? projects.flatMap { orders[$0.key] ?? [] } : current.flatMap { orders[$0] } ?? []
+  }
   /// The version of each card since the last `cards` event; `.min` until it comes.
   @ObservationIgnored private var versions: [String: Int] = [:]
   /// Cards of this project that the hub has but that can't be shown: this app can't read
   /// them, or they never came.
   public private(set) var notShown: Set<String> = []
   /// Counts `cards` events and changes of project, to tell results from before.
-  @ObservationIgnored private var listing = 0
+  private struct Listing: Equatable { var change = 0, list = 0 }
+  @ObservationIgnored private var changes = 0
+  @ObservationIgnored private var lists: [String: Int] = [:]
+  private func listing(of project: String) -> Listing {
+    Listing(change: changes, list: lists[project] ?? 0)
+  }
 
   private let hub: any HubSending
   public let drafts: Drafts
@@ -63,14 +127,23 @@ extension Item {
   func status(of id: String) -> Item.Status? { cards[id]?.status }
 
   private func all(_ status: Item.Status) -> [Item] {
-    order.compactMap { cards[$0] }.filter { $0.status == status }
+    order.compactMap { cards[$0] }.filter { $0.status == status && $0.kind != .prompt }
+  }
+  /// Those that keep your messages (`Messages.swift`).
+  var prompts: [Item] {
+    partner.flatMap { orders[$0] }?.compactMap { cards[$0] }.filter { $0.kind == .prompt } ?? []
   }
   private func pinnedFirst(_ status: Item.Status) -> [Item] {
     let items = all(status)
     return items.filter { $0.pinned == true } + items.filter { $0.pinned != true }
   }
 
-  /// The priorities to show: 1, 2, 3, and 0 for cards without one. Empty: all.
+  /// In the filter: the cards you put aside. They show with nothing else.
+  public nonisolated static let later = -1
+  public var putAside: [Item] { (needs + working).filter(\.isPutAside) }
+
+  /// The priorities to show: 1, 2, 3, and 0 for cards without one; and `later`.
+  /// Empty: all of one project that aren't put aside, but none of every project.
   public var filter: Set<Int> = [] {
     didSet { if filter != oldValue { matched = Set(cards.values.filter(matches).map(\.id)) } }
   }
@@ -78,41 +151,67 @@ extension Item {
   @ObservationIgnored private var matched: Set<String> = []
 
   private func matches(_ item: Item) -> Bool {
-    filter.isEmpty || filter.contains(item.shownPriority ?? 0)
+    if item.isPutAside { return filter.contains(Self.later) }
+    return filter.isEmpty ? !isAll : filter.contains(item.shownPriority ?? 0)
   }
 
   /// Whether the filter lets this card through. Once it did, it does until the
-  /// filter changes, so no card vanishes while the human is at it.
-  public func shows(_ item: Item) -> Bool { matches(item) || matched.contains(item.id) }
+  /// filter changes, so no card vanishes while the human is at it. But one they put
+  /// aside goes at once, and so does one they bring back from there.
+  public func shows(_ item: Item) -> Bool {
+    if matches(item) { return true }
+    return !item.isPutAside && filter != [Self.later] && matched.contains(item.id)
+  }
 
   // MARK: what the hub says
 
   public func apply(_ event: HubEvent) {
     switch event {
-    case .projects(let list): projects = list
-    case .session(current, let info): session = info
-    case .cards(current, let ids): startAfresh(with: ids)
-    case .card(current, let item): take(item)
-    case .cardUnreadable(current, let id?):
+    case .projects(let list):
+      projects = list
+      if isAll { letGo(of: Set(orders.keys).subtracting(list.map(\.key))) }
+    case .session(let project, let info) where isShown(project): sessions[project] = info
+    case .cards(let project, let ids) where isShown(project): startAfresh(project, with: ids)
+    case .card(let project, let item) where isShown(project): take(item, in: project)
+    case .cardUnreadable(let project, let item?):
+      guard let id = id(of: item, in: project) else { return }
       // Its old text may no longer be what is asked, so it goes too. What you wrote stays.
       cards[id] = nil
       if versions[id] != nil { versions[id] = .min }
       notShown.insert(id)
-    case .ready(current):
-      let missing = versions.filter { $0.value == .min }.keys
-      cards = cards.filter { !missing.contains($0.key) }
+    case .ready(Self.all): hasNoAll = false
+    case .ready(let project) where isShown(project):
+      let missing = orders[project, default: []].filter { versions[$0] == .min }
+      for id in missing { cards[id] = nil }
       notShown.formUnion(missing)
+    case .missing(Self.all): if isAll { hasNoAll = true }
     case .missing(current): current = nil
     // Still on its way when the project was switched.
     case .session, .cards, .card, .cardUnreadable, .ready, .missing: break
     }
   }
 
+  private func isShown(_ project: String) -> Bool { id(of: "", in: project) != nil }
+
+  /// Projects that are gone, while every one is shown.
+  private func letGo(of gone: Set<String>) {
+    for project in gone {
+      let ids = orders.removeValue(forKey: project) ?? []
+      for id in ids { (cards[id], versions[id]) = (nil, nil) }
+      notShown.subtract(ids)
+      notLoaded.subtract(ids)
+      sessions[project] = nil
+      lists[project, default: 0] += 1
+    }
+  }
+
   private func letGo() {
-    listing += 1
-    session = nil
+    changes += 1
+    hasNoAll = false
+    sessions = [:]
+    picked = nil
     cards = [:]
-    order = []
+    orders = [:]
     versions = [:]
     notShown = []
     matched = []
@@ -123,37 +222,40 @@ extension Item {
 
   /// The cards held stay until their new version comes, so that nothing
   /// flickers or loses its place; but whatever comes counts as newer.
-  private func startAfresh(with ids: [String]) {
-    guard let current else { return }
-    listing += 1
-    let listed = Set(ids)
-    order = ids
-    versions = Dictionary(uniqueKeysWithValues: listed.map { ($0, .min) })
-    cards = cards.filter { listed.contains($0.key) }
-    notShown = []
-    notLoaded = []
-    failed = failed.filter { $0.key.project != current || listed.contains($0.key.item) }
+  private func startAfresh(_ project: String, with items: [String]) {
+    lists[project, default: 0] += 1
+    let ids = items.compactMap { id(of: $0, in: project) }
+    let before = orders.updateValue(ids, forKey: project) ?? []
+    for id in Set(before).subtracting(ids) { (cards[id], versions[id]) = (nil, nil) }
+    for id in ids { versions[id] = .min }
+    let own = Set(before + ids)
+    // One that can't be read may never have been listed.
+    notShown = notShown.filter { !own.contains($0) && self.project(of: $0) != project }
+    notLoaded.subtract(own)
+    let listed = Set(items)
+    failed = failed.filter {
+      $0.key.project != project || $0.key.item == Drafts.message || listed.contains($0.key.item)
+    }
     // A project whose file can't be read has no cards for now; its drafts wait.
-    if projects.first(where: { $0.key == current })?.unreadable != true {
-      drafts.removeAll(in: current, except: listed)
+    if projects.first(where: { $0.key == project })?.unreadable != true {
+      drafts.removeAll(in: project, except: listed)
     }
   }
 
-  private func take(_ item: Item) {
-    // What the human wrote in the web page's prompt bar is not a card to answer.
-    guard let current, item.kind != .prompt else {
-      versions[item.id] = item.version  // It came, so it isn't missing.
-      return
-    }
+  /// `item` as the hub sent it, with its own id.
+  private func take(_ item: Item, in project: String) {
+    guard let id = id(of: item.id, in: project) else { return }
+    let key = CardKey(project: project, item: item.kind == .prompt ? Drafts.message : item.id)
+    var item = item
+    item.id = id
     if let version = versions[item.id] {
       guard item.version >= version else { return }
     } else {
-      order.append(item.id)
+      orders[project, default: []].append(item.id)
     }
     versions[item.id] = item.version
     notShown.remove(item.id)
 
-    var item = item
     // A brief card doesn't say whether it is pinned, and must not move for that.
     if item.isBrief && item.status != .resolved { item.pinned = cards[item.id]?.pinned }
     if item.isBrief, item.status == .resolved, onScreen.contains(item.id),
@@ -169,12 +271,11 @@ extension Item {
     if matches(item) { matched.insert(item.id) }
     if !item.isBrief { notLoaded.remove(item.id) }
 
-    let key = CardKey(project: current, item: item.id)
-    for attempt in drafts.attempts(current, item.id) where attempt.isShown(on: item) {
+    for attempt in drafts.attempts(project, key.item) where attempt.isShown(on: item) {
       arrived(attempt, key)
     }
-    if item.status == .resolved {
-      drafts.remove(current, item.id)
+    if item.status == .resolved, item.kind != .prompt {
+      drafts.remove(project, key.item)
       failed[key] = nil
     }
     askIfBrief(item.id)
@@ -182,15 +283,17 @@ extension Item {
 
   /// A card that came as a result, not as an event. It can be older than what
   /// an event has said since: about the card, or whether its session is gone.
-  private func take(result item: Item, from listing: Int) {
-    guard listing == self.listing else { return }
+  private func take(result item: Item, in project: String, from listing: Listing) {
+    guard listing == self.listing(of: project), let id = id(of: item.id, in: project) else {
+      return
+    }
     var item = item
-    if let held = cards[item.id], let version = versions[item.id] {
+    if let held = cards[id], let version = versions[id] {
       let completes = item.version == version && !isWhole(held) && !item.isBrief
       guard item.version > version || completes else { return }
       item.ownerGone = held.ownerGone
     }
-    take(item)
+    take(item, in: project)
   }
 
   // MARK: whole cards
@@ -212,17 +315,17 @@ extension Item {
   private func isWhole(_ card: Item) -> Bool { !card.isBrief && !outdated.contains(card.id) }
 
   private func askIfBrief(_ id: String) {
-    guard let current, onScreen.contains(id), let card = cards[id], !isWhole(card) else { return }
-    let key = CardKey(project: current, item: id)
+    guard onScreen.contains(id), let card = cards[id], !isWhole(card), let key = key(of: id)
+    else { return }
     guard asking.insert(key).inserted else { return }
     notLoaded.remove(id)
-    Task.immediate { [listing] in
+    Task.immediate { [listing = listing(of: key.project)] in
       let item = await whole(key)
       asking.remove(key)
-      guard self.current == key.project else { return }
+      guard let id = self.id(of: key.item, in: key.project) else { return }
       if let item {
-        take(result: item, from: listing)
-      } else if listing == self.listing {
+        take(result: item, in: key.project, from: listing)
+      } else if listing == self.listing(of: key.project) {
         // Not asked again by itself: that could go on for ever.
         if cards[id]?.isBrief == true { notLoaded.insert(id) }
         return
@@ -244,14 +347,12 @@ extension Item {
   /// What the human entered on a card of this project and has not sent. Show
   /// it as `Answer.current` gives it, and change picks with `Answer.toggle`.
   public subscript(draft id: String) -> Draft {
-    get { current.map { drafts[$0, id] } ?? Draft() }
+    get { key(of: id).map { drafts[$0.project, $0.item] } ?? Draft() }
     set {
       // A field may write once more as its card closes or leaves.
-      guard let current, let item = cards[id], item.status != .resolved else { return }
-      if !newValue.hasSamePick(as: drafts[current, id]) {
-        failed[CardKey(project: current, item: id)] = nil
-      }
-      drafts[current, id] = newValue
+      guard let key = key(of: id), let item = cards[id], item.status != .resolved else { return }
+      if !newValue.hasSamePick(as: drafts[key.project, key.item]) { failed[key] = nil }
+      drafts[key.project, key.item] = newValue
     }
   }
 
@@ -260,17 +361,23 @@ extension Item {
   /// Why an answer was not sent.
   private var failed: [CardKey: String] = [:]
 
-  /// What went wrong, per card of this project, in plain words.
+  /// What went wrong, per card that is shown, in plain words.
   public var errors: [String: String] {
     let loading = "This card couldn't be loaded."
     var errors = Dictionary(uniqueKeysWithValues: notLoaded.map { ($0, loading) })
-    for (key, words) in failed where key.project == current { errors[key.item] = words }
+    for (key, words) in failed {
+      if key.item == Drafts.message {
+        if key.project == partner { errors[key.item] = words }
+      } else if let id = id(of: key.item, in: key.project) {
+        errors[id] = words
+      }
+    }
     return errors
   }
 
   /// An answer to this card is on its way; another one waits for its reply.
   public func isSending(_ id: String) -> Bool {
-    current.map { sending[CardKey(project: $0, item: id)] != nil } ?? false
+    key(of: id).map { sending[$0] != nil } ?? false
   }
 
   /// Sends the card's draft, if there is something to send (`Answer.input`).
@@ -302,25 +409,43 @@ extension Item {
     cards[id].flatMap { $0.proposesToClose && !$0.isBrief && $0.status != .resolved ? $0 : nil }
   }
 
-  private func submit(_ id: String, _ new: Attempt) async {
-    guard let current else { return }
-    let key = CardKey(project: current, item: id)
-    guard sending[key] == nil else { return }
+  /// Puts a card aside for later, or brings it back.
+  func putAside(_ id: String, _ later: Bool) async {
+    guard let key = key(of: id), sending[key] == nil else { return }
+    failed[key] = nil
+    let listing = listing(of: key.project)
+    do {
+      let reply = try await hub.send(.later(item: key.item, later), in: key.project)
+      if let result = try? JSONDecoder().decode(CardResult.self, from: reply) {
+        take(result: result.item, in: key.project, from: listing)
+      }
+    } catch {
+      let error = error as? HubError ?? .unreadable
+      switch error.code {
+      case "invalid": failed[key] = TabStatus(hub: .hubTooOld).note
+      case "gone": failed[key] = "asyncPrompts can't be reached. Try again."
+      default: failed[key] = error.inPlainWords
+      }
+    }
+  }
+
+  func submit(_ id: String, _ new: Attempt) async {
+    guard let key = key(of: id), sending[key] == nil else { return }
     // The hub stores a `clientId` once, so saying the same again repeats the try
     // before: that may have arrived, and only its reply was lost.
-    let before = drafts.attempts(current, id).first(where: new.saysTheSame)
+    let before = drafts.attempts(key.project, key.item).first(where: new.saysTheSame)
     let attempt = before ?? new
-    guard let action = attempt.action(on: id) else { return }
+    guard let action = attempt.action(on: key.item) else { return }
     sending[key] = attempt.clientId
     failed[key] = nil
-    drafts.sending(attempt, key.project, id)
-    let listing = listing
+    drafts.sending(attempt, key.project, key.item)
+    let listing = listing(of: key.project)
     do {
       let reply = try await hub.send(action, in: key.project)
       if sending[key] == attempt.clientId { arrived(attempt, key) }
       // If it can't be read, the event that comes with it brings the card.
       if let result = try? JSONDecoder().decode(CardResult.self, from: reply) {
-        take(result: result.item, from: listing)
+        take(result: result.item, in: key.project, from: listing)
       }
     } catch {
       // Unless the card itself has shown in the meantime that it arrived.
@@ -344,8 +469,11 @@ extension Item {
       drafts[key.project, key.item].dropPick()
     }
     // Its draft went when it was closed, so nothing can be tried again.
-    let isClosed = key.project == current && cards[key.item]?.status == .resolved
-    failed[key] = (isClosed ? HubError.closed : error).inPlainWords
+    let id = id(of: key.item, in: key.project)
+    let isClosed = id.flatMap { cards[$0] }?.status == .resolved
+    failed[key] =
+      key.item == Drafts.message
+      ? error.aboutMessages : (isClosed ? HubError.closed : error).inPlainWords
   }
 }
 
@@ -356,6 +484,16 @@ extension HubError {
   /// no earlier try with it arrived either. The other codes don't tell.
   fileprivate var provesNothingArrived: Bool {
     ["not_found", "conflict", "invalid", "invalid_state", "too_long"].contains(code)
+  }
+
+  /// For the human, when it was not a card that was refused.
+  var aboutMessages: String {
+    switch code {
+    case "not_found": "That Claude session has ended. Pick another."
+    case "invalid_state":
+      "No Claude session is open in this folder. Start one, then send again."
+    default: inPlainWords
+    }
   }
 
   /// For the human; `message` is for the log.

@@ -332,7 +332,7 @@ and its own routes under `/api/p/<key>/`.
 | `POST /api/p/:key/items/:id/messages`   | Human reply `{text?, choices?, other?, verdict?, clientId}` (idempotent on `clientId`)                    |
 | `POST /api/p/:key/items/:id/resolution` | `{action: propose\|accept\|decline\|reopen, summary?}`                                                    |
 
-The page also uses `PUT …/items/:id/{title,priority,pin}`,
+The page also uses `PUT …/items/:id/{title,priority,pin,later}`,
 `POST …/deliver-now` and `GET …/attachments/:id` under the same prefix.
 
 The server sends the **full item** on every change, which is idempotent and
@@ -604,7 +604,7 @@ Two kinds of process:
   | ------------------------------ | ----------------------------------------------------------------------------- |
   | `{t: desk, id, desk}`          | First and once: the version it speaks. Then the project list, on every change |
   | `{t: open, id, project}`       | Follow this project's cards, instead of the last one's                        |
-  | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `card`, `image`, `link`               |
+  | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `later`, `card`, `image`, `link`      |
 
   `open` without `project` stops following, for an app that shows no cards now;
   the project list keeps coming.
@@ -612,7 +612,7 @@ Two kinds of process:
   Each gets a `reply` with its `id`: `ok` and a `result`, or an `error` with a
   `code` (`not_found`, `conflict`, `invalid`, `invalid_state`, `rate_limited`,
   `version`, `internal`). Results: `reply` gives `{item, duplicate}`, `resolve`
-  `{item}`, `card` the card, `image` `{mime, base64}`, `link` `{url}`. An
+  and `later` `{item}`, `card` the card, `image` `{mime, base64}`, `link` `{url}`. An
   invalid action costs nothing of the rate limit (over HTTP it does).
   - **Events** come from the page's feed (`src/http/feed.ts`): `projects`; and
     for the open project `session`, `cards` (every id, in order), one `card`
@@ -623,7 +623,7 @@ Two kinds of process:
     `cards` event resets what the app has seen of that project, versions
     included: after a project is removed and started again, the same card id
     can come back with a lower version.
-  - Resolved cards are sent `brief` (title, status, priorities, resolution,
+  - Resolved cards are sent `brief` (title, status, priorities, `later`, resolution,
     `ownerGone`); `card` returns the whole one. Open cards are sent whole, but
     `brief` too while over 16 MB is still unsent to this desk, so a project
     with many long cards can't pass the limit below. The same goes for the card

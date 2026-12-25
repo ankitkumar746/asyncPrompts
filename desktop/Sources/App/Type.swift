@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// asyncPrompts' own fonts and colours.
@@ -31,6 +32,10 @@ enum Type {
   static func ui(_ size: CGFloat, _ weight: CGFloat = 400) -> Font {
     make(instrumentSans, size, weight)
   }
+  /// The same for AppKit's own views.
+  static func field(_ size: CGFloat) -> NSFont {
+    instrumentSans.map { vary($0, [wght: 400], size) as NSFont } ?? .systemFont(ofSize: size)
+  }
   static func mono(_ size: CGFloat) -> Font {
     guard let plexMono else { return .system(size: size, design: .monospaced) }
     return Font(CTFontCreateWithFontDescriptor(plexMono, size, nil))
@@ -54,9 +59,15 @@ enum Type {
     guard let font else { return .system(size: size) }
     var axes = [wght: weight]
     if hasOpticalSize { axes[opsz] = min(72, max(6, size)) }
+    return Font(vary(font, axes, size))
+  }
+
+  private static func vary(_ font: CTFontDescriptor, _ axes: [Int: CGFloat], _ size: CGFloat)
+    -> CTFont
+  {
     let varied = CTFontDescriptorCreateCopyWithAttributes(
       font, [kCTFontVariationAttribute: axes] as CFDictionary)
-    return Font(CTFontCreateWithFontDescriptor(varied, size, nil))
+    return CTFontCreateWithFontDescriptor(varied, size, nil)
   }
 
   /// The names of the fonts' axes, as the numbers Core Text wants.

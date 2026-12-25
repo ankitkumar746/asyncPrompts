@@ -9,6 +9,8 @@ struct CardBody: View {
     /// In front of the stack: it gets no taller than the room it is in, or than
     /// `room` in a picture, so the options scroll with the text if they must.
     case front(room: CGFloat?)
+    /// Nearly as large as the window (`BigCard`), with the answer beside the text.
+    case beside
   }
 
   let desk: Desk
@@ -29,7 +31,7 @@ struct CardBody: View {
       VStack(alignment: .leading, spacing: 0) {
         top
         Text(verbatim: item.shownTitle).font(Type.serif(30, 500)).textSelection(.enabled)
-          .modifier(FoldsCard(id: item.id, isOn: style == .listed, isWords: true))
+          .modifier(HeadingArea(id: item.id, inList: style == .listed, isWords: true))
           .padding(.top, 13)
           .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
         if let trouble = window.board.webTrouble[item.id] {
@@ -37,10 +39,10 @@ struct CardBody: View {
         }
       }
       .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 8)
-      .modifier(FoldsCard(id: item.id, isOn: style == .listed))
+      .modifier(HeadingArea(id: item.id, inList: style == .listed))
       Group {
         if item.isBrief {
-          loading
+          Loading(desk: desk, item: item)
         } else if isPicture || window.built != .top {
           AnswerArea(desk: desk, item: item, style: style)
         }
@@ -65,6 +67,7 @@ struct CardBody: View {
           .help("⌘ ↵ sends this card").accessibilityLabel("Command Return sends this card")
       }
       Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
+      SizeButton(item: item)
       if style == .listed {
         Button {
           window.board.fold(item.id)
@@ -75,8 +78,15 @@ struct CardBody: View {
       }
     }
   }
+}
 
-  @ViewBuilder private var loading: some View {
+/// In place of the text while only the card's heading is here.
+struct Loading: View {
+  let desk: Desk
+  let item: Item
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
     if let trouble = desk.errors[item.id] {
       HStack(spacing: 12) {
         Trouble(words: trouble)
@@ -89,24 +99,40 @@ struct CardBody: View {
   }
 }
 
-/// In a list a click on a card's heading, or beside it, folds the card. Dragging
-/// over the heading still selects its words.
-private struct FoldsCard: ViewModifier {
+/// Makes the card big, or small again.
+struct SizeButton: View {
+  let item: Item
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    let isBig = window.board.big?.id == item.id
+    Button {
+      if isBig { window.makeSmall() } else { window.grow(item.id) }
+    } label: {
+      Image(
+        systemName: isBig
+          ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right"
+      )
+      .modifier(TopIcon(isOn: isBig))
+    }
+    .help(isBig ? "Make the card small again (esc)" : "Make the card bigger")
+    .accessibilityLabel(isBig ? "Make the card small again" : "Make the card bigger")
+  }
+}
+
+/// The upper part of a card: a double-click makes it big, or small again, and in the
+/// list a click folds it. Dragging over the heading still selects its words.
+struct HeadingArea: ViewModifier {
   let id: String
-  let isOn: Bool
+  var inList = false
   /// Words that can be selected take a click themselves; the buttons beside them
-  /// must not fold the card too.
+  /// must not count as the heading too.
   var isWords = false
   @Environment(WindowParts.self) private var window
 
   func body(content: Content) -> some View {
-    let click = TapGesture().onEnded {
-      // The second click of a double-click that opened it is no wish to fold it.
-      if NSApp.currentEvent?.clickCount ?? 1 < 2 { window.board.fold(id) }
-    }
-    if !isOn {
-      content
-    } else if isWords {
+    let click = TapGesture().onEnded { window.clickHeading(of: id, inList: inList) }
+    if isWords {
       content.simultaneousGesture(click)
     } else {
       content.contentShape(.rect).gesture(click)
@@ -172,9 +198,11 @@ struct CardText: View {
 }
 
 struct TopIcon: ViewModifier {
+  var isOn = false
   func body(content: Content) -> some View {
-    content.font(.system(size: 12, weight: .semibold)).foregroundStyle(Type.ink3)
-      .frame(width: 24, height: 22).contentShape(.rect)
+    content.font(.system(size: 12, weight: .semibold)).foregroundStyle(isOn ? Type.blue : Type.ink3)
+      .frame(width: 24, height: 22)
+      .background(isOn ? Type.tint : .clear, in: .rect(cornerRadius: 6)).contentShape(.rect)
   }
 }
 
@@ -213,7 +241,7 @@ private struct CardFacts: View {
 
   @ViewBuilder private var details: some View {
     if let body = item.body { markdown(body) }
-    CardPictures(files: pictures)
+    CardPictures(card: item.id, files: pictures)
     if let facts = item.otherFacts, !facts.isEmpty {
       Text("Other things Claude noticed").font(Type.ui(13.5, 500)).foregroundStyle(Type.ink3)
       ForEach(facts.indices, id: \.self) { index in
@@ -243,10 +271,11 @@ private struct CardFacts: View {
 
 /// The pictures Claude attached.
 struct CardPictures: View {
+  let card: String
   let files: [AttachmentRef]
   @Environment(WindowParts.self) private var window
   var body: some View {
-    if let project = window.board.desk.current {
+    if let project = window.board.desk.project(of: card) {
       ForEach(files, id: \.id) { file in
         CardPicture(pictures: window.pictures, project: project, attachment: file)
       }

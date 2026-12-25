@@ -31,17 +31,19 @@ extension CardsWindow {
       if Self.key(event) == .escape, !event.isARepeat { parts?.shrink() }
       return !event.modifierFlags.contains(.command)
     }
+    if parts?.isWriting == true { return pressInBar(event) }
     let field = field
     let meaning = WindowKey(
-      Self.key(event), in: board.arrangement,
+      Self.key(event), in: board.arrangement, isBig: board.big != nil,
       command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
       typing: field != nil, composing: field?.hasMarkedText() == true)
-    if ![.close, .back, .reload].contains(meaning), field == nil || meaning == .send, !board.accepts(meaning.rule) {
+    if ![.close, .back, .shrink, .reload].contains(meaning), field == nil || meaning == .send, !board.accepts(meaning.rule) {
       return true
     }
     switch meaning {
     case .close: close()
     case .back: parts?.goBack()
+    case .shrink: parts?.makeSmall()
     case .reload: parts?.reload()
     case .send:
       showRealCards()
@@ -54,6 +56,26 @@ extension CardsWindow {
     case .pick(let number):
       showRealCards()
       parts?.pickedByKey = board.pick(number: number)
+    case .message: parts?.write()
+    case .ignored: break
+    case .passedOn: return false
+    }
+    return true
+  }
+
+  /// The same while the message bar is open.
+  private func pressInBar(_ event: NSEvent) -> Bool {
+    let meaning = MessageKey(
+      Self.key(event), command: event.modifierFlags.contains(.command), isRepeat: event.isARepeat,
+      composing: field?.hasMarkedText() == true, isEmpty: board.desk.message.isEmpty,
+      showsMessages: parts?.showsMessages == true)
+    switch meaning {
+    case .send: parts?.sendMessage()
+    case .newLine:
+      guard let field else { return false }  // It may press the button that has the focus.
+      field.insertNewlineIgnoringFieldEditor(nil)
+    case .close: parts?.escape()
+    case .show(let isShown): parts?.showsMessages = isShown
     case .ignored: break
     case .passedOn: return false
     }
@@ -61,7 +83,8 @@ extension CardsWindow {
   }
 
   private func scrollList(_ scroll: WindowKey.Scroll) {
-    guard let list = panel?.list, let content = list.documentView else { return }
+    let list = parts?.board.big == nil ? panel?.list : parts?.places[.bigText].flatMap { panel?.scroller(at: $0) }
+    guard let list, let content = list.documentView else { return }
     let seen = list.contentView.bounds
     // Less than all of it, so you see where you were.
     let page = max(seen.height - 160, seen.height / 2)
@@ -88,7 +111,10 @@ extension CardsWindow {
     case kVK_PageUp: .pageUp
     case kVK_PageDown: .pageDown
     case kVK_ANSI_R: .r
-    default: event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
+    // By what it writes: on many keyboards it is with Shift, and elsewhere.
+    default:
+      event.characters == "/"
+        ? .slash : event.characters.flatMap { Int($0) }.map { .digit($0) } ?? .other
     }
   }
 
@@ -97,7 +123,7 @@ extension CardsWindow {
   /// From the window's upper left corner; nil when it is not in there.
   func point(at pointer: CGPoint?) {
     guard visit.isOpen, let parts else { return }
-    let isCovered = parts.isChoosing || parts.enlarged != nil
+    let isCovered = parts.isChoosing || parts.isWriting || parts.enlarged != nil || board.big != nil
     parts.tips.point(
       at: isCovered ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
   }
@@ -112,6 +138,9 @@ extension CardsWindow {
       zoom(enlarged, with: event)
       return true
     }
+    // The cards wait behind the bar; your messages scroll by themselves.
+    if parts.isWriting { return !parts.showsMessages }
+    if board.big != nil { return false }  // Its text scrolls; the cards wait behind it.
     guard event.type == .scrollWheel, board.arrangement == .stack else { return false }
     let distance = Self.distance(of: event)
     let part: Swipe.Part =
@@ -163,6 +192,8 @@ extension CardsWindow {
   private func textRoom(at pointer: NSPoint, toward delta: CGFloat) -> CGFloat {
     func isOver(_ view: NSView) -> Bool { view.convert(view.bounds, to: nil).contains(pointer) }
     if let field, isOver(field) { return .infinity }
+    // So does one whose text does not fit, also when the cursor is elsewhere.
+    if panel?.fields.contains(where: { $0.canScroll && isOver($0) }) == true { return .infinity }
     guard let panel, panel.canScroll, let list = panel.list, isOver(list) else { return 0 }
     let above = list.contentView.bounds.minY
     let below = panel.overflow - above
@@ -175,7 +206,7 @@ extension WindowKey {
     switch self {
     case .send, .pick: .answer
     case .flip: .flip
-    case .close, .back, .reload, .newLine, .scroll, .ignored, .passedOn: .other
+    case .close, .back, .shrink, .reload, .newLine, .scroll, .message, .ignored, .passedOn: .other
     }
   }
 }

@@ -218,9 +218,9 @@ private let shop = "shop"
       throw Unexpected()
     }
     desk.apply(.session(project: "other", session))
-    #expect(desk.session == nil)
+    #expect(desk.session(of: "a") == nil)
     desk.apply(.session(project: shop, session))
-    #expect(desk.session == session)
+    #expect(desk.session(of: "a") == session)
   }
 
   @Test func `switching project lets go of the old one's cards, and ignores what still comes`()
@@ -251,7 +251,7 @@ private let shop = "shop"
     try await until { desk.errors["a"] != nil }
 
     desk.current = "blog"
-    #expect(desk.session == nil)
+    #expect(desk.session(of: "a") == nil)
     #expect(desk.errors.isEmpty)
     let other = try card("a") { $0.humanPriority = 3 }
     load([other], in: "blog")

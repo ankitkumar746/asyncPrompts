@@ -9,7 +9,7 @@ private func json(_ data: Data) throws -> Any {
 
 /// What the app leaves out on purpose. Anything else the hub sends must survive
 /// reading and writing, so a field renamed in the hub can't go unnoticed.
-private let leftOut: Set<String> = ["owner", "summaryView", "sessions", "usage"]
+private let leftOut: Set<String> = ["owner", "summaryView", "usage"]
 
 /// The fields of `sent` that `kept` lost or changed.
 private func lost(_ sent: Any, _ kept: Any?, at path: String = "") -> [String] {
@@ -45,6 +45,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case .cards(_, let ids): #expect(try lost(data, ids, part: "data") == [])
     case .card(_, let item): #expect(try lost(data, item, part: "data") == [])
     case .cardUnreadable: Issue.record("\(name) can't be read")
+    case .ready(Desk.all): #expect(name == "event-ready-all")
     case .ready(let project): #expect(name == "event-ready" && !project.isEmpty)
     case .missing(let project): #expect(name == "event-missing" && project == "gone")
     }
@@ -175,6 +176,7 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case "request-newer-desk": return .desk(id: id, version: 999)
     case "request-desk": return .desk(id: id, version: deskVersion)
     case "request-open": return .open(id: id, project: shop)
+    case "request-open-all": return .open(id: id, project: Desk.all)
     case "request-open-missing": return .open(id: id, project: "gone")
     case "request-reply":
       return act(
@@ -195,8 +197,13 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
       return act(.resolve(item: "dark-mode", .decline, clientId: "b5"))
     case "request-accept":
       return act(.resolve(item: "dark-mode", .accept, clientId: "b6"))
+    case "request-prompt":
+      return act(.prompt("Add a CSV export.", session: nil, clientId: "b7"))
+    case "request-prompt-named":
+      return act(.prompt("Add a CSV export.", session: "fedcba9876543210", clientId: "b8"))
     case "request-image": return act(.image(attachment: "0123456789abcdef0123456789abcdef"))
     case "request-link": return act(.link)
+    case "request-later": return act(.later(item: "payment", true))
     case "request-card": return act(.card(item: "shop-name"))
     default: return nil
     }

@@ -14,10 +14,11 @@ import { z } from 'zod';
 import { DomainError } from '../core/errors.js';
 import {
   humanReplyRequestSchema,
-  LIMITS,
+  laterSchema,
   PROJECT_KEY,
   pinSchema,
   prioritySetSchema,
+  promptRequestSchema,
   renameSchema,
   resolutionRequestSchema,
   summarizeRequestSchema,
@@ -295,13 +296,7 @@ export function createApp(options: AppOptions): AppHandle {
 
   // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
   app.post('/api/p/:key/prompt', async (c) => {
-    const { text, session, clientId } = z
-      .object({
-        text: z.string().trim().min(1).max(LIMITS.text),
-        session: z.string().regex(PROJECT_KEY).optional(),
-        clientId: z.string().min(1).max(100),
-      })
-      .parse(await readJson(c));
+    const { text, session, clientId } = promptRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
     const result = project.prompt(text, session, clientId);
@@ -342,6 +337,12 @@ export function createApp(options: AppOptions): AppHandle {
   app.put('/api/p/:key/items/:id/pin', async (c) => {
     const { pinned } = pinSchema.parse(await readJson(c));
     const item = c.get('project').store.setPinned(c.req.param('id'), pinned);
+    return c.json({ item: viewOf(c.get('project'), item) });
+  });
+
+  app.put('/api/p/:key/items/:id/later', async (c) => {
+    const { later } = laterSchema.parse(await readJson(c));
+    const item = c.get('project').store.setLater(c.req.param('id'), later);
     return c.json({ item: viewOf(c.get('project'), item) });
   });
 

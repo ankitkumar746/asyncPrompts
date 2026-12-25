@@ -251,6 +251,24 @@ private func aWhile() async throws { try await Task.sleep(for: .milliseconds(400
     #expect(probe.link.state == .live)
   }
 
+  @Test func `every project is asked for in a way of its own, and an older hub can't`()
+    async throws
+  {
+    let probe = try Probe()
+    let hub = try TestHub(probe.socket)
+    let app = try await probe.live(with: hub)
+    probe.link.open(Desk.all)
+    var opened = try await app.asked()
+    #expect(opened == Asked(t: "open", id: opened.id, all: true))
+    app.reply(opened.id, #"{"all":true}"#)
+    probe.link.open(Desk.all)
+    opened = try await app.asked()
+    #expect(probe.events.isEmpty)
+    app.reply(opened.id, "{}")
+    try await probe.until { !probe.events.isEmpty }
+    #expect(probe.events == [.missing(project: Desk.all)])
+  }
+
   @Test func `with no project to follow, the hub is told to stop`() async throws {
     let probe = try Probe()
     let hub = try TestHub(probe.socket)

@@ -18,6 +18,12 @@ import Observation
     self.arrangement = arrangement
     home = arrangement
     self.browse = browse
+    desk.findFront = { [weak self] in
+      guard let self else { return nil }
+      // `self`: without it these are what the board began with.
+      let front = self.arrangement == .stack ? slots.first?.item.id : inUse
+      return front.flatMap(self.desk.project)
+    }
   }
 
   // MARK: the stack (see BoardStack.swift)
@@ -35,6 +41,21 @@ import Observation
   var leaving: Set<String> = []
   @ObservationIgnored var keys = KeyRule()
   @ObservationIgnored public weak var stage: (any Stage)?
+  /// The card you made big, as long as it is there; see `big`.
+  var grown: String?
+
+  // MARK: where you were (see BoardPlaces.swift)
+
+  /// How you left each project.
+  @ObservationIgnored private var readings: [String: Reading] = [:]
+  /// How you left this one, until all its cards have come again.
+  @ObservationIgnored private var left: Reading?
+  @ObservationIgnored var texts: [String: [Reader: CGFloat]] = [:]
+  @ObservationIgnored var lists: [Arrangement: ListPlace] = [:]
+  /// By the card's id, "/" and the field's name; "/message" is the message bar.
+  @ObservationIgnored public var fields: [String: FieldPlace] = [:]
+  /// Says how far down the list in the window is; nil: at its top.
+  @ObservationIgnored public var findListPlace: (() -> ListPlace?)?
 
   // MARK: folding
 
@@ -46,8 +67,9 @@ import Observation
   /// Answered cards whose options you want to see again.
   private var changing: Set<String> = []
 
-  public func isUnfolded(_ item: Item) -> Bool {
-    unfolded.contains(item.id) || held.contains { $0.id == item.id }
+  public func isUnfolded(_ item: Item) -> Bool { isUnfolded(id: item.id) }
+  public func isUnfolded(id: String) -> Bool {
+    unfolded.contains(id) || held.contains { $0.id == id }
   }
   public func fold(_ id: String) {
     if held.contains(where: { $0.id == id }) {
@@ -78,8 +100,15 @@ import Observation
   /// don't change that: a long one is built in another way, and would jump.
   public func isLongTalk(_ id: String) -> Bool { longTalks.contains(id) }
 
-  /// Another project is shown, or none.
+  /// Another project is shown, or none. What you opened and where you were comes
+  /// back with `recall`.
   public func forget() {
+    leaveList()
+    if let project = desk.current { readings[project] = reading }
+    left = nil
+    texts = [:]
+    lists = [:]
+    fields = [:]
     unfolded = []
     details = []
     kept = [:]
@@ -91,23 +120,66 @@ import Observation
     webTrouble = [:]
     isComplete = false
     leaving = []
+    grown = nil
     keys = KeyRule()
     stage?.cleared()
+  }
+
+  private var reading: Reading {
+    // A card you read in the list is open there, until you leave its text.
+    let open = arrangement == .stack ? unfolded : unfolded.union(holding)
+    return Reading(
+      unfolded: open, details: details, kept: kept, longTalks: longTalks, changing: changing,
+      texts: texts, lists: lists, fields: fields, grown: left?.grown ?? grown,
+      waiting: left?.waiting ?? Set(desk.needs.map(\.id)))
+  }
+
+  /// This project is shown again: all is as you left it.
+  public func recall() {
+    guard let project = desk.current, let reading = readings[project] else { return }
+    unfolded = reading.unfolded
+    details = reading.details
+    kept = reading.kept
+    longTalks = reading.longTalks
+    changing = reading.changing
+    texts = reading.texts
+    lists = reading.lists
+    fields = reading.fields
+    left = reading
+  }
+
+  /// All cards have come, so what is missing is gone.
+  private func settle() {
+    isComplete = true
+    var reading = reading
+    reading.unfolded = unfolded
+    reading.keep(only: Set((desk.needs + desk.working + desk.resolved).map(\.id)))
+    unfolded = reading.unfolded
+    details = reading.details
+    kept = reading.kept
+    longTalks = reading.longTalks
+    changing = reading.changing
+    texts = reading.texts
+    fields = reading.fields
+    guard let left else { return }
+    self.left = nil
+    for id in left.waiting where desk.status(of: id) != .needsHuman { hasMovedOn(id) }
+    grown = left.grown
   }
 
   /// Passes the event on to the desk.
   public func apply(_ event: HubEvent) {
     restack(.event) {
       take(event)
-      if case .ready(desk.current) = event { isComplete = true }
+      if case .ready(desk.current) = event { settle() }
     }
   }
 
   private func take(_ event: HubEvent) {
-    if case .card(desk.current, let item) = event {
-      let waited = desk.status(of: item.id) == .needsHuman
+    if case .card(let project, let item) = event, let id = desk.id(of: item.id, in: project) {
+      let waited = desk.status(of: id) == .needsHuman
       desk.apply(event)
-      if waited, desk.status(of: item.id) != .needsHuman { hasMovedOn(item.id) }
+      if waited, desk.status(of: id) != .needsHuman { hasMovedOn(id) }
     } else {
       desk.apply(event)
     }
@@ -244,7 +316,10 @@ import Observation
     }
   }
   /// The text of the card is no longer in the window, scrolled or not.
-  public func isGone(_ id: String) { restack(.left) { letGo(id, \.isRead) } }
+  /// A card that grew is still there, in another view.
+  public func isGone(_ id: String) {
+    if grown != id { restack(.left) { letGo(id, \.isRead) } }
+  }
 
   // MARK: answering
 
@@ -313,6 +388,27 @@ import Observation
   public func agree(_ id: String) async { await finish(id) { await desk.agree(id) } }
   public func keepOpen(_ id: String) async { await finish(id) { await desk.keepOpen(id) } }
 
+  /// Puts a card aside for later, or brings it back. What you wrote on it stays.
+  public func putAside(_ id: String, _ later: Bool) async {
+    guard let project = desk.current, let item = open(id), item.isPutAside != later,
+      leaving.insert(id).inserted
+    else { return }
+    stage?.willSend(item)
+    await desk.putAside(id, later)
+    // Other cards may be shown by now.
+    guard project == desk.current, leaving.contains(id) else { return }
+    guard desk.errors[id] == nil else {
+      restack(.event) { leaving.remove(id) }
+      stage?.stays(id)
+      return
+    }
+    restack(.putAside(id)) {
+      leaving.remove(id)
+      if grown == id { grown = nil }
+      letGoOfAll { $0 == id }
+    }
+  }
+
   private func finish(_ id: String, _ answer: () async -> Void) async {
     guard let project = desk.current, let item = open(id), leaving.insert(id).inserted else {
       return
@@ -333,6 +429,7 @@ import Observation
     if hasArrived, let status, status != .needsHuman, !hasMore || cursor != id {
       restack(.sent(id, status), hasMoved: status != item.status) {
         leaving.remove(id)
+        if grown == id { grown = nil }
         if cursor == id { dropCursor() }
         moveOn(id)
       }
@@ -346,12 +443,12 @@ import Observation
   }
 
   private func open(_ id: String) -> Item? { (desk.needs + desk.working).first { $0.id == id } }
-  private func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
+  public func card(_ id: String) -> Item? { open(id) ?? desk.resolved.first { $0.id == id } }
 
   /// The card to mark as the one Command+Return would send: there is something
   /// to send, and another card is open that could be meant.
   public var marked: String? {
-    guard arrangement != .stack, let inUse, let item = open(inUse), canSend(item),
+    guard arrangement != .stack, big == nil, let inUse, let item = open(inUse), canSend(item),
       isUnfolded(item),
       sections.flatMap(\.items).count(where: isUnfolded) > 1
     else { return nil }
@@ -359,10 +456,11 @@ import Observation
   }
 
   /// Command+Return. Never for a card the human can't see; in the stack that is
-  /// any but the front one.
+  /// any but the front one, and with a big card any other.
   public func sendInUse() async {
-    let front = slots.first.map(\.item.id).flatMap { chosen.contains($0) ? $0 : nil }
-    guard let id = arrangement == .stack ? front : inUse, desk.onScreen.contains(id) else { return }
+    let only = (big ?? slots.first?.item).flatMap { chosen.contains($0.id) ? $0.id : nil }
+    guard let id = big != nil || arrangement == .stack ? only : inUse, desk.onScreen.contains(id)
+    else { return }
     await send(id)
   }
 
@@ -380,12 +478,15 @@ import Observation
     if let address = LinkAddress(link) { webTrouble[id] = trouble(opening: address.url) }
   }
 
-  /// Opens the project's web page in the browser.
+  /// Opens the web page of the card's project in the browser. From the headline that
+  /// is the project of the first card that only the page can show.
   public func openWebPage(from id: String) async {
-    guard let project = desk.current else { return }
+    let shown = desk.current
+    let card = id == Self.headline ? desk.notShown.min() : id
+    guard let project = card.flatMap(desk.project) ?? desk.partner else { return }
     webTrouble[id] = nil
     let trouble = await openPage(of: project)
-    if project == desk.current { webTrouble[id] = trouble }
+    if shown == desk.current { webTrouble[id] = trouble }
   }
 
   /// Opens an address in the browser; says why that did not work, or nil.

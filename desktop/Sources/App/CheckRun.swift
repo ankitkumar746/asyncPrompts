@@ -112,6 +112,8 @@ final class CheckRun {
     switch (order.do, item) {
     case ("open", _): return try await open()
     case ("click", _): _ = app.tabView.accessibilityPerformPress()
+    case ("drag the tab", _): dragTab(through: order.moments ?? [])
+    case ("tab picture", _): return pictureOfTab() ?? "none"
     case ("shortcut", _): return "\(HotKey.pretend())"
     case ("show", _):
       if let project = desk.projects.first(where: { $0.name == order.text }) {
@@ -150,14 +152,18 @@ final class CheckRun {
       // As when too much was on its way; the hub is asked for the rest at once.
       item.isBrief = true
       item.options = nil
-      desk.current.map { board.apply(.card(project: $0, item)) }
+      guard let project = desk.project(of: item.id) else { return "none" }
+      item.id = item.id.split(separator: "/").last.map(String.init) ?? item.id
+      board.apply(.card(project: project, item))
     case ("watch memory", _):
       _ = memory?.end()
       memory = MemoryWatch()
     case ("most memory", _):
       defer { memory = nil }
       return String(memory?.end() ?? 0)
-    case ("filter", _): desk.filter = Set(order.text.compactMap(\.wholeNumberValue))
+    case ("all", _): app.window.parts?.showAll(order.text != "off")
+    case ("filter", _): 
+      desk.filter = Set(order.text.map { $0 == "L" ? Desk.later : $0.wholeNumberValue ?? 0 })
     case ("key", _): return "\(press(order.text))"
     case ("mouse", _): return "\(order.mouse.map(press) ?? false)"
     case ("hover", _):
@@ -208,6 +214,7 @@ final class CheckRun {
       } else {
         board.pick(order.text, on: item)
       }
+    case ("write to Claude", _): desk.message = order.text
     case ("write", let item?): board.write(order.text, on: item)
     case ("other", let item?): board.writeOther(order.text, on: item)
     case ("send", let item?): await board.send(item.id)
@@ -235,6 +242,41 @@ final class CheckRun {
     return String(format: "%.0f", (.now - asked) / .milliseconds(1))
   }
 
+  // MARK: the tab
+
+  /// Presses the tab in its middle, takes the pointer through these points, and lets
+  /// go. Each is two numbers: how far from the left and from the top of the screen's
+  /// free part, 0 to 1.
+  private func dragTab(through points: [Double]) {
+    guard let room = NSScreen.screens.first?.visibleFrame else { return }
+    let tab = app.tabView
+    let start = NSPoint(x: app.tab.frame.midX, y: app.tab.frame.midY)
+    let stops = stride(from: 0, to: points.count - 1, by: 2).map {
+      NSPoint(
+        x: room.minX + room.width * points[$0], y: room.maxY - room.height * points[$0 + 1])
+    }
+    defer { tab.findPointer = { NSEvent.mouseLocation } }
+    func hand(_ type: NSEvent.EventType, _ point: NSPoint, _ to: (NSEvent) -> Void) {
+      tab.findPointer = { point }
+      let place = NSPoint(x: tab.bounds.midX, y: tab.bounds.midY)
+      NSEvent.mouseEvent(
+        with: type, location: place, modifierFlags: [], timestamp: 0,
+        windowNumber: app.tab.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+        pressure: 1
+      ).map(to)
+    }
+    hand(.leftMouseDown, start, tab.mouseDown)
+    for stop in stops { hand(.leftMouseDragged, stop, tab.mouseDragged) }
+    hand(.leftMouseUp, stops.last ?? start, tab.mouseUp)
+  }
+
+  private func pictureOfTab() -> String? {
+    let tab = app.tabView
+    guard let picture = tab.bitmapImageRepForCachingDisplay(in: tab.bounds) else { return nil }
+    tab.cacheDisplay(in: tab.bounds, to: picture)
+    return picture.representation(using: .png, properties: [:])?.base64EncodedString()
+  }
+
   // MARK: keys, given to the app's own window only
 
   private func press(_ name: String) -> Bool {
@@ -242,7 +284,7 @@ final class CheckRun {
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
       "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
-      "right": (124, "\u{f703}"), "r": (15, "r"),
+      "right": (124, "\u{f703}"), "r": (15, "r"), "/": (44, "/"),
     ]
     let isCommand = name.hasPrefix("command ")
     guard let panel = app.window.panel,
@@ -318,16 +360,10 @@ final class CheckRun {
 
   /// Puts the cursor in the first field that shows this hint.
   private func focus(hint: String) -> Bool {
-    func find(in view: NSView) -> NSTextField? {
-      if let field = view as? NSTextField, field.isEditable, field.accessibilityHint(is: hint) {
-        return field
-      }
-      return view.subviews.lazy.compactMap(find).first
-    }
-    guard let panel = app.window.panel, let field = panel.contentView.flatMap(find) else {
-      return false
-    }
-    return panel.makeFirstResponder(field)
+    guard let panel = app.window.panel,
+      let field = panel.fields.first(where: { $0.field.hint == hint })
+    else { return false }
+    return panel.makeFirstResponder(field.field)
   }
 
   // MARK: what the app knows and costs
@@ -335,6 +371,9 @@ final class CheckRun {
   private struct State: Encodable {
     var isOpen: Bool
     var isVisible: Bool
+    /// How much of it you see, and whether macOS draws it.
+    var opacity: CGFloat
+    var isDrawn: Bool
     var arrangement: String
     /// The cards of the stack that can be seen, as `id role`.
     var stack: [String]
@@ -355,12 +394,19 @@ final class CheckRun {
     /// The window's number, also while it is kept out of sight.
     var window: Int?
     var project: String?
+    /// The project your messages go to.
+    var partner: String?
     var headline: [String]
     /// The cards in the list, by the title of their section.
     var sections: [String: [String]]
     /// The one Command+Return would send.
     var marked: String?
     var hasCursor: Bool
+    /// Each field in the window, by its hint: where what is selected begins and
+    /// ends, how far it is scrolled, and its place and size.
+    var fields: [String: [Double]]
+    /// Cards whose details are open.
+    var details: [String]
     var cardsHeard: Int
     /// How far down the list is, in points.
     var scrolled: Double
@@ -369,8 +415,23 @@ final class CheckRun {
     /// Where a picture lies on its card, and where once it is enlarged.
     var picture: [Double]?
     var enlarged: [Double]?
+    /// The card that is big, and where it lies.
+    var big: String?
+    var bigCard: [Double]?
+    /// How far down its text is scrolled.
+    var bigScrolled: Double?
     /// How many pixels wide the enlarged one is.
     var enlargedPixels: Int?
+    /// The message bar and your messages, if they are open.
+    var isWriting: Bool
+    var showsMessages: Bool
+    var message: String
+    var messageError: String?
+    /// What was said there, yours as "You: …".
+    var said: [String]
+    /// What the button on the line says about the session.
+    var listens: String
+    var hasNewReply: Bool
     /// How many pictures of the cards the app holds.
     var pictures: Int
     var needs: [String]
@@ -403,6 +464,12 @@ final class CheckRun {
     var spots: [String: [Double]]
     /// From the bottom of the keys to the Dock; to the edge without one.
     var aboveDock: Double
+    /// The tab's edge, and how far it is from the left, the right, the top and the
+    /// bottom of the screen's free part.
+    var tabEdge: String
+    var tab: [Double]
+    /// It can be seen and pressed.
+    var showsTab: Bool
     /// Memory in MB, as Activity Monitor counts it, and processor time in seconds.
     var memory: Double
     var processor: Double
@@ -424,8 +491,15 @@ final class CheckRun {
     let screen = app.window.panel?.screen
     let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
     let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)
+    let room = NSScreen.screens.first?.visibleFrame ?? .zero
+    let tab = [
+      app.tab.frame.minX - room.minX, room.maxX - app.tab.frame.maxX,
+      room.maxY - app.tab.frame.maxY, app.tab.frame.minY - room.minY,
+    ].map { Double($0) }
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
+      opacity: app.window.panel?.alphaValue ?? 0,
+      isDrawn: app.window.panel?.occlusionState.contains(.visible) == true,
       arrangement: board.arrangement.rawValue,
       stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
       isMoving: app.window.parts?.isTurning == true,
@@ -440,19 +514,42 @@ final class CheckRun {
       flightTop: app.window.panel?.motion?.flightTop,
       flightHeight: app.window.panel?.motion?.flightHeight,
       window: app.window.panel?.windowNumber,
-      project: desk.projects.first { $0.key == desk.current }?.name,
+      project: desk.isAll ? "All projects" : desk.projects.first { $0.key == desk.current }?.name,
+      partner: desk.projects.first { $0.key == desk.partner }?.name,
       headline: [headline.title, headline.note, headline.instead].compactMap { $0 },
       sections: Dictionary(
         uniqueKeysWithValues: board.sections.map { ($0.title, $0.items.map(\.id)) }),
-      marked: board.marked, hasCursor: app.window.panel?.firstResponder is NSTextView,
-      cardsHeard: cardsHeard,
+      marked: board.marked, hasCursor: app.window.panel?.firstResponder is FieldText,
+      fields: Dictionary(
+        (app.window.panel?.fields ?? []).map { field in
+          let selected = field.field.selectedRange()
+          var place = field.convert(field.bounds, to: nil)
+          place.origin.y = (app.window.panel?.frame.height ?? 0) - place.maxY
+          return (
+            field.field.hint,
+            [Double(selected.location), Double(selected.location + selected.length)]
+              + [Double(field.contentView.bounds.minY)] + corners(place)
+          )
+        }, uniquingKeysWith: { first, _ in first }),
+      details: cards.map(\.id).filter(board.hasDetailsOpen), cardsHeard: cardsHeard,
       scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
       namedLink: app.window.parts?.namedLink?.url.absoluteString,
       picture: parts?.places.first {
         if case .picture = $0.key { true } else { false }
       }.map { corners($0.value) },
       enlarged: parts?.enlarged == nil ? nil : parts?.places[.enlarged].map(corners),
+      big: board.big?.id, bigCard: board.big == nil ? nil : parts?.places[.big].map(corners),
+      bigScrolled: board.big == nil
+        ? nil
+        : parts?.places[.bigText].flatMap { app.window.panel?.scroller(at: $0) }
+          .map { Double($0.contentView.bounds.minY) },
       enlargedPixels: parts?.enlarged?.image.width,
+      isWriting: parts?.isWriting == true, showsMessages: parts?.showsMessages == true,
+      message: desk.message, messageError: desk.messageError,
+      said: desk.messages.map {
+        ($0.message.author == .human ? "You: " : "Claude: ") + ($0.message.text ?? "")
+      },
+      listens: desk.reach.words, hasNewReply: desk.hasNewReply,
       pictures: app.pictures.held,
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),
@@ -472,7 +569,9 @@ final class CheckRun {
       landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
       flying: parts?.flights.count ?? 0, reach: Double(parts?.reach ?? 0),
       under: Double(parts?.under ?? 0), spots: spots,
-      aboveDock: Double(dock > 10 ? below - dock : below), memory: Self.memory,
+      aboveDock: Double(dock > 10 ? below - dock : below),
+      tabEdge: app.tabView.edge.rawValue, tab: tab,
+      showsTab: app.tab.alphaValue > 0 && !app.tab.ignoresMouseEvents, memory: Self.memory,
       processor: Self.processor)
     return String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
   }
@@ -506,11 +605,5 @@ final class CheckRun {
       }
     }
     return result == 0 ? Double(used.ri_instructions) / 1e6 : -1
-  }
-}
-
-extension NSTextField {
-  fileprivate func accessibilityHint(is hint: String) -> Bool {
-    placeholderString == hint || placeholderAttributedString?.string == hint
   }
 }

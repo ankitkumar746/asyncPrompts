@@ -26,13 +26,16 @@ struct StackView: View {
           ? nil : .timingCurve(0.22, 0.8, 0.26, 1, duration: Motion.flipTime),
         value: behind.map { [$0.item.id, "\($0.role)"] })
       .accessibilityHidden(true)
-      if let front = slots.first {
+      if let front = slots.first, front.item.id == window.board.big?.id {
+        // Shown big instead: two of one card would take twice the memory.
+        Color.clear.frame(maxHeight: window.places[.front]?.height)
+      } else if let front = slots.first {
         CardBody(desk: desk, item: front.item, style: .front(room: nil))
           .background(
             Type.paper.shadow(.drop(color: .black.opacity(0.4), radius: 24, y: 14)),
             in: .rect(cornerRadius: 16)
           )
-          .spot(.front, in: window).id(front.item.id)
+          .spot(.front, in: window).id(front.item.id).transition(.opacity)
       }
       if !behind.isEmpty { OtherCards() }
     }
@@ -74,7 +77,7 @@ private struct CardBehind: View {
           (slot.role == .edge ? Type.sunken : Type.paper)
             .shadow(.drop(color: .black.opacity(0.16), radius: 4)))
       if slot.role == .line {
-        CardLine(item: slot.item, width: width).modifier(OnScreen(id: slot.item.id))
+        CardLine(item: slot.item, from: window.board.desk.projectName(of: slot.item.id), width: width).modifier(OnScreen(id: slot.item.id))
           .transition(.opacity)
       }
     }
@@ -86,10 +89,13 @@ private struct CardBehind: View {
 /// What can be read of a card behind.
 struct CardLine: View {
   let item: Item
+  /// Its project, while every one is shown.
+  let from: String?
   let width: CGFloat
 
   var body: some View {
     HStack {
+      if let from { Text(verbatim: from).font(Type.mono(12)).foregroundStyle(Type.ink3).lineLimit(1) }
       Text(verbatim: item.shownTitle).lineLimit(1)
       Spacer()
       if item.isNewFromClaude { Text(verbatim: item.standing).foregroundStyle(Type.blue) }

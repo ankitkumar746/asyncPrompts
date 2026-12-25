@@ -15,12 +15,14 @@ import { DeskLink, type DeskMessage, type DeskTransport, newDeskLimit } from '..
 import { Hub } from '../src/hub/hub.js';
 import { projectKey } from '../src/hub/persist.js';
 import { MAX_WRITE_BUFFER_BYTES, parseThinMessage } from '../src/hub/protocol.js';
+import type { SessionLink } from '../src/hub/session.js';
 import { PNG } from '../src/test/fixtures.js';
 
 const FIXTURES = new URL('../desktop/Tests/fixtures/', import.meta.url).pathname;
 const FOLDER = '/demo/shop';
 const KEY = projectKey(FOLDER);
 const NOW = 1_750_000_000_000;
+const SESSION = 'fedcba9876543210';
 /** Written instead of the image's id, which the hub draws at random. */
 const IMAGE = '0123456789abcdef0123456789abcdef';
 
@@ -95,6 +97,14 @@ async function demoHub(home: string) {
   store.resolve('dark-mode', 'agent', 'propose', { summary: 'Dark mode is in.' });
   store.resolve('old-result', 'agent', 'propose', { summary: 'It works.' });
   store.resolve('old-result', 'human', 'accept', { clientId: 'a4' });
+  // As much of a connected session as the project list and a new message ask for.
+  hub.project(KEY)!.sessions.add({
+    id: SESSION,
+    startedAt: NOW - 60_000,
+    lastActiveAt: NOW,
+    inbox: { health: 'channel_live', listening: false },
+    activity: { state: 'busy' },
+  } as SessionLink);
   store.postPrompt('claude', { text: 'Also check the footer.', clientId: 'a5' });
   return { store, image: image.id };
 }
@@ -179,20 +189,29 @@ beforeAll(async () => {
   await act('decline', { do: 'resolve', item: 'dark-mode', action: 'decline', clientId: 'b5' });
   store.resolve('dark-mode', 'agent', 'propose', {});
   await act('accept', { do: 'resolve', item: 'dark-mode', action: 'accept', clientId: 'b6' });
+  const message = { do: 'prompt', text: 'Add a CSV export.' };
+  await act('prompt', { ...message, clientId: 'b7' });
+  await act('prompt-named', { ...message, session: SESSION, clientId: 'b8' });
   await act('image', { do: 'image', attachment: image });
   await act('link', { do: 'link' });
   sent.length = 0;
   unsent = MAX_WRITE_BUFFER_BYTES;
   store.setHumanPriority('countries', 1);
+  const [briefOpen] = sent.splice(0);
+  store.setLater('countries', true);
   unsent = 0;
-  keep('event-card-brief-open', sent[0]);
+  keep('event-card-brief-open', briefOpen);
+  keep('event-card-brief-later', sent[0]);
   narrow = true;
   await act('card', { do: 'card', item: 'shop-name' });
   narrow = false;
+  await act('later', { do: 'later', item: 'payment', later: true });
   link.close();
 
   link = newLink();
   await link.handle({ t: 'desk', id: 0, desk: 1 });
+  const all = await ask('open-all', { t: 'open', all: true });
+  keep('event-ready-all', all.at(-1));
   const [missing] = await ask('open-missing', { t: 'open', project: 'gone' });
   keep('event-missing', missing);
   link.close();
@@ -215,5 +234,5 @@ it('the files the Mac app is tested with are what the hub sends and takes now', 
 
 it('there is a card of every kind', () => {
   const kinds = [...fixtures.keys()].flatMap((name) => name.match(/^event-card-(.*)$/)?.[1] ?? []);
-  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief', 'brief-open'].sort());
+  expect(kinds.sort()).toEqual([...ITEM_KINDS, 'brief', 'brief-open', 'brief-later'].sort());
 });

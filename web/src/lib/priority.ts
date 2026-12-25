@@ -15,18 +15,25 @@ export const PRIORITY_MEANING: Record<PriorityLevel, string> = {
   3: 'Can wait',
 };
 
-/** A filter chip: a priority level, or cards without one. */
-export type FilterKey = '1' | '2' | '3' | 'none';
-export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'none'];
+/** The human put it aside, and it is still open. */
+export const isPutAside = (item: Pick<ItemView, 'later' | 'status'>): boolean =>
+  item.later === true && item.status !== 'resolved';
+
+/** A filter chip: a priority level, cards without one, or the cards put aside. */
+export type FilterKey = '1' | '2' | '3' | 'none' | 'later';
+export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'none', 'later'];
 
 const keyOf = (item: ItemView): FilterKey => {
   const level = shownPriority(item);
   return level ? (String(level) as FilterKey) : 'none';
 };
 
-/** Nothing selected shows everything; the filter only hides, never reorders. */
+/**
+ * Nothing selected shows everything but the cards put aside: those show only
+ * with "Later". The filter only hides, never reorders.
+ */
 export const matchesFilter = (item: ItemView, selected: ReadonlySet<FilterKey>) =>
-  selected.size === 0 || selected.has(keyOf(item));
+  isPutAside(item) ? selected.has('later') : selected.size === 0 || selected.has(keyOf(item));
 
 /** Pinned cards first, each group in its existing (creation) order. */
 export const pinnedFirst = (items: readonly ItemView[]): ItemView[] => [
@@ -73,14 +80,15 @@ function inUse(): Set<string> {
  * its own: any card that matches the filter is shown, and a shown card is
  * hidden only when the human changes the chips (and not even then while it is
  * in use). So a card Claude raises into the filter appears; one whose priority
- * drops stays, with its new label, until the next chip change.
+ * drops stays, with its new label, until the next chip change. Only a card the
+ * human puts aside, or brings back while only "Later" is shown, goes at once.
  */
 export function useFilterLatch(
   all: readonly ItemView[],
   selected: ReadonlySet<FilterKey>,
   /** A card always shown (and then latched): the one open full screen. */
   keep?: string | null,
-): (id: string) => boolean {
+): (item: ItemView) => boolean {
   const latch = useRef<{ key: string; shown: Set<string> } | null>(null);
   const key = [...selected].sort().join(',');
   if (!latch.current || latch.current.key !== key) {
@@ -89,7 +97,11 @@ export function useFilterLatch(
   const shown = latch.current.shown;
   if (keep) shown.add(keep);
   for (const item of all) if (matchesFilter(item, selected)) shown.add(item.id);
-  return (id) => shown.has(id);
+  const onlyLater = selected.size === 1 && selected.has('later');
+  return (item) =>
+    item.id === keep ||
+    matchesFilter(item, selected) ||
+    (!isPutAside(item) && !onlyLater && shown.has(item.id));
 }
 
 function stored(sessionId: string | undefined): ReadonlySet<FilterKey> {

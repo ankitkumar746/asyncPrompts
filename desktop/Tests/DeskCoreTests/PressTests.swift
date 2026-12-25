@@ -84,3 +84,44 @@ import Testing
     #expect(press.accepts(clicks: nil, at: start, in: ListMoves()))
   }
 }
+
+/// Clicks on a card's heading.
+@Suite struct HeadingClickTests {
+  private var clicks = HeadingClicks()
+
+  @Test mutating func `one click folds an open card of the list, once no second one comes`() {
+    #expect(clicks.click("a", count: 1, isBig: false, inList: true) == .foldSoon)
+    #expect(clicks.click("a", count: 1, isBig: false, inList: false) == nil)
+    #expect(clicks.click("a", count: 1, isBig: true, inList: true) == nil)
+  }
+
+  @Test(arguments: [true, false])
+  mutating func `two make a card big, and small again`(_ inList: Bool) {
+    _ = clicks.click("a", count: 1, isBig: false, inList: inList)
+    #expect(clicks.click("a", count: 2, isBig: false, inList: inList) == .grow)
+    _ = clicks.click("a", count: 1, isBig: true, inList: inList)
+    #expect(clicks.click("a", count: 2, isBig: true, inList: inList) == .shrink)
+  }
+
+  @Test mutating func `a third one does nothing`() {
+    _ = clicks.click("a", count: 1, isBig: false, inList: true)
+    _ = clicks.click("a", count: 2, isBig: false, inList: true)
+    #expect(clicks.click("a", count: 3, isBig: true, inList: true) == nil)
+  }
+
+  @Test mutating func `a second click counts only on the card of the first`() {
+    // The list closed up in between, and another card lies there now.
+    _ = clicks.click("a", count: 1, isBig: false, inList: true)
+    #expect(clicks.click("b", count: 2, isBig: false, inList: true) == nil)
+  }
+
+  @Test mutating func `nor when the first was on something else, such as the arrows`() {
+    _ = clicks.click("a", count: 1, isBig: false, inList: true)
+    clicks.began(count: 1)
+    #expect(clicks.click("a", count: 2, isBig: true, inList: true) == nil)
+    // The second press of a double-click is no new beginning.
+    _ = clicks.click("a", count: 1, isBig: false, inList: true)
+    clicks.began(count: 2)
+    #expect(clicks.click("a", count: 2, isBig: false, inList: true) == .grow)
+  }
+}

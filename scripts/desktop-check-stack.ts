@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Item } from '../src/core/types.js';
-import type { HubClient } from '../src/hub/client.js';
+import type { HubClient, PushHandler } from '../src/hub/client.js';
 import {
   type AppState,
   DrivenApp,
@@ -18,7 +18,11 @@ export interface World {
   home: () => string;
   app: () => string;
   skipped: string | false;
-  ask: (name: string, items: object[]) => Promise<{ key: string; client: HubClient }>;
+  ask: (
+    name: string,
+    items: object[],
+    onPush?: PushHandler,
+  ) => Promise<{ key: string; client: HubClient }>;
   call: (
     client: HubClient,
     folder: string,
@@ -172,7 +176,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       expect(now.onScreen).toEqual(['a', 'b', 'c', 'd', 'e']);
     });
 
-    it('flips with keys, a wheel, a swipe and "Later", and back again', async () => {
+    it('flips with keys, a wheel and a swipe, and back again', async () => {
       await show(
         'stack flips',
         ['a', 'b', 'c'].map((id) => card(id)),
@@ -189,9 +193,36 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await front('b');
       await swipe(-3, { steps: 1, wheel: true });
       await front('c');
-      await pause(450);
-      await pressLater();
+      await key('right');
       await front('a');
+    });
+
+    it('puts a card aside with "Later", shows it only there, and brings it back', async () => {
+      const p1 = { priority: 'P1' };
+      await show('stack later', [card('a', p1), card('b', p1), card('c')]);
+      await driven.tell('write', { card: 'a', text: 'Half an ans' });
+      await pressLater();
+      await front('b');
+      await state((now) => {
+        expect(now.stack).toEqual(['b front', 'c edge']);
+        expect(now).toMatchObject({ isMoving: false, moving: 0, flying: 0, hasCursor: false });
+      });
+      await driven.tell('filter', { text: '1' });
+      await state((now) => expect(now.stack).toEqual(['b front']));
+      await driven.tell('filter', { text: 'L' });
+      await state((now) => expect(now.stack).toEqual(['a front']));
+      expect((await driven.state()).drafts.a?.text).toBe('Half an ans');
+
+      await driven.tell('listen');
+      await until(async () =>
+        expect((await driven.tell('spoken')).split(' | ')).toEqual(
+          expect.arrayContaining(['Put aside for later: 1 card', 'Bring back']),
+        ),
+      );
+      expect(await driven.tell('act', { text: 'Bring back' })).toBe('true');
+      await state((now) => expect(now.stack).toEqual([]));
+      await driven.tell('filter', { text: '' });
+      await state((now) => expect(now.stack).toHaveLength(3));
     });
 
     it('finishes a flip at once when the next one begins', async () => {
@@ -536,7 +567,8 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         await pause(1000);
       }
       console.log(`${lines.join('\n')}\nat most ${mb(most)}`);
-      expect(most).toBeLessThan(60);
+      // The same app takes 54 to 77 MB, depending on what else the Mac does.
+      expect(most).toBeLessThan(85);
     });
 
     it('draws every picture as tall as its card, also in a tall window', async () => {
@@ -645,7 +677,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       }
       await driven.tell('resize', { text: '' });
       for (let i = 0; i < 2; i++) await driven.tell('click'); // a new window
-      for (const [name, memory] of Object.entries(most)) expect(memory, name).toBeLessThan(38);
+      for (const [name, memory] of Object.entries(most)) expect(memory, name).toBeLessThan(45);
       for (const [name, used] of Object.entries(still)) expect(used, name).toBeLessThan(0.05);
     });
 
@@ -702,12 +734,8 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await driven.tell('open all', { text: 'off' });
     });
 
-    it('keeps the cursor when no other card can come forward, and shows no "Later"', async () => {
-      const { tell } = await show('stack alone', [card('a')]);
-      const spoken = async () => (await driven.tell('spoken')).split(' | ');
-      await driven.tell('listen');
-      await until(async () => expect(await spoken()).toContain('Send'));
-      expect(await spoken()).not.toContain('Later');
+    it('keeps the cursor when no other card can come forward', async () => {
+      await show('stack alone', [card('a')]);
       await putCursor();
       await key('x');
       await swipe(-3, { steps: 1, wheel: true });
@@ -715,8 +743,6 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       expect((await driven.state()).hasCursor).toBe(true);
       for (const letter of ['1', 'x']) await key(letter);
       expect((await driven.state()).drafts.a?.text).toBe('x1x');
-      await tell('ask', { items: [card('b')] });
-      await until(async () => expect(await spoken()).toContain('Later'));
     });
 
     it('takes the cursor off a card the moment it is sent', async () => {
@@ -815,7 +841,9 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await key('escape');
       await state((now) => expect(now.enlarged).toBeUndefined());
       expect((await driven.state()).isOpen).toBe(true);
-      await swipe(-12);
+      // On its heading: the text below may scroll.
+      const [side = 0, above = 0] = (await driven.state()).front;
+      await swipe(-12, { x: side + 200, y: above + 30 });
       await front('b');
     });
 

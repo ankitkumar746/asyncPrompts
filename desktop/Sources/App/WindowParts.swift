@@ -20,6 +20,11 @@ import SwiftUI
   @ObservationIgnored let texts = SharedTexts()
   /// Not shown, so a change draws nothing again.
   @ObservationIgnored var moves = ListMoves()
+  @ObservationIgnored var headings = HeadingClicks()
+  /// Cards you clicked once, until they fold.
+  @ObservationIgnored private var folding: [String: Task<Void, Never>] = [:]
+  /// Lets the clicks that follow a double-click do nothing.
+  @ObservationIgnored var ignoreMoreClicks: () -> Void = {}
   /// The cards of the stack move as pictures now, and the real ones are hidden.
   var isMoving = false
   /// The stack before it turned, while its real cards are not built anew yet.
@@ -38,19 +43,23 @@ import SwiftUI
     case info(InfoSpot), box
     /// The keys that work here, at the bottom.
     case keys
-    /// A card in the list.
-    case card(String)
+    /// The open message bar, with your messages.
+    case bar
+    /// The list, and a card in it.
+    case list, card(String)
     /// A picture on a card.
     case picture(Pictures.Key)
     /// The one that is enlarged.
     case enlarged
+    /// The big card, and its text.
+    case big, bigText
   }
   /// From the window's upper left corner.
   @ObservationIgnored var places: [Spot: CGRect] = [:]
   /// The info boxes' own, by what they explain.
   var infoPlaces: [InfoSpot: CGRect] {
     var found: [InfoSpot: CGRect] = [:]
-    for spot in InfoSpot.all { found[spot] = places[.info(spot)] }
+    for spot in InfoSpot.every { found[spot] = places[.info(spot)] }
     found[.working] = places[.working]
     found[.resolved] = places[.resolved]
     return found
@@ -60,6 +69,23 @@ import SwiftUI
   var isChoosing = false {
     didSet { if isChoosing { tips.hide() } }
   }
+  /// The message bar is open, and your messages over it.
+  private(set) var isWriting = false { didSet { board.desk.isMessaging = isWriting } }
+  var showsMessages = false {
+    didSet { if showsMessages { board.desk.sawReplies() } }
+  }
+  /// The list of sessions a message can go to is open.
+  var isPicking = false
+  /// The card a message led to, until the list has scrolled there.
+  var found: String?
+  /// How many views of each card of the list are there now. `places` also holds
+  /// where the others were.
+  @ObservationIgnored var laidOut: [String: Int] = [:]
+  /// Where the list goes back to, until it is there.
+  @ObservationIgnored var returning: ListPlace?
+  @ObservationIgnored var comingBack: Task<Void, Never>?
+  /// Scrolls the list by so many points.
+  @ObservationIgnored var moveList: (CGFloat) -> Void = { _ in }
   /// The picture that lies over everything else.
   var enlarged: Enlarged?
   /// How often the cards were asked for again; each time a wave runs.
@@ -113,6 +139,11 @@ import SwiftUI
     releaseField()
     visit.show(project)
   }
+  /// The cards of every project, or of one again.
+  func showAll(_ isOn: Bool) {
+    releaseField()
+    visit.showAll(isOn)
+  }
   func show(_ arrangement: Arrangement) {
     releaseField()
     board.show(arrangement)
@@ -129,6 +160,12 @@ import SwiftUI
   func escape() {
     if enlarged != nil {
       shrink()
+    } else if board.big != nil {
+      makeSmall()
+    } else if isPicking {
+      isPicking = false
+    } else if isWriting {
+      stopWriting()
     } else if isChoosing {
       isChoosing = false
     } else if board.arrangement.isHome {
@@ -140,6 +177,83 @@ import SwiftUI
   func choose() {
     releaseField()
     isChoosing.toggle()
+  }
+  /// Opens the message bar. A new reply is what you came for, so it is shown too.
+  func write() {
+    guard !isWriting else { return }
+    releaseField()
+    isChoosing = false
+    tips.hide()
+    isWriting = true
+    showsMessages = board.desk.hasNewReply
+  }
+  /// What you wrote stays for the next time.
+  func stopWriting() {
+    guard isWriting else { return }
+    releaseField()
+    isWriting = false
+    showsMessages = false
+    isPicking = false
+  }
+  /// Shows a card that came with a message.
+  func find(_ card: String) {
+    stopWriting()
+    stopGoingBack()
+    board.find(card)
+    found = board.arrangement == .stack ? nil : card
+  }
+  func sendMessage() {
+    guard board.desk.canSendMessage else { return }
+    Task { await board.desk.sendMessage() }
+    showsMessages = true
+  }
+  /// Makes a card nearly as large as the window.
+  func grow(_ card: String) {
+    releaseField()
+    tips.hide()
+    board.grow(card)
+    // Other buttons lie under the pointer now.
+    moves.rearranged(at: .now)
+  }
+  func makeSmall() {
+    guard board.big != nil else { return }
+    releaseField()
+    board.shrink()
+    moves.rearranged(at: .now)
+  }
+  /// A click on the upper part of a card.
+  func clickHeading(of card: String, inList: Bool) {
+    let isBig = board.big?.id == card
+    let count = NSEvent.clicks ?? 1
+    switch headings.click(card, count: count, isBig: isBig, inList: inList) {
+    case .foldSoon:
+      folding[card]?.cancel()
+      folding[card] = Task { [weak self] in
+        try? await Task.sleep(for: HeadingClicks.wait)
+        guard !Task.isCancelled, let self else { return }
+        folding[card] = nil
+        if board.isUnfolded(id: card) { board.fold(card) }
+      }
+    case .grow:
+      folding.removeValue(forKey: card)?.cancel()
+      grow(card)
+      ignoreMoreClicks()
+    case .shrink:
+      makeSmall()
+      ignoreMoreClicks()
+    case nil: break
+    }
+  }
+  /// A click on a folded card opens it; the second of a double-click makes it big.
+  func clickFolded(_ card: String) {
+    guard let count = NSEvent.clicks else { return board.fold(card) }  // VoiceOver
+    let act = headings.click(card, count: count, isBig: false, inList: false)
+    if count < 2 {
+      board.fold(card)
+    } else if act == .grow {
+      grow(card)
+      ignoreMoreClicks()
+    }
   }
   func flip(next: Bool) {
     guard board.canTurn else { return }  // You go on writing on the only card.
@@ -175,7 +289,7 @@ import SwiftUI
       try? await Task.sleep(for: .seconds(seconds))
       guard !Task.isCancelled, let self else { return }
       arrived(id)
-      if icon == .working { turns += 1 } else { ticks += 1 }
+      if icon == .working { turns += 1 } else if icon == .resolved { ticks += 1 }
     }
   }
 
@@ -194,15 +308,20 @@ import SwiftUI
 }
 
 extension View {
-  /// Keeps `WindowParts.places` up to date.
-  func spot(_ spot: WindowParts.Spot, in window: WindowParts) -> some View {
-    modifier(SpotKeeper(spot: spot, window: window))
+  /// Keeps `WindowParts.places` up to date. `isCurrent`: false for a view that is
+  /// on its way out, which would still say where it is put aside.
+  func spot(
+    _ spot: WindowParts.Spot, in window: WindowParts,
+    isCurrent: @escaping () -> Bool = { true }
+  ) -> some View {
+    modifier(SpotKeeper(spot: spot, window: window, isCurrent: isCurrent))
   }
 }
 
 private struct SpotKeeper: ViewModifier {
   let spot: WindowParts.Spot
   let window: WindowParts
+  let isCurrent: () -> Bool
   @Environment(\.isPicture) private var isPicture
 
   func body(content: Content) -> some View {
@@ -210,7 +329,7 @@ private struct SpotKeeper: ViewModifier {
       $0.frame(in: .global)
     } action: {
       // What lies somewhere in a picture is not in the window.
-      if !isPicture { window.places[spot] = $0 }
+      if !isPicture, isCurrent() { window.places[spot] = $0 }
     }
   }
 }

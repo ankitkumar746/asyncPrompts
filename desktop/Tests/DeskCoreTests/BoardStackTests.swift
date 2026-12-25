@@ -17,6 +17,7 @@ import Testing
     case .flip(let next): said.append((next ? "next " : "last ") + order)
     case .bring: said.append("brought " + order)
     case .sent(let id, let status): said.append("\(id) \(status) \(order)")
+    case .putAside(let id): said.append("\(id) aside \(order)")
     case .event: said.append("event " + order)
     case .left: said.append("left " + order)
     }
@@ -124,6 +125,127 @@ import Testing
     board.reads("a", true)
     try change("a") { $0.status = .resolved }
     #expect(order == "bc")
+  }
+
+  // MARK: the big card
+
+  @Test func `one card grows, and is small again`() throws {
+    try load("ab")
+    #expect(board.big == nil)
+    board.grow("a")
+    #expect(board.big?.id == "a")
+    board.shrink()
+    #expect(board.big == nil)
+  }
+
+  @Test func `only a card you see can grow`() throws {
+    try load("ab")
+    board.grow("b")
+    #expect(board.big == nil)
+    board.grow("none")
+    #expect(board.big == nil)
+    board.show(.all)
+    board.grow("b")
+    #expect(board.big?.id == "b")
+  }
+
+  @Test func `a card of the list that grows lies open when it is small again`() throws {
+    try load("ab")
+    board.show(.all)
+    board.grow("b")
+    board.shrink()
+    #expect(board.isUnfolded(try held("b")))
+    board.grow("b")  // It stays open.
+    board.shrink()
+    #expect(board.isUnfolded(try held("b")))
+    // In the stack nothing is folded, so nothing is opened for the list either.
+    board.show(.stack)
+    board.grow("a")
+    #expect(!board.isUnfolded(try held("a")))
+  }
+
+  @Test func `Later shows the next card just as big, and nothing flips behind it`() throws {
+    try load("ab")
+    board.grow("a")
+    board.flip(next: true)
+    #expect(board.big?.id == "b")
+    #expect(stage.moves.last?.wasBig == true)
+    board.shrink()
+    board.flip(next: true)
+    #expect(board.big == nil)
+    #expect(stage.moves.last?.wasBig == false)
+  }
+
+  @Test(arguments: [Arrangement.stack, .all])
+  func `a big card is small again once its answer is with Claude`(_ cards: Arrangement) async throws {
+    try load("ab")
+    board.show(cards)
+    desk.onScreen = ["a"]
+    board.grow("a")
+    board.write("yes", on: try held("a"))
+    try takeAnswer(on: "a")
+    await board.sendInUse()
+    #expect(answers == ["yes"])
+    #expect(board.big == nil)
+    #expect(stage.moves.last?.wasBig == true)
+  }
+
+  @Test func `a big card stays big when its answer did not arrive`() async throws {
+    try load("ab")
+    board.grow("a")
+    board.write("yes", on: try held("a"))
+    test.hub.answer = { _ in throw HubError.unreadable }
+    await board.send("a")
+    #expect(board.big?.id == "a")
+  }
+
+  @Test func `a big card that is no longer there does not come back big`() throws {
+    try load("ab")
+    let old = try held("a")
+    board.grow("a")
+    try change("a") { $0.status = .resolved }
+    #expect(board.big == nil)
+    board.apply(.card(project: TestDesk.project, try changed("a") { $0.status = old.status }))
+    board.bring("a")
+    #expect(board.big == nil)
+  }
+
+  @Test(arguments: ["the list", "another project"])
+  func `nothing is big after`(_ way: String) throws {
+    try load("ab")
+    board.grow("a")
+    if way == "the list" { board.show(.all) } else { board.forget() }
+    #expect(board.big == nil)
+    board.show(.stack)
+    #expect(board.big == nil)
+  }
+
+  @Test func `a card you were reading stays when it grows`() throws {
+    try readOnWhileClaudeWorks()
+    board.grow("a")
+    board.isGone("a")  // the small one's text
+    #expect(board.big?.id == "a")
+    board.shrink()
+    board.isGone("a")
+    #expect(order == "bc")
+  }
+
+  @Test func `keys answer the big card, also over a list`() async throws {
+    let options = ["x", "y"].map { Option(id: $0, label: $0) }
+    load(try ["a", "b"].map { id in
+      try TestDesk.fresh(id) { ($0.kind, $0.options) = (.singleChoice, options) }
+    })
+    board.show(.all)
+    desk.onScreen = ["a", "b"]
+    board.pick("x", on: try held("a"))
+    #expect(board.pick(number: 2) == nil)
+    board.grow("b")
+    await board.sendInUse()  // a was in use, but b is what you see
+    #expect(test.hub.asked.allSatisfy { if case .reply = $0 { false } else { true } })
+    #expect(board.pick(number: 2) == "y")
+    #expect(desk[draft: "b"].picks == ["y"])
+    #expect(desk[draft: "a"].picks == ["x"])
+    #expect(board.marked == nil)
   }
 
   // MARK: the order
@@ -304,7 +426,9 @@ import Testing
     #expect(desk.drafts[TestDesk.project, "b"].isEmpty)
   }
 
-  @Test func `an answered card shows its options only when you want to change the answer`() async throws {
+  @Test func `an answered card shows its options only when you want to change the answer`()
+    async throws
+  {
     let answered = try TestDesk.card(of: "single_choice", "a") {
       let pick = Message(
         id: "m9", seq: 9, author: .human, event: .reply, at: 9,
@@ -429,7 +553,8 @@ import Testing
   }
 
   @Test(arguments: [true, false])
-  func `a refused answer leaves the card where it is, with its error`(hasCursor: Bool) async throws {
+  func `a refused answer leaves the card where it is, with its error`(hasCursor: Bool) async throws
+  {
     try load("ab")
     board.write("Yes", on: try held("a"))
     if !hasCursor { board.leave("a") }
@@ -560,7 +685,9 @@ import Testing
     #expect(!board.accepts(.answer))
   }
 
-  @Test func `Command+Return waits, like the button, when Claude has just rewritten the card`() throws {
+  @Test func `Command+Return waits, like the button, when Claude has just rewritten the card`()
+    throws
+  {
     try load("ab")
     #expect(board.accepts(.answer, at: .now + PressRule.pause))  // it has just opened
     try change("b") { $0.title = "Another question" }
@@ -673,7 +800,8 @@ import Testing
     #expect(shown() == [])
   }
 
-  @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws {
+  @Test func `a card you write on stays in the list behind an icon, whatever the hub says`() throws
+  {
     try load("ab")
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
     board.toggle(.working)
@@ -700,7 +828,9 @@ import Testing
         desk, hub: .live, isLoaded: true, in: board.arrangement, isEmpty: board.sections.isEmpty
       ).instead
     }
-    #expect(headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now."))
+    #expect(
+      headline(.working) == Headline(title: "Claude is working", instead: "Nothing here right now.")
+    )
     #expect(headline(.resolved) == Headline(title: "Resolved", instead: "Nothing here right now."))
     try change("b") { $0.status = .needsAgent }
     #expect(headline(.working) == Headline(title: "Claude is working"))
@@ -742,5 +872,51 @@ import Testing
     board.enter("a")
     for id in ["a", "b"] { try change(id) { $0.status = .needsAgent } }
     #expect(words() == nil)
+  }
+
+  // MARK: a card that a message links to
+
+  @Test func `a card that waits for you comes to the front, also from another list`() throws {
+    try load("abc")
+    board.find("c")
+    #expect(order == "cab")
+    board.show(.resolved)
+    board.find("b")
+    #expect(board.arrangement == .stack)
+    #expect(order == "bca")
+  }
+
+  @Test func `in all cards it is opened, and stays open`() throws {
+    try load("ab")
+    board.show(.all)
+    board.find("b")
+    board.find("b")
+    #expect(board.arrangement == .all)
+    #expect(try board.isUnfolded(held("b")))
+    #expect(try !board.isUnfolded(held("a")))
+  }
+
+  @Test(arguments: [(Item.Status.needsAgent, Arrangement.working), (.resolved, .resolved)])
+  func `a card that waits no more is opened in its list`(
+    status: Item.Status, list: Arrangement
+  ) throws {
+    try load("ab")
+    try change("b") { $0.status = status }
+    board.find("b")
+    #expect(board.arrangement == list)
+    #expect(try board.isUnfolded(held("b")))
+  }
+
+  @Test func `a filter that hides it is taken off; a card that is gone changes nothing`() throws {
+    load([
+      try TestDesk.fresh("a") { $0.humanPriority = 1 },
+      try TestDesk.fresh("b") { $0.humanPriority = 3 },
+    ])
+    desk.filter = [1]
+    board.find("gone")
+    #expect(desk.filter == [1])
+    board.find("b")
+    #expect(desk.filter.isEmpty)
+    #expect(order == "ba")
   }
 }

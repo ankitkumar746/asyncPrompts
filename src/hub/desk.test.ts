@@ -349,6 +349,59 @@ describe('what a desk is sent', () => {
     expect(listeners()).toBe(3);
   });
 
+  it('every project can be followed at once, also one that starts later', async () => {
+    await serve();
+    const first = await project(question('a'));
+    const second = await project(question('b'));
+    const app = await desk();
+    await app.open(first.key);
+    app.events.length = 0;
+    expect(resultOf(await app.ask({ t: 'open', all: true }))).toEqual({ all: true });
+    const isReady = (key: string) =>
+      app.events.some((e) => e.event === 'ready' && e.project === key);
+    await until(() => isReady('*'));
+    expect(app.events.at(-1)).toEqual({ t: 'event', event: 'ready', project: '*' });
+    expect(app.cards(first.key)).toMatchObject([{ id: 'a' }]);
+    expect(app.cards(second.key)).toMatchObject([{ id: 'b' }]);
+
+    second.store.humanReply('b', { text: 'seen' });
+    await until(() => app.cards(second.key).length === 2);
+    const third = await project(question('c'));
+    await until(() => isReady(third.key));
+    expect(app.cards(third.key)).toMatchObject([{ id: 'c' }]);
+
+    // One that is removed only leaves the list.
+    hub.removeProject(first.key);
+    await until(() => {
+      const last = app.events.findLast((e) => e.event === 'projects');
+      return last?.event === 'projects' && !last.data.some((p) => p.key === first.key);
+    });
+    expect(app.names()).not.toContain('missing');
+    expect(app.cards(first.key)).toHaveLength(1);
+
+    // Opening one of them stops the others.
+    await app.open(second.key);
+    app.events.length = 0;
+    third.store.humanReply('c', { text: 'unseen' });
+    second.store.humanReply('b', { text: 'seen too' });
+    await until(() => app.cards(second.key).length === 1);
+    expect(app.cards(third.key)).toEqual([]);
+  });
+
+  it('a desk that followed every project leaves no listener', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const listeners = countListeners(key);
+    const app = await desk();
+    app.send({ t: 'open', all: true });
+    await until(() => listeners() === 3);
+    // Asked again, as after "Load the cards again".
+    expect(resultOf(await app.ask({ t: 'open', all: true }))).toEqual({ all: true });
+    expect(listeners()).toBe(3);
+    await app.ask({ t: 'open' });
+    expect(listeners()).toBe(1);
+  });
+
   it('a removed project sends missing', async () => {
     await serve();
     const { key } = await project(question('a'));
@@ -570,6 +623,73 @@ describe('what a desk can do', () => {
     expect(pushed[0]).toContain('Postgres');
   });
 
+  describe('a new message to Claude', () => {
+    /** A Claude session in `folder`, and what is pushed to it. */
+    const session = async (folder: string) => {
+      const claude = new HubClient();
+      clients.push(claude);
+      await claude.connect(sock);
+      const pushed: string[] = [];
+      claude.onPush(async (content) => {
+        pushed.push(content);
+      });
+      const { projectKey: key } = await claude.hello(hello(folder));
+      return { key, pushed };
+    };
+
+    it('goes to the session it names, or else to the one active last', async () => {
+      await serve();
+      const folder = temp('prompt');
+      const one = await session(folder);
+      const two = await session(folder);
+      const app = await desk();
+      const ids = hub.project(one.key)!.sessions;
+      const latest = [...ids].sort((a, b) => b.lastActiveAt - a.lastActiveAt)[0]!;
+      const other = [...ids].find((l) => l !== latest)!;
+      const named = resultOf(
+        await app.act(one.key, {
+          do: 'prompt',
+          text: ' To you ',
+          session: other.id,
+          clientId: 'c1',
+        }),
+      );
+      expect(named).toMatchObject({
+        duplicate: false,
+        item: { kind: 'prompt', owner: other.id, thread: [{ author: 'human', text: 'To you' }] },
+      });
+      const any = resultOf(
+        await app.act(one.key, { do: 'prompt', text: 'To anyone', clientId: 'c2' }),
+      );
+      expect(any).toMatchObject({ item: { owner: latest.id } });
+      await until(() => one.pushed.length + two.pushed.length === 2);
+    });
+
+    it('is stored once when sent twice with one clientId', async () => {
+      await serve();
+      const { key } = await session(temp('twice'));
+      const app = await desk();
+      const message = { do: 'prompt', text: 'Add a CSV export', clientId: 'c1' };
+      await app.act(key, message);
+      expect(resultOf(await app.act(key, message))).toMatchObject({
+        duplicate: true,
+        item: { thread: [{ text: 'Add a CSV export' }] },
+      });
+    });
+
+    it('is refused when empty, to a session that ended, or with none open', async () => {
+      await serve();
+      const { key } = await session(temp('refused'));
+      const alone = await project();
+      const app = await desk();
+      const send = async (to: string, action: object) =>
+        codeOf(await app.act(to, { do: 'prompt', text: 'Hi', clientId: 'c1', ...action }));
+      expect(await send(key, { text: '  ' })).toBe('invalid');
+      expect(await send(key, { session: '0123456789abcdef' })).toBe('not_found');
+      expect(await send(alone.key, {})).toBe('invalid_state');
+    });
+  });
+
   it('picks for old options are refused', async () => {
     await serve();
     const options = [
@@ -602,6 +722,25 @@ describe('what a desk can do', () => {
     });
     expect(codeOf(reply)).toBe('invalid'); // as the page's route answers
     expect(store.get('a')?.thread).toHaveLength(1);
+  });
+
+  it('a card can be put aside for later, and then no longer counts as waiting', async () => {
+    await serve();
+    const { key, store } = await project(question('a'), question('b'));
+    const app = await desk();
+    const later = (item: string, value: unknown) =>
+      app.act(key, { do: 'later', item, later: value });
+    const needs = () => hub.projects().find((p) => p.key === key)?.needs;
+
+    expect(needs()).toBe(2);
+    expect(resultOf(await later('a', true))).toMatchObject({ item: { id: 'a', later: true } });
+    expect(store.get('a')?.later).toBe(true);
+    expect(needs()).toBe(1);
+    const { item } = resultOf<{ item: ItemView }>(await later('a', false));
+    expect(item).not.toHaveProperty('later');
+    expect(needs()).toBe(2);
+    expect(codeOf(await later('a', 'yes'))).toBe('invalid');
+    expect(codeOf(await later('gone', true))).toBe('not_found');
   });
 
   it("Claude's proposal to close can be agreed to or declined, and nothing else", async () => {

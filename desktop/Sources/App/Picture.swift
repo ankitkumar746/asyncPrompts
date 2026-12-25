@@ -55,6 +55,7 @@ struct Scroller<Content: View>: View {
   var isFull = false
   /// Told when the text leaves its top, and when it is back there.
   var onScroll: (Bool) -> Void = { _ in }
+  var keeper: PlaceKeeper?
   @ViewBuilder let content: Content
   @Environment(\.isPicture) private var isPicture
   @Environment(\.seenText) private var seen
@@ -81,7 +82,8 @@ struct Scroller<Content: View>: View {
       }
       .frame(height: isFull ? most : nil).frame(maxHeight: most).clipped()
     } else {
-      ScrollView { content }.scrollBounceBehavior(.basedOnSize)
+      ScrollView { content.background(alignment: .topLeading) { keeper } }
+        .scrollBounceBehavior(.basedOnSize)
         .onScrollGeometryChange(for: More.self) { text in
           let top = text.contentOffset.y
           return More(

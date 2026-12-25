@@ -437,6 +437,36 @@ describe('SessionStore', () => {
       expectDomainError(() => store.setPinned('q1', true), 'invalid_state');
     });
 
+    it('puts a card aside for later, until the human brings it back or acts on it', () => {
+      store.postItems([question]);
+      const thread = store.get('q1')?.thread.length;
+      expect(store.setLater('q1', true).later).toBe(true);
+      expect(store.get('q1')?.thread.length).toBe(thread);
+      expect(store.setLater('q1', false).later).toBeUndefined();
+
+      // Whatever Claude does, it stays aside: only the human brings it back.
+      store.setLater('q1', true);
+      store.postItems([{ ...question, title: 'Re-posted' }]);
+      store.agentReply('q1', { text: 'One more thing.' });
+      store.resolve('q1', 'agent', 'propose');
+      expect(store.get('q1')?.later).toBe(true);
+
+      expect(store.resolve('q1', 'human', 'decline').later).toBeUndefined();
+      store.setLater('q1', true);
+      expect(store.humanReply('q1', { text: 'Yes' }).item.later).toBeUndefined();
+      store.setLater('q1', true);
+      store.resolve('q1', 'human', 'propose');
+      expect(store.resolve('q1', 'agent', 'accept').later).toBeUndefined();
+      expectDomainError(() => store.setLater('q1', true), 'invalid_state');
+    });
+
+    it('closing a card that is put aside brings it back', () => {
+      store.postItems([question]);
+      store.resolve('q1', 'human', 'propose');
+      store.setLater('q1', true);
+      expect(store.resolve('q1', 'agent', 'accept').later).toBeUndefined();
+    });
+
     it('reopening a resolved card keeps its priority; the pin stays cleared', () => {
       store.postItems([{ ...question, priority: { level: 2, reason: 'Needed soon' } }]);
       store.setHumanPriority('q1', 1);

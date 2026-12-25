@@ -18,6 +18,10 @@ export interface Draft {
 export interface AppState {
   isOpen: boolean;
   isVisible: boolean;
+  /** How much of it you see: next to nothing, so a check doesn't cover your screen. */
+  opacity: number;
+  /** Whether macOS draws it, as it does for a window you see. */
+  isDrawn: boolean;
   arrangement: 'stack' | 'all';
   /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
   stack: string[];
@@ -37,6 +41,8 @@ export interface AppState {
   /** Its number, also while it is kept out of sight. */
   window?: number;
   project?: string;
+  /** The project a message goes to. */
+  partner?: string;
   /** The title, then what stands under it or in place of the cards. */
   headline: string[];
   /** The cards in the list, by the title of their section. */
@@ -45,6 +51,11 @@ export interface AppState {
   marked?: string;
   /** A text field has the cursor. */
   hasCursor: boolean;
+  /** Each field in the window, by its hint: where what is selected begins and ends,
+   * how far it is scrolled, then left, top, width and height. */
+  fields: Record<string, number[]>;
+  /** Cards whose details are open. */
+  details: string[];
   /** How often the hub has sent cards since the app started. */
   cardsHeard: number;
   /** How far down the list is, in points. */
@@ -54,8 +65,23 @@ export interface AppState {
   /** Where a picture lies on its card, and where once it is enlarged. */
   picture?: number[];
   enlarged?: number[];
+  /** The card that is big, where it lies, and how far down its text is. */
+  big?: string;
+  bigCard?: number[];
+  bigScrolled?: number;
   /** How many pixels wide the enlarged one is. */
   enlargedPixels?: number;
+  /** The message bar is open, and your messages over it. */
+  isWriting: boolean;
+  showsMessages: boolean;
+  /** What is written there and not sent yet. */
+  message: string;
+  messageError?: string;
+  /** Your messages and Claude's answers, as "You: …" and "Claude: …". */
+  said: string[];
+  /** Whether a message would reach Claude, in the words of the button on the line. */
+  listens: string;
+  hasNewReply: boolean;
   /** How many pictures of the cards the app holds. */
   pictures: number;
   needs: string[];
@@ -90,6 +116,11 @@ export interface AppState {
   spots: Record<string, number[]>;
   /** From the bottom of the keys to the Dock; to the edge without one. */
   aboveDock: number;
+  /** The tab's edge, and how far it is from the left, right, top and bottom of the free screen. */
+  tabEdge: 'left' | 'right' | 'top' | 'bottom';
+  tab: number[];
+  /** It can be seen and pressed. */
+  showsTab: boolean;
   /** In MB, as Activity Monitor counts it. */
   memory: number;
   /** In seconds, since the app started. */
@@ -113,8 +144,8 @@ export interface MouseOrder {
   inWindow?: boolean;
   x: number;
   y: number;
-  /** 0 only points there; 2 is the second click of a double-click. */
-  click: 0 | 1 | 2;
+  /** 0 only points there; 2 is the second click of a double-click, 3 the third of a triple. */
+  click: 0 | 1 | 2 | 3;
   /** How far the button is held down and dragged to the right. */
   drag?: number;
 }

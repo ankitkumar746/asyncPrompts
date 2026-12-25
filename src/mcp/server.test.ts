@@ -540,6 +540,10 @@ describe('review fixes', () => {
     // Every result shows the human's override, not only list_items.
     const again = await ctx.call('reply', { item_id: 'port', text: 'Still waiting.' });
     expect(again.text).toContain(`Card: ${override}; pinned by the human.`);
+
+    ctx.store.setLater('port', true);
+    const aside = await ctx.call('list_items', { item_id: 'port' });
+    expect(aside.text).toContain('pinned by the human; put aside for later by the human)');
     await ctx.client.close();
   });
 

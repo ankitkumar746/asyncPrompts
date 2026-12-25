@@ -65,6 +65,6 @@ struct Conversation: View {
     if let text = message.text, !text.isEmpty {
       MarkdownView(text) { Task { await window.board.openWebPage(from: item.id) } }
     }
-    CardPictures(files: message.attachments ?? [])
+    CardPictures(card: item.id, files: message.attachments ?? [])
   }
 }

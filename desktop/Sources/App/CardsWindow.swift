@@ -41,12 +41,24 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     self.isChecking = isChecking
   }
 
+  /// The app's own check must not cover your screen. Its windows are there all the
+  /// same, so macOS draws and times them as ever, which it doesn't for hidden ones;
+  /// they change no pixel by a whole step. `DESKTOP_CHECK_SEEN=1` shows them.
+  var opacity: CGFloat {
+    let isSeen = !isChecking || ProcessInfo.processInfo.environment["DESKTOP_CHECK_SEEN"] != nil
+    return isSeen ? 1 : 0.002
+  }
+
+  /// Told when the cards open and when they close.
+  var onOpen: (Bool) -> Void = { _ in }
+
   func toggle() { visit.isOpen ? close() : open() }
 
   func open() {
     guard !visit.isOpen, let place = findPlace() else { return }
     if place != self.place { takeDown() }
     visit.open()
+    onOpen(true)
     let panel = panel ?? build(in: place)
     parts?.sight.isHidden = false
     if !panel.isVisible { panel.alphaValue = 0 }
@@ -56,7 +68,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     if !isChecking { panel.makeKey() }
     // macOS puts the cursor in the first field; you have not chosen that card.
     panel.makeFirstResponder(nil)
-    fade(panel, to: 1, in: 0.16)
+    fade(panel, to: opacity, in: 0.16)
   }
 
   func close() {
@@ -66,9 +78,11 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     stage?.cleared()
     parts?.sight.isHidden = true
     parts?.isChoosing = false
+    parts?.stopWriting()
     parts?.enlarged = nil
     parts?.tips.hide()
     visit.close()
+    onOpen(false)
     // What you type from now on is for the app you work in. Only a window that
     // goes gives the keyboard back, so it goes, and fades out without it.
     let hasKeys = panel.isKeyWindow
@@ -84,6 +98,10 @@ final class CardsWindow: NSObject, NSWindowDelegate {
   /// Lets go of the window and every view in it.
   func takeDown() {
     guard let panel else { return }
+    board.leaveList()
+    board.findListPlace = nil
+    parts?.stopGoingBack()
+    parts?.stopWriting()
     parts?.sight.end()
     stage?.cleared()
     parts?.tips.hide()
@@ -124,13 +142,19 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     if isChecking { parts.tips.pasteboard = .withUniqueName() }
     let panel = Panel(level: .statusBar)
     parts.releaseField = { [weak panel] in panel?.makeFirstResponder(nil) }
+    parts.moveList = { [weak panel] in panel?.moveList(by: $0) }
+    board.findListPlace = { [weak parts] in parts?.listPlace }
     panel.hasShadow = false
     panel.title = "asyncPrompts"  // for VoiceOver
     if isChecking { panel.pointer = NSPoint(x: -1, y: -1) }
     panel.delegate = self
     panel.onKey = { [weak self] in self?.press($0) ?? false }
     panel.onSwipe = { [weak self] in self?.swipe($0) ?? false }
-    panel.onClick = { [weak self] in self?.showRealCards() }
+    parts.ignoreMoreClicks = { [weak panel] in panel?.ignoresMoreClicks = true }
+    panel.onClick = { [weak self] in
+      self?.parts?.headings.began(count: $0)
+      self?.showRealCards()
+    }
     panel.setFrame(place.screen, display: false)
     let motion = Motion(frame: NSRect(origin: .zero, size: place.screen.size))
     let root = Self.content(of: parts, in: place)

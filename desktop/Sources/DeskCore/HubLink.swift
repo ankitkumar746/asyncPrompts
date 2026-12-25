@@ -46,6 +46,8 @@ public enum HubState: Equatable, Sendable {
   private var lastId = 0
   /// The id of the `desk` request, until it is answered.
   private var hello: Int?
+  /// The id of the last request for every project, until it is answered.
+  private var askedForAll: Int?
   private var waiting: [Int: CheckedContinuation<Data, any Error>] = [:]
   private var project: String?
 
@@ -145,7 +147,19 @@ public enum HubState: Equatable, Sendable {
     if let line = try? JSONEncoder().encode(request) { socket?.send(line) }
   }
 
-  private func sendOpen(_ project: String?) { request(.open(id: nextId(), project: project)) }
+  private func sendOpen(_ project: String?) {
+    let id = nextId()
+    askedForAll = project == Desk.all ? id : nil
+    request(.open(id: id, project: project))
+  }
+
+  /// A hub from before this follows none, and doesn't say that it will.
+  private func answeredForAll(_ result: Result<Data, HubError>) {
+    struct Answer: Decodable { var all: Bool }
+    askedForAll = nil
+    let answer = try? JSONDecoder().decode(Answer.self, from: result.get())
+    if answer?.all != true { onEvent?(.missing(project: Desk.all)) }
+  }
 
   private func receive(_ arrivals: [HubSocket.Arrival], from connection: Int) {
     for arrival in arrivals {
@@ -154,6 +168,7 @@ public enum HubState: Equatable, Sendable {
       switch arrival {
       case .message(.event(let event)): onEvent?(event)
       case .message(.reply(let id, let result)) where id == hello: welcomed(result)
+      case .message(.reply(let id, let result)) where id == askedForAll: answeredForAll(result)
       case .message(.reply(let id, let result)):
         waiting.removeValue(forKey: id)?.resume(with: result.mapError { $0 })
       // A hub from before the desktop app hangs up on the first message.

@@ -304,7 +304,16 @@ export function listChecks({ ask, call, card, ...world }: World): void {
       console.log('VoiceOver reads:', words.join(' | '));
       const order = [
         ...['Two things need you', 'Project boxes spoken', 'Only highest priority'],
-        ...['Only no priority', 'Stack', 'All cards', 'Quit', 'Question a?', 'Later', 'Send'],
+        ...[
+          'Only no priority',
+          'Put aside for later: 0 cards',
+          'Stack',
+          'All cards',
+          'Quit',
+          'Question a?',
+          'Later',
+          'Send',
+        ],
         ...['Claude is working: 0 cards', 'Resolved: 0 cards'],
       ];
       const places = order.map((name) => words.indexOf(name));
