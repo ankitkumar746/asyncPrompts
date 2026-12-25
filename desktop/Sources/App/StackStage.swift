@@ -271,7 +271,7 @@ final class StackStage: Stage {
     let card = card(item, style: style, width: width, seen: seen)
     let room: CGFloat? = if case .front(let room) = style { room } else { nil }
     return Snapshot(
-      card.background(Type.paper, in: .rect(cornerRadius: 16)), scale: scale, room: room,
+      card.background(Type.paper, in: .rect(cornerRadius: 16)).edged(16), scale: scale, room: room,
       spare: motion.isStill ? motion.spare : { _, _ in nil })
   }
 

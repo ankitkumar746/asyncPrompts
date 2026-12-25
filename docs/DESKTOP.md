@@ -47,6 +47,7 @@ same cards.
 | See if Claude has your answer | open the card there: "Waiting", "Sent" or "Delivered"                          |
 | Load the cards again          | ⌘R                                                                             |
 | Go back, or back to your work | Esc                                                                            |
+| Turn the cards light or dark  | the sun or moon in the bar; right-click the tab for **Match the Mac**          |
 | Open it when you log in       | right-click the tab                                                            |
 | Quit                          | right-click the tab; open it again from `~/Applications`                       |
 

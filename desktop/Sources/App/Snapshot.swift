@@ -19,7 +19,7 @@ struct Snapshot {
     spare: Spare = { _, _ in nil }
   ) {
     let renderer = ImageRenderer(
-      content: view.environment(\.isPicture, true).environment(\.colorScheme, .light))
+      content: view.environment(\.isPicture, true).environment(\.colorScheme, Type.isDark ? .dark : .light))
     var drawn: Snapshot?
     renderer.render(rasterizationScale: scale) { size, draw in
       let scale = PictureScale.of(size, on: scale, room: room)

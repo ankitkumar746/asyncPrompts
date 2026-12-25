@@ -5,17 +5,40 @@ import SwiftUI
 enum Type {
   // MARK: colours
 
-  static let paper = rgb(0xFBFAF7)
-  static let field = rgb(0xF5F3EE)
-  static let sunken = rgb(0xE9E5DC)
-  static let rule = rgb(0xDDD8CD)
-  static let strong = rgb(0x908B80)
-  /// For words, from dark to light.
-  static let ink = rgb(0x1E1C19)
-  static let ink2 = rgb(0x55514A)
-  static let ink3 = rgb(0x68635B)
-  static let blue = rgb(0x2B44C7)
-  static let tint = rgb(0xE4E8F8)
+  /// Each is two: the one for light cards, and the one for dark cards. Which of
+  /// them is drawn is decided as it is drawn.
+  static let paper = pair(0xFBFAF7, 0x20222D)
+  static let field = pair(0xF5F3EE, 0x191B24)
+  static let sunken = pair(0xE9E5DC, 0x2B2E3B)
+  static let rule = pair(0xDDD8CD, 0x363A4A)
+  static let strong = pair(0x908B80, 0x6C7186)
+  /// For words, from the clearest to the faintest.
+  static let ink = pair(0x1E1C19, 0xECECF1)
+  static let ink2 = pair(0x55514A, 0xBABCC9)
+  static let ink3 = pair(0x68635B, 0x9A9DAE)
+  static let blue = pair(0x2B44C7, 0xA5B4FF)
+  /// Words on that blue.
+  static let onBlue = pair(0xFFFFFF, 0x14173A)
+  /// On the white of the bar, which is the same for both.
+  static let deepBlue = rgb(0x2B44C7)
+  static let tint = pair(0xE4E8F8, 0x2C3258)
+  static let red = pair(0xA8281F, 0xF2A0A3)
+  /// Around a dark card, which has too little shadow to stand out by.
+  static let edge = Color.white.opacity(0.1)
+
+  static func pair(_ light: Int, _ dark: Int) -> Color {
+    Color(nsColor: pair(NSColor(rgb(light)), NSColor(rgb(dark))))
+  }
+  static func pair(_ light: NSColor, _ dark: NSColor) -> NSColor {
+    NSColor(name: nil) { $0.isDark ? dark : light }
+  }
+  /// As the cards are now, for a layer or a picture, which don't change by themselves.
+  static var isDark: Bool { NSApp.effectiveAppearance.isDark }
+  static func now(_ color: Color) -> CGColor {
+    var now = CGColor.clear
+    NSApp.effectiveAppearance.performAsCurrentDrawingAppearance { now = NSColor(color).cgColor }
+    return now
+  }
 
   /// `hex` as on the web page: two digits each for red, green and blue.
   static func rgb(_ hex: Int) -> Color {
@@ -73,4 +96,26 @@ enum Type {
   /// The names of the fonts' axes, as the numbers Core Text wants.
   private static let wght = 0x7767_6874
   private static let opsz = 0x6F70_737A
+}
+
+extension NSAppearance {
+  var isDark: Bool { bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
+}
+
+extension View {
+  /// The thin line around the paper of a dark card or box.
+  func edged(_ radius: CGFloat) -> some View { modifier(Edge(radius: radius)) }
+}
+
+private struct Edge: ViewModifier {
+  let radius: CGFloat
+  @Environment(\.colorScheme) private var scheme
+
+  func body(content: Content) -> some View {
+    content.overlay {
+      if scheme == .dark {
+        RoundedRectangle(cornerRadius: radius).strokeBorder(Type.edge).allowsHitTesting(false)
+      }
+    }
+  }
 }

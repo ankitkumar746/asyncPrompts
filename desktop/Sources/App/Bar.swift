@@ -2,7 +2,8 @@ import AppKit
 import DeskCore
 import SwiftUI
 
-/// The glass bar: the project or all of them, the priorities to show, the stack or the list, and Quit.
+/// The glass bar: the project or all of them, the priorities to show, the stack or the list,
+/// light or dark cards, and Quit.
 struct Bar: View {
   let desk: Desk
   let width: CGFloat
@@ -26,13 +27,15 @@ struct Bar: View {
         arrangement("All cards", .all)
       }
       .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
-      Button {
-        NSApp.terminate(nil)
-      } label: {
-        Image(systemName: "power").font(.system(size: 14, weight: .semibold))
-          .frame(width: 32, height: 32).contentShape(.circle)
+      HStack(spacing: 0) {
+        icon(window.isDark ? "sun.max" : "moon") {
+          window.chooseShade(.other(than: window.isDark))
+        }
+        .spot(.info(.shade), in: window)
+        .accessibilityLabel(window.isDark ? "Light cards" : "Dark cards")
+        icon("power") { NSApp.terminate(nil) }
+          .spot(.info(.quit), in: window).accessibilityLabel("Quit")
       }
-      .spot(.info(.quit), in: window).accessibilityLabel("Quit")
     }
     .foregroundStyle(.white).padding(.leading, 18).padding(.trailing, 8)
     .frame(width: width, height: 52).background(Glass())
@@ -66,10 +69,17 @@ struct Bar: View {
     pill(label, isOn: window.board.arrangement == arrangement) { window.show(arrangement) }
   }
 
+  private func icon(_ name: String, press: @escaping () -> Void) -> some View {
+    Button(action: press) {
+      Image(systemName: name).font(.system(size: 14, weight: .semibold))
+        .frame(width: 32, height: 32).contentShape(.circle)
+    }
+  }
+
   private func pill(_ label: String, isOn: Bool, press: @escaping () -> Void) -> some View {
     Button(action: press) {
       Text(verbatim: label).font(Type.ui(13, 600)).fixedSize()
-        .foregroundStyle(isOn ? Type.blue : .white)
+        .foregroundStyle(isOn ? Type.deepBlue : .white)
         .padding(.horizontal, 10).padding(.vertical, 5)
         .background(isOn ? Color.white.opacity(0.92) : .clear, in: .capsule)
         .contentShape(.capsule)

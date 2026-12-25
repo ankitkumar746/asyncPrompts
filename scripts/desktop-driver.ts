@@ -22,6 +22,9 @@ export interface AppState {
   opacity: number;
   /** Whether macOS draws it, as it does for a window you see. */
   isDrawn: boolean;
+  /** Light or dark cards: what was chosen, and what they are now. */
+  shade: 'mac' | 'light' | 'dark';
+  isDark: boolean;
   arrangement: 'stack' | 'all';
   /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
   stack: string[];

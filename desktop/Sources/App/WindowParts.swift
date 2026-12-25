@@ -106,6 +106,9 @@ import SwiftUI
   @ObservationIgnored var isCalm = {
     NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
   }
+  /// The cards are dark; `chooseShade` changes it.
+  var isDark = Type.isDark
+  @ObservationIgnored var chooseShade: (Shade) -> Void = { _ in }
   /// What the tab knows of the hub.
   var hub: TabStatus.Hub
 

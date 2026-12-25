@@ -24,6 +24,11 @@ final class TabView: NSView {
   private var press: TabPress?
   private var grabbed = NSPoint.zero
   private let login: LoginSwitch
+  /// Light or dark cards: what you chose, and what to do when you choose.
+  var shade = Shade.mac
+  var onShade: ((Shade) -> Void)?
+  /// The Mac, or the app by your choice, turned light or dark.
+  var onLook: (() -> Void)?
 
   init(login: LoginSwitch) {
     self.login = login
@@ -37,7 +42,7 @@ final class TabView: NSView {
         string: "\($0)",
         attributes: [
           .font: NSFont.monospacedDigitSystemFont(ofSize: 14, weight: .semibold),
-          .foregroundColor: NSColor(white: 0.11, alpha: 1),
+          .foregroundColor: NSColor(Type.ink),
         ])
     }
   }
@@ -74,6 +79,15 @@ final class TabView: NSView {
     let opens = menu.addItem(withTitle: login.title, action: #selector(pressLogin), keyEquivalent: "")
     opens.target = self
     opens.state = login.isOn ? .on : .off
+    let shades = NSMenu()
+    for shade in Shade.allCases {
+      let line = shades.addItem(
+        withTitle: shade.title, action: #selector(pressShade), keyEquivalent: "")
+      line.target = self
+      line.representedObject = shade.rawValue
+      line.state = shade == self.shade ? .on : .off
+    }
+    menu.addItem(withTitle: "Light or dark", action: nil, keyEquivalent: "").submenu = shades
     menu.addItem(.separator())
     menu.addItem(
       withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
@@ -81,6 +95,16 @@ final class TabView: NSView {
   }
 
   @objc private func pressLogin() { login.press() }
+  @objc private func pressShade(_ line: NSMenuItem) {
+    (line.representedObject as? String).flatMap(Shade.init).map { onShade?($0) }
+  }
+
+  /// The tab is always there, so it is the one that hears of it.
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsDisplay = true
+    onLook?()
+  }
 
   override func draw(_ dirtyRect: NSRect) {
     let text = text
@@ -93,11 +117,11 @@ final class TabView: NSView {
     case .bottom: shape = shape.offsetBy(dx: 0, dy: -12).union(shape)
     }
     let box = NSBezierPath(roundedRect: shape, xRadius: 10, yRadius: 10)
-    NSColor(red: 0.984, green: 0.98, blue: 0.969, alpha: text == nil ? 0.7 : 1).setFill()
+    NSColor(Type.paper).withAlphaComponent(text == nil ? 0.7 : 1).setFill()
     box.fill()
-    NSColor(white: 0, alpha: 0.12).setStroke()
+    Type.pair(NSColor(white: 0, alpha: 0.12), NSColor(white: 1, alpha: 0.2)).setStroke()
     box.stroke()
-    drawIcon(text == nil ? .gray : NSColor(red: 0.17, green: 0.27, blue: 0.78, alpha: 1))
+    drawIcon(text == nil ? .gray : NSColor(Type.blue))
     if let text { text.draw(at: NSPoint(x: 34, y: (bounds.height - text.size().height) / 2)) }
   }
 

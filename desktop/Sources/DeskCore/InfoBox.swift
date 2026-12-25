@@ -7,13 +7,15 @@ public enum InfoSpot: Hashable, Sendable {
   /// 0 stands for cards without one, and `Desk.later` for those put aside.
   case priority(Int)
   case working, resolved, quit
+  /// The button for light or dark cards.
+  case shade
   /// The cards of every project.
   case all
   /// The button for a message to Claude. What the session does is said with it.
   case message
 
   public static let every: [InfoSpot] =
-    [.project, .all, .working, .resolved, .quit, .message] + [Desk.later, 1, 2, 3].map(InfoSpot.priority)
+    [.project, .all, .working, .resolved, .shade, .quit, .message] + [Desk.later, 1, 2, 3].map(InfoSpot.priority)
 
   public var words: String {
     switch self {
@@ -26,6 +28,7 @@ public enum InfoSpot: Hashable, Sendable {
     case .working: "Claude is working"
     case .resolved: "Resolved"
     case .message: "Message Claude (/)"
+    case .shade: "Light or Dark"
     case .quit: "Quit asyncPrompts on the desktop (⌘Q)"
     }
   }

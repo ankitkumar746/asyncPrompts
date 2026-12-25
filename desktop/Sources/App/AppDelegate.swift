@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let arrangement = "arrangement"
   private static let seenReplies = "seenReplies"
   private static let tabPlace = "tabPlace"
+  private static let shade = "shade"
   /// Where you dragged the tab; nil until you do.
   private var tabPlace = UserDefaults.standard.string(forKey: tabPlace).flatMap(TabPlace.init)
 
@@ -63,6 +64,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     tabView.onDrop = { [weak self] in self?.dropTab() }
     window.onOpen = { [weak self] _ in self?.showTab() }
     tabView.onMenu = { [weak self] in self?.connect() }
+    tabView.onShade = { [weak self] in self?.choose($0) }
+    tabView.onLook = { [weak self] in self?.window.shadeChanged() }
+    window.chooseShade = { [weak self] in self?.choose($0) }
+    // A check must see the same on every Mac.
+    show(UserDefaults.standard.string(forKey: Self.shade).flatMap(Shade.init)
+      ?? (isChecking ? .light : .mac))
     hotKey = HotKey(claim: !isChecking) { [weak self] in self?.toggleWindow() }
     model.onChange = { [weak self] in self?.show($0) }
     model.onEvent = { [weak self] in self?.visit.apply($0) }
@@ -124,6 +131,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard let room = NSScreen.screens.first?.visibleFrame else { return }
     tabPlace = .dragged(from: tabPlace, to: pointer, grabbedAt: grabbed, tabView.size, in: room)
     placeTab()
+  }
+
+  private func choose(_ shade: Shade) {
+    UserDefaults.standard.set(shade.rawValue, forKey: Self.shade)
+    show(shade)
+  }
+
+  private func show(_ shade: Shade) {
+    tabView.shade = shade
+    NSApp.appearance =
+      switch shade {
+      case .mac: nil
+      case .light: NSAppearance(named: .aqua)
+      case .dark: NSAppearance(named: .darkAqua)
+      }
   }
 
   private func dropTab() {
