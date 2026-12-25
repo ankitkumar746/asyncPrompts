@@ -246,15 +246,20 @@ describe('hub lifecycle (real processes)', () => {
       // A live, fresh lock with no socket: a hub still saving after closing its socket.
       mkdirSync(home, { recursive: true });
       writeFileSync(join(home, 'hub.lock'), String(process.pid));
-      const released = setTimeout(() => rmSync(join(home, 'hub.lock')), 1_000);
-      try {
-        const sock = await start();
-        await attaches(sock);
-      } finally {
-        clearTimeout(released);
-      }
+      // Released once the first hub has lost it, however long that hub took to start.
+      const sock = await ensureHub(home, {
+        timeoutMs: START_MS,
+        onSpawn: (child) => {
+          if (children.push(child) === 1) {
+            child.once('exit', () => rmSync(join(home, 'hub.lock'), { force: true }));
+          }
+        },
+      });
+      await attaches(sock);
       expect(children.length).toBeGreaterThanOrEqual(2);
       expect(children[0]!.exitCode).toBe(0);
+      // The socket answers a moment before the hub writes this file.
+      await until(() => existsSync(join(home, 'hub.json')));
       expect(readHubJson().pid).toBe(children.at(-1)!.pid);
     },
     TEST_MS,
