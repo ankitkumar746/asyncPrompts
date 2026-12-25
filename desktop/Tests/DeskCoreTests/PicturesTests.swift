@@ -96,6 +96,12 @@ private func read(_ file: Data, scale: CGFloat = 2) async throws -> Picture {
     #expect(try await read(file(.png, 100, 50)).image.width == 100)
   }
 
+  @Test func `an enlarged picture has no more pixels than a screen`() async throws {
+    let data = Data(reply(try file(.png, 6000, 4000)).utf8)
+    let image = try await PictureFile.read(data, most: 6_000_000).image
+    #expect((5_900_000...6_010_000).contains(image.width * image.height))
+  }
+
   @Test func `a photo taken sideways stands upright`() async throws {
     let photo = try file(.jpeg, 400, 200, [kCGImagePropertyOrientation: 6])
     let picture = try await read(photo)
@@ -177,6 +183,22 @@ private func read(_ file: Data, scale: CGFloat = 2) async throws -> Picture {
     #expect(hub.requests == [.init(action: .image(attachment: "a"), project: "shop")])
     try await send("a")
     #expect(width("a") == 1000)
+  }
+
+  @Test func `enlarged, it is asked for again with all its pixels, and not kept`() async throws {
+    async let large = pictures.large(key("a"))
+    try await until { asked == ["a"] }
+    hub.reply(reply(try file(.png, 3000, 1900)))
+    #expect(await large?.width == 3000)
+    #expect(pictures.held == 0)
+  }
+
+  @Test func `one that can't be had larger stays as it is`() async throws {
+    async let large = pictures.large(key("a"))
+    try await until { asked == ["a"] }
+    hub.reply("{}")
+    #expect(await large == nil)
+    #expect(isLoading("a"))
   }
 
   @Test func `however many views show it, it is asked for once`() async throws {

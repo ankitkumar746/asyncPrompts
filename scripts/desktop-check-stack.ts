@@ -323,6 +323,33 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await until(() => expect(answered()).toEqual(['a']));
     });
 
+    it('shows what you picked in place of the options when Claude comes back', async () => {
+      const kind = { kind: 'single_choice', options };
+      const { tell } = await show('stack settled', [card('a', kind), card('b')]);
+      await driven.tell('listen');
+      const spoken = async () => (await driven.tell('spoken')).split(' | ');
+      await until(async () => expect(await spoken()).toContain('One'));
+      const height = (await driven.state()).front[3] ?? 0;
+      await key('2');
+      await key('command return');
+      await settled('b');
+      await tell('reply', { item_id: 'a', text: 'Done. Please test it.' });
+      await state((now) => expect(now.needs).toContain('a'));
+      await key('left');
+      await settled('a');
+      await until(async () => expect(await spoken()).toContain('You picked: Two'));
+      expect(await spoken()).not.toContain('One');
+      await key('1'); // nothing to see that it would pick
+      expect((await driven.state()).drafts.a).toBeUndefined();
+
+      expect(await driven.tell('act', { text: 'Change your answer' })).toBe('true');
+      await until(async () => expect(await spoken()).toContain('One'));
+      expect(await spoken()).not.toContain('You picked: Two');
+      await state((now) => expect(now.front[3]).toBeGreaterThan(height));
+      await key('1');
+      await state((now) => expect(now.drafts.a?.picks).toEqual(['one']));
+    });
+
     it('leaves nothing behind when the window closes or shows something else', async () => {
       await show('stack other', [card('x')]);
       await show(
@@ -379,6 +406,7 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       await until(async () => expect(await spoken()).toContain('Question a?'));
       expect(await spoken()).toContain('2 more cards');
       expect((await spoken()).join()).not.toMatch(/Question [bc]/);
+      expect((await spoken()).join()).not.toMatch(/web page/);
       expect(await driven.tell('act', { text: 'Next card' })).toBe('true');
       await front('b');
       await until(async () => expect(await spoken()).toContain('Question b?'));
@@ -735,6 +763,59 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
       expect(Date.now() - began).toBeLessThan(300); // else it may just have ended
       expect(now.isMoving).toBe(true);
       expect(now.moving).toBeGreaterThan(0);
+      await front('b');
+    });
+
+    it('enlarges a picture on a double-click, zooms where the pointer is, and puts it back', async () => {
+      const { answered } = await show('stack picture', [
+        card('photo', { attachments: [world.largePicture()] }),
+        card('b'),
+      ]);
+      await openDetails('photo');
+      await until(async () => expect((await driven.state()).pictures).toBe(1), 20_000);
+      await pause(600);
+      const twice = async (frame: number[] = []) => {
+        const [x = 0, y = 0, width = 0, height = 0] = frame;
+        const mouse = { x: x + width / 2, y: y + height / 2, inWindow: true };
+        for (const click of [1, 2] as const)
+          await driven.tell('mouse', { mouse: { ...mouse, click } });
+      };
+      const onCard = (await driven.state()).picture;
+      await twice(onCard);
+      // Sharper than on the card once all its pixels are there.
+      await state((now) => expect(now.enlargedPixels).toBe(1290));
+      await pause(400);
+      const whole = (await driven.state()).enlarged ?? [];
+      const [x = 0, y = 0, width = 0, height = 0] = whole;
+      expect(height).toBeGreaterThan(1.5 * (onCard?.[3] ?? 0));
+
+      const pointer = { x: x + width / 2, y: y + height / 3 };
+      await swipe(12, { ...pointer, steps: 14, glide: 20 });
+      const [start = 0, top = 0, wide = 0, high = 0] = (await driven.state()).enlarged ?? [];
+      expect(wide / width).toBeCloseTo(Math.exp(14 * 12 * 0.005), 1);
+      expect((pointer.x - start) / wide).toBeCloseTo(1 / 2, 2);
+      expect((pointer.y - top) / high).toBeCloseTo(1 / 3, 2);
+      const [left = 0] = (await driven.state()).enlarged ?? [];
+      await driven.tell('mouse', { mouse: { ...pointer, click: 1, drag: 50, inWindow: true } });
+      await state((now) => expect(now.enlarged?.[0]).toBeCloseTo(left + 50, 1));
+      await swipe(-12, { ...pointer, steps: 20 });
+      expect((await driven.state()).enlarged).toEqual(whole);
+
+      // Nothing of that was for the cards, and no key is either.
+      await key('command return');
+      await key('down');
+      await twice(whole);
+      await state((now) => expect(now.enlarged).toBeUndefined());
+      await front('photo');
+      expect(answered()).toEqual([]);
+
+      await twice((await driven.state()).picture);
+      await state((now) => expect(now.enlarged).toBeDefined());
+      await pause(400);
+      await key('escape');
+      await state((now) => expect(now.enlarged).toBeUndefined());
+      expect((await driven.state()).isOpen).toBe(true);
+      await swipe(-12);
       await front('b');
     });
 

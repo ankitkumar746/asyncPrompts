@@ -62,7 +62,7 @@ struct Overlay: View {
       VStack(spacing: Self.footGap) {
         Spacer()
         FloorLine(width: min(size.width * 0.8, width * 1.5))
-        KeyRow().spot(.keys, in: window)
+        KeyRow().spot(.keys, in: window).opacity(window.enlarged == nil ? 1 : 0)
       }
       .padding(.bottom, floor).read(first: 1)
       HStack {
@@ -72,9 +72,15 @@ struct Overlay: View {
       .frame(maxHeight: .infinity).read(first: 2)
       TipLayer(desk: desk)
       if window.isChoosing { ProjectMenu(desk: desk, size: size, floor: floor) }
+      if let enlarged = window.enlarged {
+        BigPicture(enlarged: enlarged)
+        KeyRow(enlarged: enlarged).opacity(enlarged.isOut && enlarged.saysKeys ? 1 : 0)
+          .frame(maxHeight: .infinity, alignment: .bottom).padding(.bottom, floor)
+          .allowsHitTesting(false)
+      }
     }
     .frame(width: size.width, height: size.height)
-    .environment(\.colorScheme, .light).buttonStyle(.plain)
+    .environment(\.colorScheme, .light).environment(\.windowSize, size).buttonStyle(.plain)
     .linkTips { window.namedLink = $0 }
     // Only a card opens links, and only those it looked at first (`CardBody`).
     .environment(\.openURL, OpenURLAction { _ in .discarded })
@@ -134,6 +140,8 @@ private struct OtherProjects: View {
 
 /// The keys that work here, under the line.
 private struct KeyRow: View {
+  /// The picture they are for, instead of the cards.
+  var enlarged: Enlarged?
   @Environment(WindowParts.self) private var window
 
   private var isStack: Bool { window.board.arrangement == .stack }
@@ -142,11 +150,18 @@ private struct KeyRow: View {
     return window.board.home == .stack ? "back to the stack" : "back to all cards"
   }
   private var keys: [(key: String, does: String)] {
+    if enlarged != nil {
+      return [
+        ("swipe up", "zoom in"), ("swipe down", "zoom out"), ("drag", "move"),
+        ("double-click", "back to the card"),
+      ]
+    }
     let always = [("⌘ ↵", "send"), ("esc", back)]
     guard isStack else { return always }
     let front = window.board.slots.first?.item
     let options = front?.kind == .suggestion ? 2 : front?.options?.count ?? 0
-    let pick = options > 0 && front?.proposesToClose == false ? [("1–\(min(9, options))", "pick")] : []
+    let canPick = front.map { !$0.proposesToClose && window.board.showsOptions($0) } == true
+    let pick = options > 0 && canPick ? [("1–\(min(9, options))", "pick")] : []
     return pick + [always[0], ("scroll", "next or last card"), always[1]]
   }
 
@@ -163,7 +178,7 @@ private struct KeyRow: View {
     .frame(height: Overlay.footHeight).background(Glass(radius: 14))
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(
-      "Command Return sends the card you are on. "
+      enlarged != nil ? "Escape goes back to the card." : "Command Return sends the card you are on. "
         + (isStack ? "The arrow keys bring the next or the last card. " : "")
         + "Escape goes \(back).")
   }

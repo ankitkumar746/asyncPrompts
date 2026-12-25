@@ -20,6 +20,8 @@ private struct PictureOnCard: View {
   let name: String
   private let isInSight = State(initialValue: false)
   @Environment(\.displayScale) private var scale
+  @Environment(\.windowSize) private var windowSize
+  @Environment(WindowParts.self) private var window
   /// `ImageRenderer` never says that a view goes, so nothing drawn there may count.
   @Environment(\.isPicture) private var isDrawnOnly
 
@@ -49,10 +51,17 @@ private struct PictureOnCard: View {
       // A lazy stack brings it back where it was, and then nothing new is said about that.
       if isInSight.wrappedValue { look() }
     }
-    .onDisappear { if !isDrawnOnly { pictures.disappeared(key) } }
+    .onDisappear {
+      guard !isDrawnOnly else { return }
+      pictures.disappeared(key)
+      window.places[.picture(key)] = nil
+    }
   }
 
   private func look() { pictures.look(at: key, scale: scale) }
+  private func enlarge(_ image: CGImage, _ size: CGSize) {
+    window.enlarge(key, name: name, image: image, size: size, on: windowSize)
+  }
 
   @ViewBuilder private func content(_ shown: Pictures.Shown) -> some View {
     switch shown {
@@ -65,6 +74,11 @@ private struct PictureOnCard: View {
         .modifier(Place(size: size))
         .clipShape(.rect(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Type.rule))
+        .spot(.picture(key), in: window)
+        .onTapGesture(count: 2) { enlarge(image, size) }
+        .help("Double-click to enlarge").pointerStyle(.zoomIn)
+        .accessibilityAction(named: "Enlarge") { enlarge(image, size) }
+        .opacity(window.enlarged?.key == key ? 0 : 1)  // it is out there
     case .failed(let problem):
       HStack(spacing: 12) {
         Text(problem.words).foregroundStyle(Type.ink2)
@@ -92,6 +106,18 @@ private struct Place: ViewModifier {
     let fitted = Pictures.fit(size)
     content.aspectRatio(size, contentMode: .fit)
       .frame(maxWidth: fitted.width, maxHeight: fitted.height)
+  }
+}
+
+/// Of the whole window, in which a picture can be enlarged.
+private struct WindowSizeKey: EnvironmentKey {
+  static let defaultValue = CGSize.zero
+}
+
+extension EnvironmentValues {
+  var windowSize: CGSize {
+    get { self[WindowSizeKey.self] }
+    set { self[WindowSizeKey.self] = newValue }
   }
 }
 

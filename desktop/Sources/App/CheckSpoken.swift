@@ -14,10 +14,12 @@ enum Spoken {
       .filter { !$0.isEmpty }.joined(separator: " | ")
   }
 
-  /// Does what VoiceOver does when you choose an action with this name.
+  /// Does what VoiceOver does when you choose an action, or press a button, with this name.
   static func act(_ name: String, in view: NSView?) -> Bool {
-    let actions = nodes(in: view).flatMap { $0.accessibilityCustomActions?() ?? [] }
-    return actions.first { $0.name == name }?.handler?() ?? false
+    let nodes = nodes(in: view)
+    let actions = nodes.flatMap { $0.accessibilityCustomActions?() ?? [] }
+    if let action = actions.first(where: { $0.name == name }) { return action.handler?() ?? false }
+    return nodes.first { words(of: $0) == name }?.accessibilityPerformPress?() ?? false
   }
 
   /// A button has a label; a plain text has itself as its value.

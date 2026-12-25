@@ -54,6 +54,47 @@ import Testing
     #expect(proposal.fieldHint == "Or reply…")
   }
 
+  @Test func `an answered card says what you picked, until Claude changes the options`() throws {
+    var card = try Fixtures.card("single_choice")
+    #expect(card.settled == nil)
+    var pick = said(3, .human)
+    pick.choices = [ChoiceRef(id: "bank", label: "Bank transfer")]
+    card.thread += [said(2, .human, "Which is cheaper?"), pick]
+    #expect(card.settled == "You picked: Bank transfer")
+    // Claude comes back with something else on the same card.
+    var reply = said(4, .agent, "Done. Please test it.")
+    reply.changes = ["title", "priority"]
+    card.thread += [reply, said(5, .human, "It works.")]
+    #expect(card.settled == "You picked: Bank transfer")
+    for change in ["options", "allowOther"] {
+      var narrowed = said(6, .agent)
+      narrowed.changes = [change]
+      var asksAgain = card
+      asksAgain.thread.append(narrowed)
+      #expect(asksAgain.settled == nil)
+    }
+  }
+
+  @Test func `an answered suggestion says so, until Claude changes it`() throws {
+    var card = try Fixtures.openSuggestion()
+    #expect(card.settled == nil)
+    for (verdict, words) in [(Verdict.approve, "You approved this"), (.reject, "You rejected this")]
+    {
+      var answer = said(2, .human)
+      answer.verdict = verdict
+      card.thread = [card.thread[0], answer, said(3, .agent, "On it.")]
+      #expect(card.settled == words)
+    }
+    var priority = said(4, .agent)
+    priority.changes = ["priority"]
+    card.thread.append(priority)
+    #expect(card.settled == "You rejected this")
+    var rewritten = said(5, .agent)
+    rewritten.changes = ["background"]
+    card.thread.append(rewritten)
+    #expect(card.settled == nil)
+  }
+
   @Test func `says what you picked`() {
     var message = said(1, .human)
     #expect(message.picked == nil)

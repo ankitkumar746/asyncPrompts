@@ -42,6 +42,21 @@ enum PictureFile {
   /// The picture in the hub's reply (`ImageResult`), made to fit into `box` points
   /// of a screen with `scale` pixels each. Takes a while, so never on the main thread.
   @concurrent static func read(_ reply: Data, into box: CGSize, scale: CGFloat) async throws -> Picture {
+    try read(reply) { size in
+      let shown = fit(size, into: box)
+      return max(shown.width, shown.height) * scale
+    }
+  }
+
+  /// The same with up to `most` pixels, for a picture that is enlarged.
+  @concurrent static func read(_ reply: Data, most: CGFloat) async throws -> Picture {
+    try read(reply) { size in
+      max(size.width, size.height) * min(1, (most / (size.width * size.height)).squareRoot())
+    }
+  }
+
+  /// `side`: how many pixels the longer side of a picture of this size gets.
+  private static func read(_ reply: Data, side: (CGSize) -> CGFloat) throws -> Picture {
     guard let file = (try? JSONDecoder().decode(ImageResult.self, from: reply))?.data else {
       throw PictureProblem.unreadable
     }
@@ -62,8 +77,7 @@ enum PictureFile {
     // From 5 on, the picture lies on its side in the file.
     let isSideways = about[kCGImagePropertyOrientation] as? Int ?? 1 >= 5
     let size = isSideways ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
-    let shown = fit(size, into: box)
-    let pixels = min(max(shown.width, shown.height) * scale, max(size.width, size.height)).rounded()
+    let pixels = min(side(size), max(size.width, size.height)).rounded()
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,

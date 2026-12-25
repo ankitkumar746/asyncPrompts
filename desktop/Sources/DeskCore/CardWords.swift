@@ -41,6 +41,32 @@ extension Item {
     return kind == .question ? "Your answer…" : "Add a note…"
   }
 
+  /// Your answer to the card's options, while they are still the ones you chose from.
+  /// What Claude writes after that is about something else, so they needn't show again.
+  public var settled: String? {
+    guard
+      let answer = thread.last(where: { $0.author == .human && $0.picked != nil }),
+      let picked = answer.picked
+    else { return nil }
+    let asksAgain: Set<String>? =
+      switch kind {
+      case .singleChoice, .multiChoice: ["options", "allowOther"]
+      case .suggestion: nil  // Whatever it says is what you approved.
+      default: []
+      }
+    if asksAgain?.isEmpty == true { return nil }
+    let isChanged = thread.contains { message in
+      message.seq > answer.seq && message.author == .agent
+        && message.changes?.contains { asksAgain?.contains($0) ?? ($0 != "priority") } == true
+    }
+    if isChanged { return nil }
+    return switch answer.verdict {
+    case .approve: "You approved this"
+    case .reject: "You rejected this"
+    default: "You picked: \(picked)"
+    }
+  }
+
   /// Why an answer will not reach Claude at once, when that is known.
   public func waitNote(_ session: SessionInfo?) -> String? {
     if status == .resolved { return nil }

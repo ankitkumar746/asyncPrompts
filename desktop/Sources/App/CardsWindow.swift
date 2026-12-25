@@ -66,6 +66,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     stage?.cleared()
     parts?.sight.isHidden = true
     parts?.isChoosing = false
+    parts?.enlarged = nil
     parts?.tips.hide()
     visit.close()
     // What you type from now on is for the app you work in. Only a window that

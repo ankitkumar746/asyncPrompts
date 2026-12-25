@@ -31,6 +31,9 @@ same cards.
 | Go to another project         | the folder menu in the bar                                                |
 | Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |
 | Pick an option                | in the stack: its number                                                  |
+| Change an answer              | "Change" beside "You picked: …"                                           |
+| Enlarge a picture, and back   | double-click it                                                           |
+| Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it        |
 | Send                          | ⌘Return                                                                   |
 | See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it |
 | See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards             |

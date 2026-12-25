@@ -18,7 +18,7 @@ final class Panel: NSPanel {
   var takesKeys = false
   /// Looks at each key press first; true when it was meant for the window itself.
   var onKey: ((NSEvent) -> Bool)?
-  /// The same for the mouse wheel and for swipes.
+  /// The same for the mouse wheel, for swipes, and for fingers that move apart.
   var onSwipe: ((NSEvent) -> Bool)?
   /// Told of each click before anything else is.
   var onClick: (() -> Void)?
@@ -56,6 +56,7 @@ final class Panel: NSPanel {
     switch event.type {
     case .keyDown where onKey?(event) == true: return
     case .scrollWheel where onSwipe?(event) == true: return
+    case .magnify where onSwipe?(event) == true: return
     case .leftMouseDown: onClick?()
     default: break
     }

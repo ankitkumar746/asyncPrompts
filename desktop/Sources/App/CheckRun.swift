@@ -36,6 +36,8 @@ final class CheckRun {
     var y: CGFloat
     /// 0 only points there; 2 is the second click of a double-click.
     var click: Int
+    /// How far the button is held down and dragged to the right.
+    var drag: CGFloat?
   }
 
   private let app: AppDelegate
@@ -267,8 +269,10 @@ final class CheckRun {
     }
     panel.pointer = place
     let isClick = mouse.click > 0
-    let types: [NSEvent.EventType] = isClick ? [.leftMouseDown, .leftMouseUp] : [.mouseMoved]
+    var types: [NSEvent.EventType] = isClick ? [.leftMouseDown, .leftMouseUp] : [.mouseMoved]
+    if mouse.drag != nil { types.insert(contentsOf: [.leftMouseDragged, .leftMouseDragged], at: 1) }
     for type in types {
+      if type == .leftMouseDragged { place.x += (mouse.drag ?? 0) / 2 }
       guard
         let event = NSEvent.mouseEvent(
           with: type, location: place, modifierFlags: [],
@@ -362,6 +366,11 @@ final class CheckRun {
     var scrolled: Double
     /// The address in the box beside the pointer.
     var namedLink: String?
+    /// Where a picture lies on its card, and where once it is enlarged.
+    var picture: [Double]?
+    var enlarged: [Double]?
+    /// How many pixels wide the enlarged one is.
+    var enlargedPixels: Int?
     /// How many pictures of the cards the app holds.
     var pictures: Int
     var needs: [String]
@@ -439,6 +448,11 @@ final class CheckRun {
       cardsHeard: cardsHeard,
       scrolled: Double(app.window.panel?.list?.contentView.bounds.minY ?? 0),
       namedLink: app.window.parts?.namedLink?.url.absoluteString,
+      picture: parts?.places.first {
+        if case .picture = $0.key { true } else { false }
+      }.map { corners($0.value) },
+      enlarged: parts?.enlarged == nil ? nil : parts?.places[.enlarged].map(corners),
+      enlargedPixels: parts?.enlarged?.image.width,
       pictures: app.pictures.held,
       needs: desk.needs.map(\.id), working: desk.working.map(\.id),
       resolved: desk.resolved.map(\.id), onScreen: desk.onScreen.sorted(),

@@ -51,6 +51,11 @@ export interface AppState {
   scrolled: number;
   /** The address in the box beside the pointer. */
   namedLink?: string;
+  /** Where a picture lies on its card, and where once it is enlarged. */
+  picture?: number[];
+  enlarged?: number[];
+  /** How many pixels wide the enlarged one is. */
+  enlargedPixels?: number;
   /** How many pictures of the cards the app holds. */
   pictures: number;
   needs: string[];
@@ -110,13 +115,15 @@ export interface MouseOrder {
   y: number;
   /** 0 only points there; 2 is the second click of a double-click. */
   click: 0 | 1 | 2;
+  /** How far the button is held down and dragged to the right. */
+  drag?: number;
 }
 
 /** Fingers on a trackpad, or a mouse wheel, at a point of the window. */
 export interface SwipeOrder {
   x: number;
   y: number;
-  /** Points for each step; less than 0 when the fingers move up. */
+  /** Points for each step; more than 0 when the fingers move up, as without "natural" scrolling. */
   by: number;
   /** The same to the side; less than 0 when they move left. */
   across: number;

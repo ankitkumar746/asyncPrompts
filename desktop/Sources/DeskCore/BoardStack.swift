@@ -160,9 +160,9 @@ extension Board {
   /// Picks the front card's option with this number, counted from 1, or takes
   /// the pick away. The option's id, or nil when there is none.
   @discardableResult public func pick(number: Int) -> String? {
-    guard arrangement == .stack, let item = slots.first?.item, !item.proposesToClose else {
-      return nil
-    }
+    guard arrangement == .stack, let item = slots.first?.item, !item.proposesToClose,
+      showsOptions(item)
+    else { return nil }
     if item.kind == .suggestion {
       guard !item.isBrief, let verdict = [1: Verdict.approve, 2: .reject][number] else {
         return nil

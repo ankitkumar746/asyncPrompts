@@ -9,7 +9,7 @@ import Synchronization
 struct SwipeOrder: Decodable {
   var x: CGFloat
   var y: CGFloat
-  /// Points for each step; less than 0 when the fingers move up.
+  /// Points for each step; more than 0 when the fingers move up, as without "natural" scrolling.
   var by: Int32
   /// The same to the side; less than 0 when they move left.
   var across: Int32

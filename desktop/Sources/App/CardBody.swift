@@ -65,12 +65,6 @@ struct CardBody: View {
           .help("⌘ ↵ sends this card").accessibilityLabel("Command Return sends this card")
       }
       Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
-      Button {
-        Task { await window.board.openWebPage(from: item.id) }
-      } label: {
-        Image(systemName: "arrow.up.right.square").modifier(TopIcon())
-      }
-      .help("Open on the web page").accessibilityLabel("Open on the web page")
       if style == .listed {
         Button {
           window.board.fold(item.id)
