@@ -19,6 +19,8 @@ const OUT = join(import.meta.dirname, '..', '.media');
 /** Small enough that the cards read well at README width. */
 const VIEWPORT = { width: 1280, height: 780 };
 const GIF_WIDTH = 960;
+/** Above the message bar. */
+const FREE_BOTTOM = VIEWPORT.height - 110;
 
 type Demo = Awaited<ReturnType<typeof startDemo>>;
 
@@ -112,11 +114,28 @@ async function openPage(
 /** A hand on the mouse: glide to the target (eased), then press. */
 function hand(page: Page) {
   let at = { x: VIEWPORT.width * 0.62, y: VIEWPORT.height * 0.55 };
+  /** Not in the message bar itself, or in something else that stays put. */
+  const isOnPage = (target: Locator) =>
+    target.evaluate((el) => {
+      for (let at: Element | null = el; at; at = at.parentElement)
+        if (getComputedStyle(at).position === 'fixed') return false;
+      return true;
+    });
   const glide = async (target: Locator, fx = 0.5, fy = 0.5) => {
     await target.scrollIntoViewIfNeeded();
-    const box = await target.boundingBox();
-    if (!box) throw new Error('target not visible');
-    const to = { x: box.x + box.width * fx, y: box.y + box.height * fy };
+    const aim = async () => {
+      const box = await target.boundingBox();
+      if (!box) throw new Error('target not visible');
+      return { x: box.x + box.width * fx, y: box.y + box.height * fy };
+    };
+    let to = await aim();
+    // The message bar at the bottom covers what lies behind it, and would take the click.
+    for (let i = 0; i < 3 && to.y > FREE_BOTTOM && (await isOnPage(target)); i++) {
+      const by = to.y - FREE_BOTTOM + 60;
+      await page.evaluate((top) => scrollBy({ top, behavior: 'smooth' }), by);
+      await page.waitForTimeout(600);
+      to = await aim();
+    }
     const steps = Math.max(12, Math.round(Math.hypot(to.x - at.x, to.y - at.y) / 18));
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
@@ -128,6 +147,11 @@ function hand(page: Page) {
   };
   const click = async (target: Locator, fx = 0.5, fy = 0.5) => {
     await glide(target, fx, fy);
+    const isFree = await target.evaluate((el, { x, y }) => {
+      const hit = document.elementFromPoint(x, y);
+      return el.contains(hit) || Boolean(hit?.contains(el));
+    }, at);
+    if (!isFree) throw new Error(`something covers ${target}`);
     await page.mouse.down();
     await page.waitForTimeout(90);
     await page.mouse.up();
@@ -211,6 +235,13 @@ async function record(name: string, page: Page, script: () => Promise<void>) {
       out,
     ]);
     console.log(`${name}.gif ${(statSync(out).size / 1e6).toFixed(1)} MB`);
+  } catch (error) {
+    const seen = join(OUT, `${name}-failed.png`);
+    await page.screenshot({ path: seen }).then(
+      () => console.error(`See ${seen}`),
+      () => {},
+    );
+    throw error;
   } finally {
     rmSync(frameDir, { recursive: true, force: true });
   }
@@ -323,6 +354,7 @@ async function projects(browser: Browser) {
         kind: 'question',
         title: 'Keep the old URLs as redirects?',
         background: 'The new docs move every page. 40 external links point at the old addresses.',
+        priority: { level: 3, reason: 'The new docs go live next month.' },
       },
     ]);
     docs.detach();
@@ -341,17 +373,20 @@ async function projects(browser: Browser) {
       await h.click(row('shop-api'));
       await page.waitForTimeout(900);
       await h.click(page.getByRole('button', { name: 'Collapse project list' }));
-      await page.waitForTimeout(1300);
+      // Off the folder's name, which slid under the pointer: its tooltip shows the demo's temp path.
+      await h.glide(page.getByRole('heading', { level: 1 }));
+      await page.waitForTimeout(900);
       await h.click(page.getByRole('button', { name: 'Show project list' }));
       await page.waitForTimeout(900);
       const theme = page.getByRole('group', { name: 'Theme' }).locator('label');
       await h.glide(page.getByRole('group', { name: 'Theme' }));
       await h.click(theme.nth(1));
-      await page.waitForTimeout(1500);
       await h.glide(page.getByRole('heading', { level: 1 }));
+      await page.waitForTimeout(1500);
       await h.glide(page.getByRole('group', { name: 'Theme' }));
       await h.click(theme.nth(2));
-      await page.waitForTimeout(800);
+      await h.glide(page.getByRole('heading', { level: 1 }));
+      await page.waitForTimeout(1200);
     });
     await page.context().close();
   } finally {
@@ -375,6 +410,8 @@ async function rich(browser: Browser) {
     const suggestion = card(page, /keyset pagination/);
     await record('rich', page, async () => {
       await page.waitForTimeout(500);
+      await h.click(folded(page, /keyset pagination/), 0.3);
+      await page.waitForTimeout(600);
       await h.click(suggestion.getByRole('button', { name: /^More/ }), 0.2);
       await suggestion.locator('.diagram svg').waitFor({ timeout: 15_000 });
       await page.waitForTimeout(600);
@@ -385,6 +422,8 @@ async function rich(browser: Browser) {
       await h.scroll(330);
       await h.glide(suggestion.locator('.diagram'), 0.5, 0.5);
       await page.waitForTimeout(1600);
+      await h.click(folded(page, /faster for slow requests/), 0.3);
+      await page.waitForTimeout(600);
       const result = card(page, /faster for slow requests/);
       await h.click(result.getByRole('button', { name: /^More/ }), 0.2);
       await page.waitForTimeout(500);
