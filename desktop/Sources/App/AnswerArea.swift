@@ -68,6 +68,9 @@ struct AnswerArea: View {
         }
         .padding(.bottom, isOpen ? 12 : 0).givesWay()
       }
+      if !isOpen, desk.errors[item.id] != nil {
+        Loading(desk: desk, item: item).padding(.top, 12)
+      }
       if isOpen, isPicture || window.built == .all { foot(draft, optionsChanged: optionsChanged) }
     }
   }

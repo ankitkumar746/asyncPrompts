@@ -327,7 +327,7 @@ extension Item {
         take(result: item, in: key.project, from: listing)
       } else if listing == self.listing(of: key.project) {
         // Not asked again by itself: that could go on for ever.
-        if cards[id]?.isBrief == true { notLoaded.insert(id) }
+        if let card = cards[id], !isWhole(card) { notLoaded.insert(id) }
         return
       }
       // Still brief if it changed, or the cards came afresh, in the meantime.
@@ -363,8 +363,11 @@ extension Item {
 
   /// What went wrong, per card that is shown, in plain words.
   public var errors: [String: String] {
-    let loading = "This card couldn't be loaded."
-    var errors = Dictionary(uniqueKeysWithValues: notLoaded.map { ($0, loading) })
+    var errors = Dictionary(
+      uniqueKeysWithValues: notLoaded.map { id in
+        let isOld = cards[id]?.isBrief == false
+        return (id, "\(isOld ? "The latest text of this card" : "This card") couldn't be loaded.")
+      })
     for (key, words) in failed {
       if key.item == Drafts.message {
         if key.project == partner { errors[key.item] = words }

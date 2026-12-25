@@ -730,6 +730,24 @@ private let shop = "shop"
     #expect(hub.cardsAsked == ["a"])
   }
 
+  @Test func `a closed card that keeps its old texts says so, and can be asked for again`()
+    async throws
+  {
+    load([try card("a") { $0.body = "What you read" }])
+    desk.onScreen = ["a"]
+    desk.apply(.card(project: shop, try card(of: "brief", "a", version: 2)))
+    hub.refuse("internal")
+    try await until { desk.errors["a"] != nil }
+    #expect(desk.errors["a"] == "The latest text of this card couldn't be loaded.")
+    #expect(desk.resolved.first?.body == "What you read")
+    #expect(hub.cardsAsked == ["a"])
+
+    desk.onScreen = []
+    desk.onScreen = ["a"]
+    #expect(desk.errors["a"] == nil)
+    #expect(hub.cardsAsked == ["a", "a"])
+  }
+
   @Test func `a failure goes when the card is closed`() async throws {
     load([try card("a")])
     desk[draft: "a"].text = "Yes"
