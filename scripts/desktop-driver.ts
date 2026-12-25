@@ -55,7 +55,8 @@ export interface AppState {
   /** A text field has the cursor. */
   hasCursor: boolean;
   /** Each field in the window, by its hint: where what is selected begins and ends,
-   * how far it is scrolled, then left, top, width and height. */
+   * how far it is scrolled, left, top, width and height, and how much of the cursor's
+   * line is out of sight. */
   fields: Record<string, number[]>;
   /** Cards whose details are open. */
   details: string[];

@@ -147,3 +147,20 @@ test('the bar grows a line at a time up to five lines, then scrolls; it is wider
   const card = (await page.getByRole('article').first().boundingBox())?.width ?? 0;
   expect(bar).toBeGreaterThan(card + 100);
 });
+
+test('the line you type on a card stays above the bar', async ({ page }) => {
+  demo = await startDemo({ port: 0, open: false, scripted: false });
+  await page.setViewportSize({ width: 1280, height: 780 });
+  await open(page);
+  const box = page.getByRole('article').getByRole('textbox').first();
+  await box.click();
+  for (let i = 1; i <= 24; i++) {
+    await page.keyboard.type(`line ${i}`);
+    if (i < 24) await page.keyboard.press('Enter');
+  }
+  // The last line ends where the padding (12 px) and the border begin.
+  const bar = (await page.locator('.pbar__bar').boundingBox())?.y ?? 0;
+  await expect
+    .poll(() => box.evaluate((el) => el.getBoundingClientRect().bottom - 13))
+    .toBeLessThanOrEqual(bar);
+});

@@ -10,6 +10,8 @@ export const barHeight = (): number => height;
 export function setBarHeight(px: number): void {
   if (px === height) return;
   height = px;
+  // What the browser scrolls into sight, such as the line you type, stays above the bar.
+  document.documentElement.style.scrollPaddingBottom = px ? `${px + 8}px` : '';
   for (const listener of listeners) listener();
 }
 

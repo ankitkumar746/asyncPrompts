@@ -48,6 +48,30 @@ export function messageChecks({ ask, call, card, ...world }: World): void {
     afterAll(() => driven?.quit());
     beforeEach(({ skip }) => skip(Boolean(world.skipped), world.skipped || undefined));
 
+    it('keeps the line you type in sight, there and on a card', async () => {
+      await ask('typing', [card('a')]);
+      await show('typing');
+      /** The most of the cursor's line that was out of sight, once it was laid out. */
+      const hidden = async (hint: string, keys: string[]) => {
+        await until(async () => expect(await driven.tell('focus', { text: hint })).toBe('true'));
+        const seen: number[] = [];
+        for (const text of keys) {
+          await key(text);
+          await new Promise((done) => setTimeout(done, 25));
+          seen.push((await driven.state()).fields[hint]?.[7] ?? 99);
+        }
+        return Math.max(...seen);
+      };
+      const lines = Array.from({ length: 9 }, () => ['x', 'return']).flat();
+      const words = Array.from({ length: 90 }, () => 'x');
+      await key('/');
+      const most = [await hidden('Message Claude…', [...lines, ...words])];
+      await driven.tell('write to Claude', { text: '' });
+      await key('escape');
+      most.push(await hidden('Your answer…', [...lines, ...words]));
+      for (const points of most) expect(points).toBeLessThan(2);
+    });
+
     it('goes to the session that listens, and the reply stands over the bar', async () => {
       const pushed: { content: string; meta: Record<string, string> }[] = [];
       const { client } = await ask('message', [card('a'), card('b')], async (content, meta) => {
