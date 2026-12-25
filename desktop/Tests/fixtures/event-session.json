@@ -6,6 +6,7 @@
     "id": "0e274ce4f91e7158",
     "name": "shop",
     "path": "/demo/shop",
+    "fullPath": "/demo/shop",
     "delivery": "poll",
     "listening": false,
     "activity": "unknown",

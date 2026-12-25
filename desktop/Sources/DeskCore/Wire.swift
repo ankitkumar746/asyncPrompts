@@ -77,6 +77,8 @@ public struct SessionInfo: Codable, Equatable, Sendable {
   public var id: String
   public var name: String
   public var path: String?
+  /// The folder in full; `path` begins with "~" in the home folder.
+  public var fullPath: String?
   public var startedAt: Int
   public var delivery: DeliveryHealth
   public var listening: Bool
