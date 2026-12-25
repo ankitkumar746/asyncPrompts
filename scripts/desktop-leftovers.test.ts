@@ -72,7 +72,9 @@ describe('what an interrupted desktop:check left', () => {
     const onSpawn = (child: ChildProcess) => void started.push(child);
     await ensureHub(join(dir, 'home'), { timeoutMs: 30_000, onSpawn });
     // It answers before it writes hub.json; only hub.lock names it then.
-    rmSync(join(dir, 'home', 'hub.json'));
+    const named = join(dir, 'home', 'hub.json');
+    await vi.waitFor(() => expect(existsSync(named)).toBe(true), 10_000);
+    rmSync(named);
     await clean();
     expect(existsSync(dir)).toBe(false);
     await vi.waitFor(() => expect(started[0]?.exitCode).toBe(0));
