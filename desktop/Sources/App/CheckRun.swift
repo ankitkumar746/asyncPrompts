@@ -112,6 +112,8 @@ final class CheckRun {
     switch (order.do, item) {
     case ("open", _): return try await open()
     case ("click", _): _ = app.tabView.accessibilityPerformPress()
+    case ("drag the tab", _): dragTab(through: order.moments ?? [])
+    case ("tab picture", _): return pictureOfTab() ?? "none"
     case ("shortcut", _): return "\(HotKey.pretend())"
     case ("show", _):
       if let project = desk.projects.first(where: { $0.name == order.text }) {
@@ -237,6 +239,41 @@ final class CheckRun {
     }
     CATransaction.flush()
     return String(format: "%.0f", (.now - asked) / .milliseconds(1))
+  }
+
+  // MARK: the tab
+
+  /// Presses the tab in its middle, takes the pointer through these points, and lets
+  /// go. Each is two numbers: how far from the left and from the top of the screen's
+  /// free part, 0 to 1.
+  private func dragTab(through points: [Double]) {
+    guard let room = NSScreen.screens.first?.visibleFrame else { return }
+    let tab = app.tabView
+    let start = NSPoint(x: app.tab.frame.midX, y: app.tab.frame.midY)
+    let stops = stride(from: 0, to: points.count - 1, by: 2).map {
+      NSPoint(
+        x: room.minX + room.width * points[$0], y: room.maxY - room.height * points[$0 + 1])
+    }
+    defer { tab.findPointer = { NSEvent.mouseLocation } }
+    func hand(_ type: NSEvent.EventType, _ point: NSPoint, _ to: (NSEvent) -> Void) {
+      tab.findPointer = { point }
+      let place = NSPoint(x: tab.bounds.midX, y: tab.bounds.midY)
+      NSEvent.mouseEvent(
+        with: type, location: place, modifierFlags: [], timestamp: 0,
+        windowNumber: app.tab.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+        pressure: 1
+      ).map(to)
+    }
+    hand(.leftMouseDown, start, tab.mouseDown)
+    for stop in stops { hand(.leftMouseDragged, stop, tab.mouseDragged) }
+    hand(.leftMouseUp, stops.last ?? start, tab.mouseUp)
+  }
+
+  private func pictureOfTab() -> String? {
+    let tab = app.tabView
+    guard let picture = tab.bitmapImageRepForCachingDisplay(in: tab.bounds) else { return nil }
+    tab.cacheDisplay(in: tab.bounds, to: picture)
+    return picture.representation(using: .png, properties: [:])?.base64EncodedString()
   }
 
   // MARK: keys, given to the app's own window only
@@ -426,6 +463,12 @@ final class CheckRun {
     var spots: [String: [Double]]
     /// From the bottom of the keys to the Dock; to the edge without one.
     var aboveDock: Double
+    /// The tab's edge, and how far it is from the left, the right, the top and the
+    /// bottom of the screen's free part.
+    var tabEdge: String
+    var tab: [Double]
+    /// It can be seen and pressed.
+    var showsTab: Bool
     /// Memory in MB, as Activity Monitor counts it, and processor time in seconds.
     var memory: Double
     var processor: Double
@@ -447,6 +490,11 @@ final class CheckRun {
     let screen = app.window.panel?.screen
     let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
     let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)
+    let room = NSScreen.screens.first?.visibleFrame ?? .zero
+    let tab = [
+      app.tab.frame.minX - room.minX, room.maxX - app.tab.frame.maxX,
+      room.maxY - app.tab.frame.maxY, app.tab.frame.minY - room.minY,
+    ].map { Double($0) }
     let state = State(
       isOpen: app.visit.isOpen, isVisible: app.window.panel?.isVisible == true,
       opacity: app.window.panel?.alphaValue ?? 0,
@@ -520,7 +568,9 @@ final class CheckRun {
       landed: [parts?.turns ?? 0, parts?.ticks ?? 0],
       flying: parts?.flights.count ?? 0, reach: Double(parts?.reach ?? 0),
       under: Double(parts?.under ?? 0), spots: spots,
-      aboveDock: Double(dock > 10 ? below - dock : below), memory: Self.memory,
+      aboveDock: Double(dock > 10 ? below - dock : below),
+      tabEdge: app.tabView.edge.rawValue, tab: tab,
+      showsTab: app.tab.alphaValue > 0 && !app.tab.ignoresMouseEvents, memory: Self.memory,
       processor: Self.processor)
     return String(decoding: try JSONEncoder().encode(state), as: UTF8.self)
   }

@@ -13,6 +13,16 @@ final class TabView: NSView {
   var onResize: (() -> Void)?
   var onMenu: (() -> Void)?
   var onClick: (() -> Void)?
+  /// Follows the pointer while you drag the tab: where it is on the screen, and
+  /// where in the tab you took hold of it.
+  var onDrag: ((_ pointer: NSPoint, _ grabbed: NSPoint) -> Void)?
+  var onDrop: (() -> Void)?
+  /// The edge it lies at: there it has no round corners.
+  var edge = TabPlace.Edge.right { didSet { if edge != oldValue { needsDisplay = true } } }
+  /// Asked, not taken from the event: that counts from the window, which moves too.
+  var findPointer: () -> NSPoint = { NSEvent.mouseLocation }
+  private var press: TabPress?
+  private var grabbed = NSPoint.zero
   private let login: LoginSwitch
 
   init(login: LoginSwitch) {
@@ -37,7 +47,19 @@ final class TabView: NSView {
   }
 
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-  override func mouseDown(with event: NSEvent) { onClick?() }
+  override func mouseDown(with event: NSEvent) {
+    press = TabPress(at: findPointer())
+    grabbed = event.locationInWindow
+  }
+  override func mouseDragged(with event: NSEvent) {
+    let pointer = findPointer()
+    if press?.moves(to: pointer) == true { onDrag?(pointer, grabbed) }
+  }
+  override func mouseUp(with event: NSEvent) {
+    guard let press else { return }
+    self.press = nil
+    press.isClick ? onClick?() : onDrop?()
+  }
 
   override func menu(for event: NSEvent) -> NSMenu? { makeMenu() }
 
@@ -62,10 +84,15 @@ final class TabView: NSView {
 
   override func draw(_ dirtyRect: NSRect) {
     let text = text
-    // Flush with the screen's edge: the right corners fall outside the window.
-    let box = NSBezierPath(
-      roundedRect: NSRect(x: 0.5, y: 0.5, width: bounds.width + 12, height: bounds.height - 1),
-      xRadius: 10, yRadius: 10)
+    // Flush with the screen's edge: the corners there fall outside the window.
+    var shape = bounds.insetBy(dx: 0.5, dy: 0.5)
+    switch edge {
+    case .left: shape = shape.offsetBy(dx: -12, dy: 0).union(shape)
+    case .right: shape = shape.offsetBy(dx: 12, dy: 0).union(shape)
+    case .top: shape = shape.offsetBy(dx: 0, dy: 12).union(shape)
+    case .bottom: shape = shape.offsetBy(dx: 0, dy: -12).union(shape)
+    }
+    let box = NSBezierPath(roundedRect: shape, xRadius: 10, yRadius: 10)
     NSColor(red: 0.984, green: 0.98, blue: 0.969, alpha: text == nil ? 0.7 : 1).setFill()
     box.fill()
     NSColor(white: 0, alpha: 0.12).setStroke()

@@ -3,7 +3,7 @@ import DeskCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
   /// Over the menu bar's level, so a full-screen app doesn't cover it.
-  private let tab = Panel(level: NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1))
+  let tab = Panel(level: NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1))
   let tabView: TabView
   /// Holds the app's one connection to the hub; the cards use it too.
   let model: TabModel
@@ -18,6 +18,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let lastProject = "lastProject"
   private static let arrangement = "arrangement"
   private static let seenReplies = "seenReplies"
+  private static let tabPlace = "tabPlace"
+  /// Where you dragged the tab; nil until you do.
+  private var tabPlace = UserDefaults.standard.string(forKey: tabPlace).flatMap(TabPlace.init)
 
   init(isChecking: Bool) {
     self.isChecking = isChecking
@@ -56,13 +59,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     tab.hasShadow = true
     tabView.onClick = { [weak self] in self?.toggleWindow() }
     tabView.onResize = { [weak self] in self?.placeTab() }
+    tabView.onDrag = { [weak self] in self?.dragTab(to: $0, grabbedAt: $1) }
+    tabView.onDrop = { [weak self] in self?.dropTab() }
+    window.onOpen = { [weak self] _ in self?.showTab() }
     tabView.onMenu = { [weak self] in self?.connect() }
     hotKey = HotKey(claim: !isChecking) { [weak self] in self?.toggleWindow() }
     model.onChange = { [weak self] in self?.show($0) }
     model.onEvent = { [weak self] in self?.visit.apply($0) }
     show(model.status)
     placeTab()
-    tab.alphaValue = window.opacity
+    showTab()
     tab.orderFrontRegardless()
     NotificationCenter.default.addObserver(
       self, selector: #selector(screensChanged),
@@ -106,13 +112,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     placeTab()
   }
 
-  /// At the right edge of the main screen, a little under the menu bar.
+  /// On the main screen, where you dragged it.
   private func placeTab() {
-    guard let screen = NSScreen.screens.first else { return }
-    let size = tabView.size
-    tab.setFrame(
-      NSRect(
-        x: screen.frame.maxX - size.width, y: screen.visibleFrame.maxY - 36 - size.height,
-        width: size.width, height: size.height), display: true)
+    guard let room = NSScreen.screens.first?.visibleFrame else { return }
+    tabView.edge = tabPlace?.edge ?? .right
+    tab.setFrame(TabPlace.frame(tabPlace, tabView.size, in: room), display: true)
+    tab.invalidateShadow()
+  }
+
+  private func dragTab(to pointer: NSPoint, grabbedAt grabbed: NSPoint) {
+    guard let room = NSScreen.screens.first?.visibleFrame else { return }
+    tabPlace = .dragged(from: tabPlace, to: pointer, grabbedAt: grabbed, tabView.size, in: room)
+    placeTab()
+  }
+
+  private func dropTab() {
+    UserDefaults.standard.set(tabPlace?.text, forKey: Self.tabPlace)
+    showTab()
+  }
+
+  /// Only the right edge is free while the cards are open: elsewhere the tab would
+  /// lie on them, on the icons or on the keys. A click there closes the cards too.
+  private func showTab() {
+    let isInTheWay = visit.isOpen && tabView.edge != .right
+    tab.alphaValue = isInTheWay ? 0 : window.opacity
+    tab.ignoresMouseEvents = isInTheWay
   }
 }

@@ -27,7 +27,8 @@ same cards.
 
 | To                            | Do                                                                        |
 | ----------------------------- | ------------------------------------------------------------------------- |
-| Open or close it              | click the tab at the right edge of the screen, or press ⌃⌥Space           |
+| Open or close it              | click the tab at the edge of the screen, or press ⌃⌥Space                 |
+| Move the tab                  | drag it along any edge of the screen; it stays there                      |
 | Go to another project         | the folder menu in the bar                                                |
 | See cards from every project  | **All** in the bar, with P1, P2 or P3: with none of them it shows nothing |
 | Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                       |

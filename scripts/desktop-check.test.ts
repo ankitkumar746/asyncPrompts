@@ -520,6 +520,44 @@ describe("the cards' window, with all cards in a list", () => {
     expect(driven.said.at(-1)).toBe(number);
   });
 
+  it('goes along the edges of the screen when you drag its tab, and stays there', async () => {
+    const drag = (...moments: number[]) => driven.tell('drag the tab', { moments });
+    const before = await driven.state();
+    expect(before).toMatchObject({ tabEdge: 'right', isOpen: false, showsTab: true });
+    expect(before.tab[1]).toBe(0);
+
+    const edges = [
+      ['left', 0, [0.4, 0.5, 0.01, 0.5]],
+      ['top', 2, [0.3, 0.2, 0.3, 0.01]],
+      ['bottom', 3, [0.6, 0.8, 0.6, 0.99]],
+    ] as const;
+    for (const [edge, side, way] of edges) {
+      await drag(...way);
+      const now = await driven.state();
+      expect(now).toMatchObject({ tabEdge: edge, isOpen: false, showsTab: true });
+      expect(now.tab[side]).toBeCloseTo(0, 1);
+      // Out of the cards' way while they are open.
+      await driven.tell('click');
+      await state((open) => expect(open).toMatchObject({ isOpen: true, showsTab: false }));
+      await driven.tell('click');
+      await state((shut) => expect(shut).toMatchObject({ isOpen: false, showsTab: true }));
+    }
+
+    // It is there again after a restart.
+    const { tab } = await driven.state();
+    await driven.quit();
+    await start();
+    expect(await driven.state()).toMatchObject({ tabEdge: 'bottom', tab });
+
+    await drag(0.99, 0.1);
+    expect(await driven.state()).toMatchObject({ tabEdge: 'right', isOpen: false });
+    // Pressed without moving, it is still a button.
+    await drag();
+    await state((now) => expect(now).toMatchObject({ isOpen: true, showsTab: true }));
+    await drag();
+    await state((now) => expect(now.isOpen).toBe(false));
+  });
+
   it('offers to open when you log in, off until you say so', async () => {
     const line = 'Open when you log in';
     const menu = (text = '') => driven.tell('menu', { text });

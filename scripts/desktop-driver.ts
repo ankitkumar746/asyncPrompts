@@ -116,6 +116,11 @@ export interface AppState {
   spots: Record<string, number[]>;
   /** From the bottom of the keys to the Dock; to the edge without one. */
   aboveDock: number;
+  /** The tab's edge, and how far it is from the left, right, top and bottom of the free screen. */
+  tabEdge: 'left' | 'right' | 'top' | 'bottom';
+  tab: number[];
+  /** It can be seen and pressed. */
+  showsTab: boolean;
   /** In MB, as Activity Monitor counts it. */
   memory: number;
   /** In seconds, since the app started. */

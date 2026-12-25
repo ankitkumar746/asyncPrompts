@@ -49,12 +49,16 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     return isSeen ? 1 : 0.002
   }
 
+  /// Told when the cards open and when they close.
+  var onOpen: (Bool) -> Void = { _ in }
+
   func toggle() { visit.isOpen ? close() : open() }
 
   func open() {
     guard !visit.isOpen, let place = findPlace() else { return }
     if place != self.place { takeDown() }
     visit.open()
+    onOpen(true)
     let panel = panel ?? build(in: place)
     parts?.sight.isHidden = false
     if !panel.isVisible { panel.alphaValue = 0 }
@@ -78,6 +82,7 @@ final class CardsWindow: NSObject, NSWindowDelegate {
     parts?.enlarged = nil
     parts?.tips.hide()
     visit.close()
+    onOpen(false)
     // What you type from now on is for the app you work in. Only a window that
     // goes gives the keyboard back, so it goes, and fades out without it.
     let hasKeys = panel.isKeyWindow
