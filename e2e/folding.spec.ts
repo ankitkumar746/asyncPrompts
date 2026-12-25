@@ -64,6 +64,55 @@ test('"Fold all" folds every card in the section, "Unfold all" opens them', asyn
   await expect(page.getByRole('button', { name: 'Fold all cards in Needs you' })).toBeVisible();
 });
 
+test('options you answered are put away until you press Change or Claude changes them', async ({
+  page,
+}) => {
+  await open(page);
+  const pay = card(page, /payment provider/);
+  await pay.locator('.opt', { hasText: 'Stripe' }).click();
+  await pay.getByRole('button', { name: 'Send choice' }).click();
+  await expect(pay).toHaveAttribute('data-status', 'awaiting_agent');
+  demo.store.agentReply('payment-provider', { text: 'Built. Does it work for you?' });
+  await expect(pay).toHaveAttribute('data-status', 'awaiting_human');
+  await expect(pay.getByText('You picked: Stripe')).toBeVisible();
+  await expect(pay.locator('.opt')).toHaveCount(0);
+
+  // Change shows them again, ready for the keyboard; a reload puts them away.
+  await pay.getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(pay.getByRole('radio', { name: /Stripe/ })).toBeFocused();
+  await expect(pay.getByRole('radio', { name: /Stripe/ })).not.toBeChecked();
+  await page.reload();
+  await expect(pay.locator('.opt')).toHaveCount(0);
+
+  // What you picked and did not send yet stays in view.
+  await pay.getByRole('button', { name: 'Change', exact: true }).click();
+  await pay.locator('.opt', { hasText: 'Adyen' }).click();
+  await expect(pay.locator('.draft[data-state="saved"]')).toBeVisible();
+  await page.reload();
+  await expect(pay.getByRole('radio', { name: /Adyen/ })).toBeChecked();
+  await pay.locator('.opt', { hasText: 'Adyen' }).click(); // clears it
+  await expect(pay.getByRole('radio', { name: /Adyen/ })).not.toBeChecked();
+  await page.waitForTimeout(600); // the draft is saved a moment later
+  await page.reload();
+  await expect(pay.locator('.opt')).toHaveCount(0);
+
+  // A plain reply needs no option.
+  await pay.getByRole('textbox', { name: 'Reply to Claude' }).fill('Yes, it works');
+  await pay.getByRole('button', { name: 'Send reply' }).click();
+  await expect(pay).toHaveAttribute('data-status', 'awaiting_agent');
+  demo.store.agentReply('payment-provider', {
+    text: 'And which one second?',
+    update: {
+      options: [
+        { id: 'adyen', label: 'Adyen' },
+        { id: 'mollie', label: 'Mollie' },
+      ],
+    },
+  });
+  await expect(pay.getByRole('radio', { name: /Mollie/ })).toBeVisible();
+  await expect(pay.getByText(/^You picked/)).toHaveCount(0);
+});
+
 test('options picked in an earlier answer show as answered', async ({ page }) => {
   await open(page);
   const limits = card(page, /request limit/);
@@ -75,6 +124,7 @@ test('options picked in an earlier answer show as answered', async ({ page }) =>
   // Claude follows up on the rest without narrowing the options.
   demo.store.agentReply('rate-limits', { text: 'What about search and webhooks?' });
   await expect(limits).toHaveAttribute('data-status', 'awaiting_human');
+  await limits.getByRole('button', { name: 'Change', exact: true }).click();
   const login = limits.locator('.opt', { hasText: 'auth/login' });
   await expect(login).toHaveClass(/opt--answered/);
   await expect(login).toContainText('✓ answered');

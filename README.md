@@ -91,8 +91,9 @@ check, all at once. In the chat they share one scroll:
   open them ("New from Claude" when it replies). New cards arrive folded with a
   blue dot (Settings can switch that off); each section has Fold all /
   Unfold all.
-- On a choice card, options you picked before are marked "✓ answered", so what
-  is left stands out.
+- Once you answer, the options are put away and the card says what you picked;
+  **Change** brings them back. They also come back when Claude changes them, with
+  those you picked before marked "✓ answered".
 - Open any card full screen; summarize a long thread into one message.
 
 <details>
