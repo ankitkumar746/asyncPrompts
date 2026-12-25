@@ -714,10 +714,13 @@
   min-width: 12em;
   line-height: 1.35;
 }
-.lastanswer {
-  margin: 0 0 10px;
-  font-size: var(--fs-meta);
-  color: var(--c-ink-3);
+.settled {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  margin: 0 0 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
 }
 .working__dots {
   display: inline-flex;

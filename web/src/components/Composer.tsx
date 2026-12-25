@@ -12,11 +12,11 @@ import type { HumanReply, ItemView } from '../api/types';
 import type { Action } from '../hooks/useAction';
 import type { DraftHandle } from '../hooks/useDraft';
 import { useKept } from '../hooks/useKept';
-import { clock, cx, isMac, SEND_HINT } from '../lib/format';
+import { cx, isMac, SEND_HINT } from '../lib/format';
+import { settledAnswer } from '../lib/settled';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
 import { CheckIcon, ChevronIcon, PencilIcon } from './Icons';
-import { VERDICT } from './Thread';
 
 /** Marks "Other" as selected inside a draft's choices. Never a valid option id (ids can't start with "_"). */
 export const OTHER = '__other';
@@ -150,10 +150,12 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   // Something to focus once hidden options are shown again.
   const revealFocus = useRef<(() => HTMLElement | null) | null>(null);
   useEffect(() => {
-    if (optionsHidden || !revealFocus.current) return;
-    revealFocus.current()?.focus();
+    if (!revealFocus.current) return;
+    const target = revealFocus.current();
+    if (!target) return;
+    target.focus();
     revealFocus.current = null;
-  }, [optionsHidden]);
+  });
 
   const text = (draft.value.text ?? '').trim();
   const options = item.options ?? [];
@@ -193,6 +195,27 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   const other = otherOn ? (draft.value.other ?? '').trim() : '';
   const choiceIds = picked.filter((id) => id !== OTHER);
   const hasPick = choiceIds.length > 0 || other.length > 0;
+
+  // Options you have answered are put away; what is picked and not sent never is.
+  const [changing, setChanging] = useKept('changingAnswer', () => false);
+  const settled = settledAnswer(item);
+  const putAway = settled !== null && !changing && picked.length === 0;
+  const answerRow = (
+    <p className="settled">
+      <span>{settled}</span>
+      <button
+        type="button"
+        className="linkish"
+        onClick={() => {
+          if (isChoice) revealFocus.current = () => firstChoiceRef.current;
+          setOptionsHidden(false);
+          setChanging(true);
+        }}
+      >
+        Change
+      </button>
+    </p>
+  );
 
   const nudge = (focus?: HTMLElement | null) => {
     setNudged(true);
@@ -255,6 +278,7 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   const unpick = (id: string) => {
     if (multi || !picked.includes(id)) return;
     if (action.error) action.dismiss();
+    setChanging(true); // the list must not fold away under the pointer
     draft.update({ choices: [], optionsVersion: undefined });
   };
 
@@ -280,6 +304,27 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
         <SendHint />
         <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
           {started ? 'Send reply' : 'Send answer'}
+        </button>
+      </>
+    );
+  } else if (putAway) {
+    primary = sendText;
+    fields = (
+      <>
+        {answerRow}
+        <Note
+          draft={draft}
+          inputRef={textRef}
+          label="Reply to Claude"
+          placeholder="Reply to Claude"
+        />
+      </>
+    );
+    actions = (
+      <>
+        <SendHint />
+        <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
+          Send reply
         </button>
       </>
     );
@@ -412,21 +457,13 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   } else if (item.kind === 'suggestion') {
     // ⌘↵ never approves: "No, don't do this" + ⌘↵ must not mean yes.
     primary = sendText;
-    const lastVerdict = item.thread.findLast((m) => m.author === 'human' && m.verdict);
     fields = (
-      <>
-        {lastVerdict?.verdict && (
-          <p className="lastanswer">
-            Your last answer: {VERDICT[lastVerdict.verdict].label} · {clock(lastVerdict.at)}
-          </p>
-        )}
-        <Note
-          draft={draft}
-          inputRef={textRef}
-          label="Comment for Claude"
-          placeholder="Add a comment (optional)"
-        />
-      </>
+      <Note
+        draft={draft}
+        inputRef={textRef}
+        label="Comment for Claude"
+        placeholder="Add a comment (optional)"
+      />
     );
     actions = (
       <>

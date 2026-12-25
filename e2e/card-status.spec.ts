@@ -41,9 +41,13 @@ test('an approved card stays under "Claude is working" while Claude reports prog
     c.getByText('Claude is working: Migrating /orders: merge + tests (~20 min)'),
   ).toBeVisible();
   await expect(c.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
-  // When Claude asks something, it comes back with the last answer shown.
+  // When Claude asks something, it comes back with your answer in place of the buttons.
   demo.store.agentReply(ID, { text: 'Should the old offset links keep working?' });
-  await expect(card(page, TITLE).getByText(/Your last answer: Approved/)).toBeVisible();
+  await expect(c.getByText('You approved this')).toBeVisible();
+  await expect(c.getByRole('button', { name: /^(Approve|Reject)/ })).toHaveCount(0);
+  await c.getByRole('button', { name: 'Change', exact: true }).click();
+  await expect(c.getByRole('button', { name: /^Approve/ })).toBeVisible();
+  await expect(c.getByRole('button', { name: 'Reject' })).toBeVisible();
 });
 
 test('a card folds to one line, and stays folded when Claude posts in it', async ({ page }) => {
