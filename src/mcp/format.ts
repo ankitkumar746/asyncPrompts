@@ -108,6 +108,13 @@ export function formatHumanEvent(
   if (item.kind === 'prompt') return formatPrompt(item, message, ack);
   return [
     header(item),
+    // It may come much later than the hand-over, so it says so itself.
+    ...(item.handedOver
+      ? [
+          'An earlier session asked this; the human handed this card to you. Read it first:',
+          quote(formatItem(item)),
+        ]
+      : []),
     ...describeHumanMessage(message),
     nextStep(item, message, ack),
     message.event === 'resolve_accept' ? unblocked(waitingOn(item.id)) : '',

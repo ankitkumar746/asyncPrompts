@@ -44,6 +44,7 @@ same cards.
 | See what Claude answered      | the arrow in that bar, or ↑ while nothing is written                           |
 | See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it      |
 | See what Claude works on      | the hourglass at the left edge; the tick shows resolved cards                  |
+| See if Claude has your answer | open the card there: "Waiting", "Sent" or "Delivered"                          |
 | Load the cards again          | ⌘R                                                                             |
 | Go back, or back to your work | Esc                                                                            |
 | Open it when you log in       | right-click the tab                                                            |
@@ -52,6 +53,11 @@ same cards.
 What you write is kept until you send it or the card is closed, also when you close the
 window or quit. The window also opens again where you left it: the same card, its details
 open, scrolled to the same line. That lasts until you quit.
+
+While Claude is busy your answer waits; **Deliver now** on the card sends it, and every
+other answer that waits in that project, at once. If the window that asked is closed,
+**Send to open window** gives the card and your answer to the Claude session you used last
+in that folder. Neither happens by itself.
 
 A card you put aside stays there when Claude writes on it. With **All** on, **Later** has
 those of every project.

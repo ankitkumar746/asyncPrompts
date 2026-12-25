@@ -411,11 +411,21 @@ extension Item {
 
   /// Puts a card aside for later, or brings it back.
   func putAside(_ id: String, _ later: Bool) async {
+    await change(id) { .later(item: $0, later) }
+  }
+
+  /// Does what the card offers for an answer that waits.
+  public func help(_ id: String, _ help: AnswerStatus.Help) async {
+    await change(id) { help == .handOver ? .handOver(item: $0) : .deliverNow }
+  }
+
+  /// The hub may be older than what is asked here, and refuse it as `invalid`.
+  private func change(_ id: String, _ action: (_ item: String) -> DeskAction) async {
     guard let key = key(of: id), sending[key] == nil else { return }
     failed[key] = nil
     let listing = listing(of: key.project)
     do {
-      let reply = try await hub.send(.later(item: key.item, later), in: key.project)
+      let reply = try await hub.send(action(key.item), in: key.project)
       if let result = try? JSONDecoder().decode(CardResult.self, from: reply) {
         take(result: result.item, in: key.project, from: listing)
       }

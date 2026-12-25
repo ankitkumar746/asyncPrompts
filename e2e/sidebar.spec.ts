@@ -81,9 +81,10 @@ test('an ended project after a hub restart is listed, dimmed, and answerable', a
   await invoices.getByRole('textbox').first().fill('PDF, please.');
   await invoices.getByRole('button', { name: 'Send answer' }).click();
   await expect(invoices.getByText('PDF, please.')).toBeVisible();
-  await expect(
-    invoices.getByText('Waiting: the session that asked is gone', { exact: true }),
-  ).toBeVisible();
+  // No Claude is open there to send it to, so it says what to do first.
+  await expect(invoices.getByText('Waiting: the window that asked is closed')).toHaveCount(2);
+  await expect(invoices.getByText(/^Open Claude in this folder/)).toBeVisible();
+  await expect(invoices.getByRole('button', { name: 'Send to open window' })).toHaveCount(0);
 });
 
 test('Clear resolved cards empties Resolved for that project only', async ({ page }) => {

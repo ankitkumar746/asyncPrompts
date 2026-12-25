@@ -201,6 +201,12 @@ export function createClient(token: string, key: string) {
       ),
     /** Push held answers now, even though Claude is mid-task. */
     deliverNow: () => request<{ ok: true }>('/deliver-now', { method: 'POST', body: '{}' }),
+    /** Give a card whose session is gone, with its answers, to the session open now. */
+    handOver: (itemId: string) =>
+      request<{ item: ItemView }>(`/items/${encodeURIComponent(itemId)}/hand-over`, {
+        method: 'POST',
+        body: '{}',
+      }),
     reply: (itemId: string, reply: HumanReply, clientId: string) =>
       request<{ item: ItemView }>(`/items/${encodeURIComponent(itemId)}/messages`, {
         method: 'POST',

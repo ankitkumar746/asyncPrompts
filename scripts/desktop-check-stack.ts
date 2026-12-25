@@ -321,8 +321,12 @@ export function stackChecks({ ask, call, card, ...world }: World): void {
         'stack clicks',
         ['a', 'b', 'c'].map((id) => card(id, { kind: 'result' })),
       );
+      const height = async () => (await driven.state()).front[3] ?? 0;
+      const before = await height();
       await pressSend();
       await state((now) => expect(now.stack[0]).toBe('b front'));
+      // The sent card leaves as it was, with one line more: your answer.
+      expect((await height()) - before).toBeLessThan(35);
       for (const count of [2, 1] as const) await pressSend(count); // it still comes forward
       await key('command return');
       await pause(150);

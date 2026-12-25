@@ -32,6 +32,11 @@ export interface ProjectView {
   store: SessionStore;
   /** The human's override when Claude looks stuck busy: push held answers now. */
   deliverNow(): void;
+  /**
+   * Give a card whose session is gone to the open one (Project.handOver).
+   * Absent: there are no other sessions to give it to (404).
+   */
+  handOver?(itemId: string): Item;
   /** Whether a card's owner is connected now (default: always). */
   isLive?: ((owner?: string) => boolean) | undefined;
   /** Told when a session attaches or leaves (cards' `ownerGone` may change); returns unsubscribe. */

@@ -87,6 +87,7 @@ struct AnswerArea: View {
 
   private func foot(_ draft: Draft, optionsChanged: Bool) -> some View {
     VStack(alignment: .leading, spacing: 12) {
+      status
       troubles(optionsChanged: optionsChanged)
       HStack(alignment: .bottom, spacing: 10) {
         note(draft)
@@ -109,6 +110,7 @@ struct AnswerArea: View {
         }
         .givesWay()
         VStack(alignment: .leading, spacing: 12) {
+          status
           note(draft)
           troubles(optionsChanged: optionsChanged)
         }
@@ -127,8 +129,23 @@ struct AnswerArea: View {
     if let trouble = desk.errors[item.id] { Trouble(words: trouble) }
   }
 
+  /// Just sent, from the stack, which only has cards that need you. It must not get
+  /// taller now: it would jump, and a click would miss it.
+  private var isLeaving: Bool { item.status == .needsAgent && board.arrangement == .stack }
+
+  private var answerStatus: AnswerStatus? {
+    isLeaving ? nil : item.answerStatus(desk.sessions(for: item.id))
+  }
+
+  /// How far the answer you gave has got.
+  @ViewBuilder private var status: some View {
+    if let status = answerStatus {
+      StatusRow(status: status, accepts: accepts) { await desk.help(item.id, $0) }
+    }
+  }
+
   @ViewBuilder private var waiting: some View {
-    if let wait = item.waitNote(desk.session(of: item.id)) {
+    if !isLeaving, answerStatus == nil, let wait = item.waitNote(desk.session(of: item.id)) {
       Text(verbatim: wait).font(Type.ui(13)).foregroundStyle(Type.ink3)
     }
   }
@@ -324,6 +341,41 @@ private struct SettledRow: View {
       .accessibilityLabel("Change your answer")
     }
     .font(Type.ui(14.5, 500))
+  }
+}
+
+/// How far your answer has got on its way to Claude.
+private struct StatusRow: View {
+  let status: AnswerStatus
+  let accepts: (_ clicks: Int?) -> Bool
+  let press: (AnswerStatus.Help) async -> Void
+
+  var body: some View {
+    let (ink, paper) =
+      status.step == .delivered
+      ? (Type.rgb(0x1F5B39), Type.rgb(0xE2F1E6))
+      : status.step == .waiting
+        ? (Type.rgb(0x6E4A0E), Type.rgb(0xFCEFD9)) : (Type.ink2, Type.field)
+    HStack(spacing: 12) {
+      VStack(alignment: .leading, spacing: 1) {
+        HStack(spacing: 5) {
+          if status.step == .delivered {
+            Text(verbatim: "✓✓").font(Type.ui(12, 600)).accessibilityHidden(true)
+          }
+          Text(verbatim: status.title).font(Type.ui(14.5, 600))
+        }
+        Text(verbatim: status.words).font(Type.ui(14))
+      }
+      .foregroundStyle(ink).fixedSize(horizontal: false, vertical: true)
+      .accessibilityElement(children: .combine)
+      Spacer(minLength: 0)
+      if let help = status.help {
+        AnswerButton(label: help.label, isMain: true, accepts: accepts) { await press(help) }
+          .accessibilityHint(help.hint)
+      }
+    }
+    .padding(.horizontal, 14).padding(.vertical, 10)
+    .background(paper, in: .rect(cornerRadius: 11))
   }
 }
 

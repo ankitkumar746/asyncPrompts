@@ -601,19 +601,19 @@ Two kinds of process:
   `DESK_VERSION`, is separate from `PROTOCOL_VERSION`, so a change to one
   doesn't touch the other's clients.
 
-  | Desk to hub                    | What it does                                                                  |
-  | ------------------------------ | ----------------------------------------------------------------------------- |
-  | `{t: desk, id, desk}`          | First and once: the version it speaks. Then the project list, on every change |
-  | `{t: open, id, project}`       | Follow this project's cards, instead of the last one's                        |
-  | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `later`, `card`, `image`, `link`      |
+  | Desk to hub                    | What it does                                                                                       |
+  | ------------------------------ | -------------------------------------------------------------------------------------------------- |
+  | `{t: desk, id, desk}`          | First and once: the version it speaks. Then the project list, on every change                      |
+  | `{t: open, id, project}`       | Follow this project's cards, instead of the last one's                                             |
+  | `{t: do, id, project, action}` | `reply`, `resolve` (accept or decline), `later`, `handOver`, `deliverNow`, `card`, `image`, `link` |
 
   `open` without `project` stops following, for an app that shows no cards now;
   the project list keeps coming.
 
   Each gets a `reply` with its `id`: `ok` and a `result`, or an `error` with a
   `code` (`not_found`, `conflict`, `invalid`, `invalid_state`, `rate_limited`,
-  `version`, `internal`). Results: `reply` gives `{item, duplicate}`, `resolve`
-  and `later` `{item}`, `card` the card, `image` `{mime, base64}`, `link` `{url}`. An
+  `version`, `internal`). Results: `reply` gives `{item, duplicate}`, `resolve`,
+  `later` and `handOver` `{item}`, `deliverNow` `{}`, `card` the card, `image` `{mime, base64}`, `link` `{url}`. An
   invalid action costs nothing of the rate limit (over HTTP it does).
   - **Events** come from the page's feed (`src/http/feed.ts`): `projects`; and
     for the open project `session`, `cards` (every id, in order), one `card`
@@ -666,8 +666,15 @@ Two kinds of process:
   `conflict`. A card owned by another live session can't be changed (a
   `conflict` that points at `list_items`, which shows every card, marked
   "asked by another session" or "asked by an earlier session"). The page
-  marks an orphan's undelivered answer: "Waiting: the session that asked is
-  gone. Tell Claude: check asyncPrompts".
+  marks an orphan's undelivered answer: "Waiting: the window that asked is
+  closed".
+  - **Handing it over:** "Send to open window" (`POST …/items/:id/hand-over`, or
+    `handOver` from the desktop app) makes the most recently active session the
+    owner. It never happens by itself. An answer that was pushed to the old
+    session but never confirmed is pending again. Until the new session writes on
+    the card, each event of it carries the whole card (`handedOver`), since that
+    session never saw the question. While the owner is attached, or no session
+    is, it is an `invalid_state`.
 - **Browser token:** one per hub process (§6), so it is gone with the hub.
 - **Stopping it:** find the pid in `~/.asyncPrompts/hub.json` and `kill <pid>`
   (SIGTERM saves and cleans up). Otherwise it exits on its own (idle exit).

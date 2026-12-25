@@ -204,7 +204,13 @@ export function App({
   const context = useMemo<SessionContextValue | null>(
     () =>
       session
-        ? { client, sessionId: session.id, reach: reachOf(session), upsert: store.upsert }
+        ? {
+            client,
+            sessionId: session.id,
+            reach: reachOf(session),
+            isOpen: !session.ended,
+            upsert: store.upsert,
+          }
         : null,
     [client, session, store],
   );

@@ -53,6 +53,8 @@ const deskActionSchema = z.discriminatedUnion('do', [
     action: resolutionRequestSchema.shape.action.extract(['accept', 'decline']),
   }),
   laterSchema.extend({ do: z.literal('later'), item: slugSchema }),
+  z.object({ do: z.literal('handOver'), item: slugSchema }),
+  z.object({ do: z.literal('deliverNow') }),
   promptRequestSchema.extend({ do: z.literal('prompt') }),
   z.object({ do: z.literal('card'), item: slugSchema }),
   z.object({ do: z.literal('image'), attachment: attachmentRefSchema.shape.id }),
@@ -297,6 +299,16 @@ export class DeskLink {
         this.#replyCard(id, viewOf(project, item), (card) => ({ item: card }));
         break;
       }
+      case 'handOver': {
+        if (!project.handOver) throw new DomainError('not_found', 'It has no other sessions.');
+        const item = project.handOver(action.item);
+        this.#replyCard(id, viewOf(project, item), (card) => ({ item: card }));
+        break;
+      }
+      case 'deliverNow':
+        project.deliverNow();
+        this.#reply(id, {});
+        break;
       case 'card':
         await this.#inTurn(id, () => this.#wholeCard(id, key, action.item));
         break;

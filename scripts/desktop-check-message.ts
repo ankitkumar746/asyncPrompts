@@ -1,7 +1,7 @@
 /** Part of `npm run desktop:check`: messages to Claude that belong to no card. */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { World } from './desktop-check-stack.js';
 import { type AppState, DrivenApp } from './desktop-driver.js';
 
@@ -148,6 +148,77 @@ export function messageChecks({ ask, call, card, ...world }: World): void {
       await until(() => expect(pushed).toHaveLength(1));
       expect(pushed[0]).toMatch(/^first: .*For the first one\./s);
       await key('escape');
+    });
+
+    /** What VoiceOver would read has all of these. */
+    const says = (...words: string[]) =>
+      until(async () => {
+        const spoken = (await driven.tell('spoken')).split(' | ');
+        for (const word of words) expect(spoken, spoken.join(' | ')).toContain(word);
+      });
+    const answer = async (id: string, text: string) => {
+      const title = `Question ${id}?`;
+      await state((now) => {
+        expect(now.stack[0]).toBe(`${id} front`);
+        expect(now).toMatchObject({ isMoving: false, moving: 0 });
+      });
+      await new Promise((done) => setTimeout(done, 450));
+      await driven.tell('write', { card: id, text });
+      await key('command return');
+      await state((now) => expect(now.working).toContain(id));
+      await driven.tell('arrange', { text: 'working' });
+      await driven.tell('listen');
+      // The card lies there as one line; a press opens it.
+      await until(async () => {
+        const row = (await driven.tell('spoken')).split(' | ').find((said) => said.includes(title));
+        expect(await driven.tell('act', { text: row ?? 'none' })).toBe('true');
+      });
+      await state((now) => expect(now.open).toContain(id));
+    };
+    afterEach(() => driven?.tell('arrange', { text: 'stack' }));
+
+    it('an answer says that it waits while Claude is busy, and when Claude has it', async () => {
+      const pushed: string[] = [];
+      const { client } = await ask('answer', [card('a')], async (content) => {
+        pushed.push(content);
+      });
+      await call(client, join(world.dir(), 'answer'), 'hook_activity', { state: 'busy' });
+      await show('answer');
+      await answer('a', 'Yes, please.');
+      await driven.tell('listen');
+      await says('Waiting, Claude is busy. It gets this when it finishes.', 'Deliver now');
+      await picture('answer-waiting');
+      expect(pushed).toEqual([]);
+      expect(await driven.tell('act', { text: 'Deliver now' })).toBe('true');
+      await until(() => expect(pushed).toHaveLength(1));
+      await says('Delivered, Claude has your answer.');
+      expect((await driven.tell('spoken')).split(' | ')).not.toContain('Deliver now');
+      await picture('answer-delivered');
+      await driven.tell('arrange', { text: 'all' }); // it has them too, further down
+      await says('Delivered, Claude has your answer.');
+    });
+
+    it('an answer for a closed window goes to the open one when you say so', async () => {
+      const pushed: string[] = [];
+      const { client } = await ask('handed', [card('a')]);
+      await show('handed');
+      await answer('a', 'Yes, please.');
+      client.close();
+      await driven.tell('listen');
+      const closed = 'The window that asked is closed';
+      await says(`${closed}, Open Claude in this folder, then send it from here.`);
+      await ask('handed', [card('b')], async (content) => {
+        pushed.push(content);
+      });
+      await says(`${closed}, Another one is open in this folder.`, 'Send to open window');
+      await picture('answer-closed');
+      expect(pushed).toEqual([]);
+      expect(await driven.tell('act', { text: 'Send to open window' })).toBe('true');
+      await until(() => expect(pushed).toHaveLength(1));
+      expect(pushed[0]).toContain('Yes, please.');
+      expect(pushed[0]).toContain('Question a?');
+      await says('Delivered, Claude has your answer.');
+      await picture('answer-handed');
     });
 
     it('says why nothing can be sent to a session that does not listen', async () => {

@@ -743,6 +743,37 @@ describe('what a desk can do', () => {
     expect(codeOf(await later('gone', true))).toBe('not_found');
   });
 
+  it('a card of a session that has gone can be handed to the one open now', async () => {
+    await serve();
+    const folder = temp('proj');
+    const morning = await hub.attach(hello(folder), { push: async () => {} });
+    const key = morning.projectKey;
+    const { store } = hub.project(key)!;
+    store.postItems([question('a')], morning.sessionId);
+    const app = await desk();
+    const handOver = (item: string) => app.act(key, { do: 'handOver', item });
+    expect(codeOf(await handOver('gone'))).toBe('not_found');
+    expect(codeOf(await handOver('a'))).toBe('invalid_state'); // the one that asked is here
+    store.humanReply('a', { text: 'Yes' });
+    hub.detach(morning.sessionId);
+    expect(codeOf(await handOver('a'))).toBe('invalid_state'); // nobody is
+
+    const evening = await hub.attach(hello(folder), { push: async () => {} });
+    const { item } = resultOf<{ item: ItemView }>(await handOver('a'));
+    expect(item).toMatchObject({ id: 'a', owner: evening.sessionId, ownerGone: false });
+  });
+
+  it('answers held while Claude is busy can be delivered now', async () => {
+    await serve();
+    const claude = await hub.attach(hello(temp('proj')), { push: async () => {} });
+    const key = claude.projectKey;
+    const [link] = hub.project(key)!.sessions;
+    link!.activity.busy('hook');
+    const app = await desk();
+    expect(resultOf(await app.act(key, { do: 'deliverNow' }))).toEqual({});
+    expect(link!.activity.state).toBe('idle');
+  });
+
   it("Claude's proposal to close can be agreed to or declined, and nothing else", async () => {
     await serve();
     const { key, store } = await project(question('a'), question('b'));

@@ -212,7 +212,10 @@ public struct Item: Codable, Equatable, Sendable {
   /// Grows with every change, so a lower one is out of date; but only since the
   /// project's last `cards` event, which starts afresh.
   public var version: Int
-  /// The session that asked is gone, so answers wait for the next one.
+  /// The id of the session that asked, or took the card over. Not on a brief card.
+  public var owner: String?
+  /// The session that asked is gone, so answers wait until you hand the card to
+  /// another one, or one takes it.
   public var ownerGone = false
   /// Says nothing about `status`.
   public var isBrief = false
@@ -240,7 +243,7 @@ public struct Item: Codable, Equatable, Sendable {
     case id, kind, title, humanTitle, status, agentPriority, humanPriority, resolution
     case updatedAt, version, background, recommendation, impact, body, otherFacts, options
     case optionsVersion, allowOther, group, thread, work, pinned, ownerGone, createdAt
-    case later
+    case later, owner
     case isBrief = "brief"
     case isCut = "cut"
   }
@@ -279,6 +282,7 @@ extension Item {
     thread = try from.decode([Message].self, forKey: .thread)
     work = try from.decodeIfPresent(Work.self, forKey: .work)
     pinned = try from.decodeIfPresent(Bool.self, forKey: .pinned)
+    owner = try from.decodeIfPresent(String.self, forKey: .owner)
     ownerGone = try from.decode(Bool.self, forKey: .ownerGone)
     createdAt = try from.decode(Int.self, forKey: .createdAt)
   }
@@ -312,6 +316,11 @@ public enum DeskAction: Equatable, Sendable {
   /// Put a card aside for later, or bring it back: `CardResult`. A hub from before
   /// there was a Later refuses it as `invalid`.
   case later(item: String, Bool)
+  /// Give a card whose session is gone, with your answers on it, to the session open
+  /// in its folder that was active last: `CardResult`. An older hub: as for `later`.
+  case handOver(item: String)
+  /// Push the answers held while Claude is busy, now: `{}`. An older hub: as for `later`.
+  case deliverNow
   /// A message that belongs to no card, to this session or else the one active last:
   /// `CardResult`, with the "prompt" card that keeps it.
   case prompt(String, session: String?, clientId: String)
@@ -344,6 +353,11 @@ extension DeskAction: Encodable {
       try to.encode("later", forKey: .do)
       try to.encode(item, forKey: .item)
       try to.encode(later, forKey: .later)
+    case .handOver(let item):
+      try to.encode("handOver", forKey: .do)
+      try to.encode(item, forKey: .item)
+    case .deliverNow:
+      try to.encode("deliverNow", forKey: .do)
     case .prompt(let text, let session, let clientId):
       try to.encode("prompt", forKey: .do)
       try to.encode(text, forKey: .text)

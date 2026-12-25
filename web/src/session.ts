@@ -9,6 +9,8 @@ export interface SessionContextValue {
   sessionId: string;
   /** Whether an answer sent now reaches Claude now. */
   reach: Reach;
+  /** Whether a Claude session is open in the project's folder. */
+  isOpen: boolean;
   /** Apply an item returned by the API without waiting for the SSE echo. */
   upsert: (item: ItemView) => void;
 }
