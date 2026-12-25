@@ -13,7 +13,7 @@ public struct Draft: Codable, Equatable, Sendable {
   public var verdict: Verdict?
   /// Which card the pick was made on: the id of its first message then.
   public var revision: String?
-  /// With `verdict`: the last message (`seq`) the card had then.
+  /// With a pick or a verdict: the last message (`seq`) the card had then.
   public var readUpTo: Int?
 
   public init(
@@ -142,6 +142,7 @@ public enum Answer {
     }
     next.optionsVersion = next.picks.isEmpty ? nil : item.optionsVersion
     next.revision = next.picks.isEmpty ? nil : item.revision
+    next.readUpTo = next.picks.isEmpty ? nil : item.thread.last?.seq
     return next
   }
 

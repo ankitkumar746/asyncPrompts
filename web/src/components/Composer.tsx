@@ -12,15 +12,11 @@ import type { HumanReply, ItemView } from '../api/types';
 import type { Action } from '../hooks/useAction';
 import type { DraftHandle } from '../hooks/useDraft';
 import { useKept } from '../hooks/useKept';
-import { useSettled } from '../hooks/useSettled';
 import { cx, isMac, SEND_HINT } from '../lib/format';
 import { settledAnswer } from '../lib/settled';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
 import { CheckIcon, ChevronIcon, PencilIcon } from './Icons';
-
-/** A change this fresh was not read yet: too short to read, longer than a click under way. */
-const READ_MS = 400;
 
 /** Marks "Other" as selected inside a draft's choices. Never a valid option id (ids can't start with "_"). */
 export const OTHER = '__other';
@@ -136,10 +132,12 @@ export interface ComposerProps {
   draft: DraftHandle;
   action: Action;
   focusCarry: FocusCarry;
+  /** The last message (`seq`) the human can have read. */
+  readUpTo: number | undefined;
 }
 
 /** The input that fits the card's kind. Every kind can also send plain text. */
-export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
+export function Composer({ item, draft, action, focusCarry, readUpTo }: ComposerProps) {
   const { client, sessionId } = useSession();
   const textRef = useCarriedFocus(focusCarry);
   const otherRef = useRef<HTMLInputElement>(null);
@@ -167,7 +165,6 @@ export function Composer({ item, draft, action, focusCarry }: ComposerProps) {
   const multi = item.kind === 'multi_choice';
   const started = item.thread.length > 1;
   const revision = item.thread[0]?.id;
-  const readUpTo = useSettled(item.thread.at(-1)?.seq, READ_MS);
 
   // Picks are only valid for the options they were made against. If Claude
   // changed the options since (even while this tab was closed), drop them and

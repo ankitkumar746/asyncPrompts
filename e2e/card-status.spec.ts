@@ -95,6 +95,29 @@ for (const when of ['while the answer is on its way', 'right before the click'] 
   });
 }
 
+test('an approval does not count when the card comes back with another text right before the click', async ({
+  page,
+}) => {
+  demo.store.humanReply(ID, { text: 'Why?' });
+  await open(page);
+  const c = card(page, TITLE);
+  await expect(c.getByRole('button', { name: /^Approve/ })).toHaveCount(0);
+  await c.evaluate((element) => {
+    const watch = new MutationObserver(() => {
+      const approve = [...element.querySelectorAll('button')].find((b) =>
+        b.textContent?.startsWith('Approve'),
+      );
+      if (!approve) return;
+      watch.disconnect();
+      approve.click();
+    });
+    watch.observe(element, { childList: true, subtree: true });
+  });
+  demo.store.agentReply(ID, { text: 'Changed it.', update: { impact: 'Drops the links.' } });
+  await expect(c.getByText('Claude changed this card. Review it and answer again.')).toBeVisible();
+  expect(demo.store.get(ID)!.thread.flatMap((m) => m.verdict ?? [])).toEqual([]);
+});
+
 test('a card folds to one line, and stays folded when Claude posts in it', async ({ page }) => {
   await open(page);
   const c = card(page, TITLE);

@@ -198,6 +198,18 @@ import Testing
       Answer.current(again, for: replied(21, changes: ["body"], to: rewritten)).optionsChanged)
   }
 
+  @Test func `a choice whose text Claude changed drops the picks made before`() {
+    let picked = Answer.toggle("card", in: Draft(text: "Hm"), for: one)
+    let rewritten = replied(20, changes: ["background"], to: one)
+    let now = Answer.current(picked, for: rewritten)
+    #expect(now == (Draft(text: "Hm"), true))
+    #expect(input(picked, rewritten)?.choices == nil)
+    #expect(Answer.current(picked, for: replied(20, changes: nil, to: one)) == (picked, false))
+
+    let again = Answer.toggle("card", in: picked, for: rewritten)
+    #expect(Answer.current(again, for: rewritten) == (again, false))
+  }
+
   @Test func `a reply that does not change what the card says keeps the approval`() {
     let approved = Answer.toggle(.approve, in: Draft(), for: suggestion)
     for changes in [nil, [], ["priority"]] {

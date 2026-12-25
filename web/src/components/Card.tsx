@@ -13,6 +13,7 @@ import type { ItemView } from '../api/types';
 import { type Action, useAction } from '../hooks/useAction';
 import { type DraftHandle, useDraft } from '../hooks/useDraft';
 import { KeptContext, useKept } from '../hooks/useKept';
+import { useSettled } from '../hooks/useSettled';
 import { barHeight, onBarHeight } from '../lib/barHeight';
 import { conversationText } from '../lib/copy';
 import { pressDismissedSomething } from '../lib/dismiss';
@@ -80,6 +81,9 @@ export interface Blocker {
  * "Needs you" and "Claude is working" (App renders both sections as one keyed
  * list), so its draft, in-flight request and errors travel with it.
  */
+/** A change this fresh was not read yet: too short to read, longer than a click under way. */
+const READ_MS = 400;
+
 /** How long a click on a card's top waits for a second one before folding. */
 const DOUBLE_CLICK_MS = 300;
 /**
@@ -120,6 +124,8 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
   const titleId = useId();
   const working = item.status === 'awaiting_agent';
   const proposedBy = item.resolution.state === 'proposed' ? item.resolution.by : null;
+  // Here, not in the body: a card that comes back with a new text was not read either.
+  const readUpTo = useSettled(item.thread.at(-1)?.seq, READ_MS);
   // Kept here, not in the body, so it survives moving between sections.
   const titleEdit = useState<TitleEdit | null>(null);
   // A working card folds by itself only once there's nothing in it for you:
@@ -359,6 +365,7 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
     draft,
     action,
     focusCarry,
+    readUpTo,
     titleId,
     markResolved,
     proposedBy,
@@ -497,6 +504,8 @@ interface BodyProps {
   draft: DraftHandle;
   action: Action;
   focusCarry: FocusCarry;
+  /** The last message (`seq`) the human can have read. */
+  readUpTo: number | undefined;
   titleId: string;
   markResolved: () => void;
   proposedBy: 'agent' | 'human' | null;
@@ -772,6 +781,7 @@ function NeedsBody({
   draft,
   action,
   focusCarry,
+  readUpTo,
   titleId,
   markResolved,
   proposedBy,
@@ -815,7 +825,13 @@ function NeedsBody({
         {proposedBy === 'agent' ? (
           <Proposal item={item} draft={draft} action={action} focusCarry={focusCarry} />
         ) : (
-          <Composer item={item} draft={draft} action={action} focusCarry={focusCarry} />
+          <Composer
+            item={item}
+            draft={draft}
+            action={action}
+            focusCarry={focusCarry}
+            readUpTo={readUpTo}
+          />
         )}
       </div>
     </>
