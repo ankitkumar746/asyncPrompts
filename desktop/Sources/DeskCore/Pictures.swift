@@ -40,7 +40,7 @@ import Observation
   /// How many views show each picture.
   @ObservationIgnored private var views: [Key: Int] = [:]
   /// What is still to come, with the screen's scale; the first one was asked for.
-  @ObservationIgnored private var wanted: [(key: Key, scale: CGFloat)] = []
+  @ObservationIgnored private var wanted: [(key: Key, scale: CGFloat, small: Bool)] = []
   @ObservationIgnored private var isAsking = false
 
   private let hub: any HubSending
@@ -81,14 +81,15 @@ import Observation
   }
 
   /// The picture came into sight: it is wanted in full size. One that failed is not
-  /// asked for again by itself.
-  public func look(at key: Key, scale: CGFloat) {
+  /// asked for again by itself. `small`: one that is never shown larger than a stamp.
+  public func look(at key: Key, scale: CGFloat, small isSmall: Bool = false) {
     if let image = full[key] {
       if full.items.last?.key != key { full.put(image, for: key) }
       return
     }
+    if isSmall, small[key] != nil { return }
     guard problems[key] == nil, !wanted.contains(where: { $0.key == key }) else { return }
-    wanted.append((key, scale))
+    wanted.append((key, scale, isSmall))
     ask()
   }
 
@@ -97,9 +98,9 @@ import Observation
     if views[key, default: 0] < 2 { wanted.removeAll { $0.key == key } }
   }
 
-  public func retry(_ key: Key, scale: CGFloat) {
+  public func retry(_ key: Key, scale: CGFloat, small: Bool = false) {
     problems[key] = nil
-    look(at: key, scale: scale)
+    look(at: key, scale: scale, small: small)
   }
 
   /// The most pixels of an enlarged one: a photo of a whole MacBook screen. 24 MB.
@@ -119,13 +120,16 @@ import Observation
     guard !isAsking, !wanted.isEmpty else { return }
     isAsking = true
     Task.immediate {
-      while let (key, scale) = wanted.first {
+      while let (key, scale, isSmall) = wanted.first {
         // Meanwhile nobody may want it any more; then the next one is first already.
-        guard let result = await load(key, scale: scale),
+        guard let result = await load(key, scale: scale, small: isSmall),
           let place = wanted.firstIndex(where: { $0.key == key })
         else { continue }
         wanted.remove(at: place)
         switch result {
+        case .success(let picture) where isSmall:
+          sizes[key] = picture.size
+          small.put(picture.image, for: key)
         case .success(let picture): keep(picture, for: key)
         case .failure(let problem):
           // A small one stays, and the large one is asked for when it is looked at again.
@@ -137,10 +141,17 @@ import Observation
   }
 
   /// nil when nobody wants it any more: then it is not even unpacked.
-  private func load(_ key: Key, scale: CGFloat) async -> Result<Picture, PictureProblem>? {
+  private func load(
+    _ key: Key, scale: CGFloat, small: Bool
+  ) async -> Result<Picture, PictureProblem>? {
     do {
       let reply = try await hub.send(.image(attachment: key.attachment), in: key.project)
       guard wanted.contains(where: { $0.key == key }) else { return nil }
+      if small {
+        let side = CGFloat(Self.smallSide)
+        return .success(
+          try await PictureFile.read(reply, into: CGSize(width: side, height: side), scale: 1))
+      }
       return .success(try await PictureFile.read(reply, into: Self.box, scale: scale))
     } catch {
       return .failure(PictureProblem(error))

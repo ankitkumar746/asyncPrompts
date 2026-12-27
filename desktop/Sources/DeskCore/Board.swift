@@ -375,7 +375,9 @@ import Observation
   public func canSend(_ item: Item) -> Bool {
     let draft = desk[draft: item.id]
     // "OK" to a result needs no words, but once is enough.
-    guard item.status == .needsHuman || !draft.isEmpty, !desk.isSending(item.id) else {
+    guard item.status == .needsHuman || !draft.isEmpty, !desk.isSending(item.id),
+      desk.adding(to: item.id) == 0
+    else {
       return false
     }
     return Answer.input(draft, for: item, clientId: "") != nil

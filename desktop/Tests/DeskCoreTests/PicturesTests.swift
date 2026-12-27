@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 @testable import DeskCore
 
 /// A picture file of this size, as ImageIO writes it.
-private func file(
+func file(
   _ type: UTType, _ width: Int, _ height: Int, bits: Int = 8, _ properties: [CFString: Any] = [:]
 ) throws -> Data {
   let order = bits == 16 ? CGBitmapInfo.byteOrder16Little.rawValue : 0

@@ -32,6 +32,28 @@ import Testing
         == ReplyInput(clientId: "c", text: "Corner", revision: "m1"))
   }
 
+  @Test func `a picture alone answers a question, and says no to closing`() throws {
+    let sent = ReplyInput(clientId: "c", revision: "m1", attachments: ["p1", "p2"])
+    let draft = Draft(pictures: [.test("p1"), .test("p2")])
+    #expect(input(draft, question) == sent)
+    var closing = try Fixtures.openSuggestion()
+    closing.resolution = Resolution(state: .proposed, by: .agent)
+    #expect(input(draft, closing)?.attachments == ["p1", "p2"])
+  }
+
+  @Test func `a pasted picture is something you have not sent, and stays when the options change`() {
+    var draft = Draft(pictures: [.test("p1")])
+    #expect(!draft.isEmpty)
+    draft.dropPick()
+    #expect(draft.pictures.map(\.id) == ["p1"])
+  }
+
+  @Test func `of the pictures only those that were sent leave`() {
+    let draft = Draft(text: "Here", pictures: [.test("p1"), .test("p2")])
+    let left = draft.left(after: ReplyInput(clientId: "c", text: "Here", attachments: ["p1"]))
+    #expect(left == Draft(pictures: [.test("p2")]))
+  }
+
   @Test func `picks go with the version of the options and of the card`() {
     var draft = Answer.toggle("card", in: Draft(), for: one)
     draft.text = "For now."

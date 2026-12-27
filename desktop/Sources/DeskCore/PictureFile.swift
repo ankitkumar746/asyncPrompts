@@ -60,6 +60,13 @@ enum PictureFile {
     guard let file = (try? JSONDecoder().decode(ImageResult.self, from: reply))?.data else {
       throw PictureProblem.unreadable
     }
+    let (source, size, _) = try open(file)
+    let image = try unpack(source, side: min(side(size), max(size.width, size.height)))
+    return Picture(image: image.drawn(side: nil), size: size)
+  }
+
+  /// The picture in the file, which is not unpacked yet, and its size, upright.
+  static func open(_ file: Data) throws -> (source: CGImageSource, size: CGSize, type: UTType) {
     // Asked before macOS looks at the file, which then has to agree.
     guard readsOnlyAllowedTypes, let type = type(of: file),
       let source = CGImageSourceCreateWithData(file as CFData, uncached),
@@ -77,16 +84,20 @@ enum PictureFile {
     // From 5 on, the picture lies on its side in the file.
     let isSideways = about[kCGImagePropertyOrientation] as? Int ?? 1 >= 5
     let size = isSideways ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
-    let pixels = min(side(size), max(size.width, size.height)).rounded()
+    return (source, size, type)
+  }
+
+  /// The picture, upright, with so many pixels on its longer side.
+  static func unpack(_ source: CGImageSource, side: CGFloat) throws -> CGImage {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
       kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceThumbnailMaxPixelSize: pixels,
+      kCGImageSourceThumbnailMaxPixelSize: side.rounded(),
       kCGImageSourceShouldCacheImmediately: true,
     ]
     guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { throw PictureProblem.unreadable }
-    return Picture(image: image.drawn(side: nil), size: size)
+    return image
   }
 
   /// macOS can read many more types, each with its own code for a bad file to attack.
@@ -99,7 +110,7 @@ enum PictureFile {
   private static var uncached: CFDictionary { [kCGImageSourceShouldCache: false] as CFDictionary }
 
   /// The type by its first bytes, as the hub tells them (src/core/attachments.ts).
-  private static func type(of file: Data) -> UTType? {
+  static func type(of file: Data) -> UTType? {
     func has(_ bytes: [UInt8], at start: Int = 0) -> Bool { file.dropFirst(start).starts(with: bytes) }
     if has([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) { return .png }
     if has([0xFF, 0xD8, 0xFF]) { return .jpeg }

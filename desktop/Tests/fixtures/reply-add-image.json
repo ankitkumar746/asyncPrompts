@@ -1,0 +1,13 @@
+{
+  "t": "reply",
+  "id": 18,
+  "ok": true,
+  "result": {
+    "attachment": {
+      "id": "fedcba9876543210fedcba9876543210",
+      "name": "page.png",
+      "mime": "image/png",
+      "size": 12
+    }
+  }
+}

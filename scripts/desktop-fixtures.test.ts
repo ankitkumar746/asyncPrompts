@@ -25,6 +25,8 @@ const NOW = 1_750_000_000_000;
 const SESSION = 'fedcba9876543210';
 /** Written instead of the image's id, which the hub draws at random. */
 const IMAGE = '0123456789abcdef0123456789abcdef';
+/** The same for a picture the human pastes. */
+const PASTED = 'fedcba9876543210fedcba9876543210';
 
 /** File name (without .json) → what it holds. */
 const fixtures = new Map<string, unknown>();
@@ -135,7 +137,10 @@ beforeAll(async () => {
 
   const keep = (name: string, message: unknown) => {
     expect(fixtures.has(name), `two fixtures called ${name}`).toBe(false);
-    fixtures.set(name, JSON.parse(JSON.stringify(message).replaceAll(image, IMAGE)));
+    const text = JSON.stringify(message).replace(/\b[0-9a-f]{32}\b/g, (id) =>
+      id === image ? IMAGE : PASTED,
+    );
+    fixtures.set(name, JSON.parse(text));
   };
   /** Send one request as the app does; keep it and its reply. Returns the events that came with it. */
   let id = 0;
@@ -210,6 +215,14 @@ beforeAll(async () => {
   store.setOwner('payment', 'left');
   await act('hand-over', { do: 'handOver', item: 'payment' });
   await act('deliver-now', { do: 'deliverNow' });
+
+  const picture = { name: 'page.png', base64: Buffer.from(PNG).toString('base64') };
+  const pasted = () => store.attachments.refs().find((ref) => ref.id !== image)?.id;
+  await act('add-image', { do: 'addImage', ...picture });
+  await act('prompt-picture', { do: 'prompt', attachments: [pasted()], clientId: 'b9' });
+  await act('remove-image', { do: 'removeImage', attachment: pasted() });
+  const pictures = { clientId: 'b10', attachments: [store.addPicture('page.png', PNG).id] };
+  await act('reply-picture', { do: 'reply', item: 'shop-name', input: pictures });
   link.close();
 
   link = newLink();

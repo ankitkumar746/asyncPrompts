@@ -308,6 +308,8 @@ public struct ReplyInput: Codable, Equatable, Sendable {
   /// With a pick or a verdict: the last message (`seq`) the human saw. It is refused
   /// if Claude has changed what the card says since.
   public var readUpTo: Int?
+  /// Ids of the pictures that go with it (`DeskAction.addImage`), 6 at most.
+  public var attachments: [String]?
 }
 
 /// Something to do in one project, and what `HubSending.send` returns for it.
@@ -328,8 +330,13 @@ public enum DeskAction: Equatable, Sendable {
   /// Push the answers held while Claude is busy, now: `{}`. An older hub: as for `later`.
   case deliverNow
   /// A message that belongs to no card, to this session or else the one active last:
-  /// `CardResult`, with the "prompt" card that keeps it.
-  case prompt(String, session: String?, clientId: String)
+  /// `CardResult`, with the "prompt" card that keeps it. Words, pictures or both.
+  case prompt(String, pictures: [String]?, session: String?, clientId: String)
+  /// Keep a picture for an answer or a message that is still being written:
+  /// `AddedImage`. An older hub: as for `later`.
+  case addImage(name: String, base64: String)
+  /// Let go of one that will not be sent: `{}`.
+  case removeImage(attachment: String)
   /// The whole of a brief card: `Item`. While 100 cards and images are waiting,
   /// the hub refuses more with `rate_limited`.
   case card(item: String)
@@ -341,7 +348,8 @@ public enum DeskAction: Equatable, Sendable {
 
 extension DeskAction: Encodable {
   private enum Key: String, CodingKey {
-    case `do`, item, input, action, clientId, attachment, text, session, later
+    case `do`, item, input, action, clientId, attachment, attachments, text, session, later, name
+    case base64
   }
   public func encode(to encoder: any Encoder) throws {
     var to = encoder.container(keyedBy: Key.self)
@@ -364,11 +372,19 @@ extension DeskAction: Encodable {
       try to.encode(item, forKey: .item)
     case .deliverNow:
       try to.encode("deliverNow", forKey: .do)
-    case .prompt(let text, let session, let clientId):
+    case .prompt(let text, let pictures, let session, let clientId):
       try to.encode("prompt", forKey: .do)
-      try to.encode(text, forKey: .text)
+      if !text.isEmpty { try to.encode(text, forKey: .text) }
+      try to.encodeIfPresent(pictures, forKey: .attachments)
       try to.encodeIfPresent(session, forKey: .session)
       try to.encode(clientId, forKey: .clientId)
+    case .addImage(let name, let base64):
+      try to.encode("addImage", forKey: .do)
+      try to.encode(name, forKey: .name)
+      try to.encode(base64, forKey: .base64)
+    case .removeImage(let attachment):
+      try to.encode("removeImage", forKey: .do)
+      try to.encode(attachment, forKey: .attachment)
     case .card(let item):
       try to.encode("card", forKey: .do)
       try to.encode(item, forKey: .item)
@@ -385,6 +401,10 @@ public struct CardResult: Decodable, Equatable, Sendable {
   public var item: Item
   /// For an answer: the hub already had it.
   public var duplicate: Bool?
+}
+
+struct AddedImage: Decodable, Equatable, Sendable {
+  var attachment: AttachmentRef
 }
 
 public struct ImageResult: Decodable, Equatable, Sendable {

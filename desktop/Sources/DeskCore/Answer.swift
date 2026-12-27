@@ -15,10 +15,13 @@ public struct Draft: Codable, Equatable, Sendable {
   public var revision: String?
   /// With a pick or a verdict: the last message (`seq`) the card had then.
   public var readUpTo: Int?
+  /// Pasted beside the text. The hub has them already.
+  public var pictures: [AttachmentRef]
 
   public init(
     picks: [String] = [], other: String = "", text: String = "", optionsVersion: Int? = nil,
-    verdict: Verdict? = nil, revision: String? = nil, readUpTo: Int? = nil
+    verdict: Verdict? = nil, revision: String? = nil, readUpTo: Int? = nil,
+    pictures: [AttachmentRef] = []
   ) {
     self.picks = picks
     self.other = other
@@ -27,13 +30,19 @@ public struct Draft: Codable, Equatable, Sendable {
     self.verdict = verdict
     self.revision = revision
     self.readUpTo = readUpTo
+    self.pictures = pictures
   }
 
-  public var isEmpty: Bool { picks.isEmpty && other.isEmpty && text.isEmpty && verdict == nil }
+  public var isEmpty: Bool {
+    picks.isEmpty && other.isEmpty && text.isEmpty && verdict == nil && pictures.isEmpty
+  }
+
+  /// There is a note to send: words, or pictures without any.
+  public var hasNote: Bool { !pictures.isEmpty || !text.allSatisfy(\.isWhitespace) }
 
   func hasSamePick(as draft: Draft) -> Bool { picks == draft.picks && verdict == draft.verdict }
 
-  /// The texts stay.
+  /// The texts and pictures stay.
   mutating func dropPick() {
     picks = []
     optionsVersion = nil
@@ -53,6 +62,7 @@ public struct Draft: Codable, Equatable, Sendable {
   func left(after answer: ReplyInput) -> Draft {
     var left = self
     if answer.text != nil && answer.text == Answer.filled(text) { left.text = "" }
+    left.pictures.removeAll { answer.attachments?.contains($0.id) == true }
     if verdict == answer.verdict { left.verdict = nil }
     if answer.choices != nil || answer.other != nil {
       left.picks.removeAll { answer.choices?.contains($0) == true }
@@ -79,6 +89,8 @@ extension Draft {
     verdict = try from.decodeIfPresent(Readable<Verdict>.self, forKey: .verdict)?.value
     revision = try from.decodeIfPresent(String.self, forKey: .revision)
     readUpTo = try from.decodeIfPresent(Int.self, forKey: .readUpTo)
+    let saved = try from.decodeIfPresent(Readable<[AttachmentRef]>.self, forKey: .pictures)
+    pictures = saved?.value ?? []
   }
 }
 
@@ -160,9 +172,11 @@ public enum Answer {
   public static func input(_ draft: Draft, for item: Item, clientId: String) -> ReplyInput? {
     guard !item.isBrief, item.status != .resolved else { return nil }
     let draft = current(draft, for: item).draft
-    var input = ReplyInput(clientId: clientId, text: filled(draft.text), revision: item.revision)
+    var input = ReplyInput(
+      clientId: clientId, text: filled(draft.text), revision: item.revision,
+      attachments: draft.pictures.isEmpty ? nil : draft.pictures.map(\.id))
     // A pick or "OK" from before must not answer the question whether to close.
-    if item.proposesToClose { return input.text == nil ? nil : input }
+    if item.proposesToClose { return draft.hasNote ? input : nil }
 
     switch item.kind {
     case .singleChoice, .multiChoice:
@@ -185,7 +199,7 @@ public enum Answer {
     }
     if input.choices != nil || input.other != nil || input.verdict != nil {
       input.readUpTo = item.thread.last?.seq
-    } else if input.text == nil {
+    } else if !draft.hasNote {
       return nil
     }
     return input

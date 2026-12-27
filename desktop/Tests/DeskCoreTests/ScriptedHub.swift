@@ -20,6 +20,12 @@ import Foundation
   }
 }
 
+extension AttachmentRef {
+  static func test(_ id: String) -> AttachmentRef {
+    AttachmentRef(id: id, name: "\(id).png", mime: "image/png", size: 12)
+  }
+}
+
 /// A desk in a folder of its own, with a project to show.
 @MainActor final class TestDesk {
   static let project = "shop"
