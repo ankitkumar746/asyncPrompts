@@ -176,7 +176,8 @@ and is acted on.
 ## 4. Domain model (`src/core`, pure, no I/O)
 
 ```ts
-type ItemKind = 'question' | 'single_choice' | 'multi_choice' | 'suggestion' | 'result';
+type ItemKind =
+  "question" | "single_choice" | "multi_choice" | "suggestion" | "result";
 
 interface Item {
   id: string; // agent-chosen slug, unique per session
@@ -194,7 +195,7 @@ interface Item {
   thread: Message[]; // append-only
   resolution: Resolution; // two-party protocol
   work?: {
-    state: 'working' | 'on_hold' | 'blocked';
+    state: "working" | "on_hold" | "blocked";
     note?: string;
     blockedBy?: string;
     at: number;
@@ -208,33 +209,33 @@ interface Item {
 interface Message {
   id: string;
   seq: number; // seq: session-global monotonic counter
-  author: 'agent' | 'human';
+  author: "agent" | "human";
   at: number;
   text?: string; // markdown
   choices?: { id: string; label: string }[]; // snapshotted labels
   other?: string; // human free-text "other"
-  verdict?: 'approve' | 'reject' | 'acknowledge';
+  verdict?: "approve" | "reject" | "acknowledge";
   event:
-    | 'post'
-    | 'reply'
-    | 'resolve_propose'
-    | 'resolve_accept'
-    | 'resolve_decline'
-    | 'reopen'
-    | 'summarize_request'
-    | 'summary';
-  summaryMode?: 'fold' | 'delete' | 'keep_last'; // summarize requests and summaries
+    | "post"
+    | "reply"
+    | "resolve_propose"
+    | "resolve_accept"
+    | "resolve_decline"
+    | "reopen"
+    | "summarize_request"
+    | "summary";
+  summaryMode?: "fold" | "delete" | "keep_last"; // summarize requests and summaries
   throughSeq?: number; // summaries: the request's seq; it covers every message up to it
   changes?: string[]; // item fields the agent patched with this reply
-  work?: 'working' | 'on_hold' | 'blocked'; // agent reply: the work state it set (progress update)
-  delivery?: 'pending' | 'pushed' | 'delivered'; // human messages only
+  work?: "working" | "on_hold" | "blocked"; // agent reply: the work state it set (progress update)
+  delivery?: "pending" | "pushed" | "delivered"; // human messages only
   clientId?: string; // idempotency key (human messages, resolution actions)
 }
 
 type Resolution =
-  | { state: 'open' }
-  | { state: 'proposed'; by: 'agent' | 'human'; summary?: string; at: number }
-  | { state: 'resolved'; summary?: string; at: number };
+  | { state: "open" }
+  | { state: "proposed"; by: "agent" | "human"; summary?: string; at: number }
+  | { state: "resolved"; summary?: string; at: number };
 ```
 
 **Derived status.** Status is never stored: it is computed from the thread,
@@ -297,6 +298,7 @@ and fall back to `get_updates`.
 | `resolve`     | `item_id`, `action: propose\|accept\|decline\|reopen`, `summary?`, `channel_ack?`                                                                               | New resolution state + unseen newer human events                                           |
 | `summarize`   | `item_id`, `summary`, `channel_ack?`                                                                                                                            | Only after the human's summarize request: how many messages the summary folds              |
 | `get_updates` | `wait_seconds?` (0–600)                                                                                                                                         | Undelivered human events; marks them delivered                                             |
+| `view_images` | `item_id`, `images[]` (ids, as the answer gives them)                                                                                                           | The pictures themselves. If they don't all fit in one result, how to get the rest          |
 | `list_items`  | `status?`, `item_id?`                                                                                                                                           | A snapshot with the last 20 messages of each thread. For context recovery after compaction |
 | `ui_link`     | —                                                                                                                                                               | A single-use link to the page, for the agent to show the human                             |
 
@@ -330,11 +332,12 @@ and its own routes under `/api/p/<key>/`.
 | `POST /api/session`                     | Swap a launch code for the session token (and the project it opens)                                       |
 | `GET /api/p/:key/state`                 | Session info + all items of project `key`                                                                 |
 | `GET /api/p/:key/events`                | SSE: a `snapshot` first, then `item` (full item upsert) and `session` events, with a heartbeat every 15 s |
-| `POST /api/p/:key/items/:id/messages`   | Human reply `{text?, choices?, other?, verdict?, clientId}` (idempotent on `clientId`)                    |
+| `POST /api/p/:key/items/:id/messages`   | Human reply `{text?, choices?, other?, verdict?, attachments?, clientId}` (idempotent on `clientId`)      |
 | `POST /api/p/:key/items/:id/resolution` | `{action: propose\|accept\|decline\|reopen, summary?}`                                                    |
 
 The page also uses `PUT …/items/:id/{title,priority,pin,later}`,
-`POST …/deliver-now` and `GET …/attachments/:id` under the same prefix.
+`POST …/deliver-now`, `POST …/attachments?name=` (a pasted picture's bytes;
+returns its id) and `GET` or `DELETE …/attachments/:id` under the same prefix.
 
 The server sends the **full item** on every change, which is idempotent and
 order-tolerant. The client reducer is just `items[id] = item` when the
@@ -472,6 +475,15 @@ UI tree:
     metadata the caller supplied. The page fetches the bytes from
     `GET /api/attachments/:id` with its bearer token and shows them as
     `blob:` URLs. The CSP is `img-src 'self' data: blob:`.
+- **Pasted pictures:** the human can paste pictures into an answer or a message.
+  - **Before sending:** the page or the Mac app makes a large one smaller (long
+    side at most 2576 px, the most Claude reads) and sends its bytes to the hub,
+    which applies the same type, size and count limits as above. The answer then
+    names the pictures by id.
+  - **Never sent:** removed with its ×, or dropped after 7 days.
+  - **To Claude:** the event carries only the ids, and says to call
+    `view_images`. A result holds at most 7 MB of them, and says how to get the
+    rest.
 - **Copy = what you see:** code blocks are flattened to plain text before
   they're enhanced, so hidden markup can't put unseen commands on the
   clipboard.
@@ -650,6 +662,7 @@ Two kinds of process:
     wait, so they can arrive before one asked for earlier.
   - A desk that leaves over 32 MB unread is disconnected, like any client of
     the socket.
+
 - **Persistence** (`src/hub/persist.ts`): `~/.asyncPrompts/projects/<key>/`
   holds `state.json` (items, threads, delivery state) and `blobs/`
   (attachments), made on the first save or image. Directories `0700`, files

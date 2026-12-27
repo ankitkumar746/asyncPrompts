@@ -40,6 +40,7 @@ same cards.
 | Enlarge a picture, and back   | double-click it                                                                |
 | Zoom an enlarged picture      | swipe up or down with two fingers, at the pointer; drag to move it             |
 | Send                          | ⌘Return                                                                        |
+| Send a picture                | paste it (⌘V) where you write; × takes it out, a click shows it large          |
 | Tell Claude something new     | "Message Claude" on the line at the bottom, or press /                         |
 | See what Claude answered      | the arrow in that bar, or ↑ while nothing is written                           |
 | See every card in one list    | **All cards** in the bar; click a card to open it, its heading to fold it      |
@@ -81,12 +82,18 @@ macOS holds the app to this (its App Sandbox, set in `scripts/desktop.ts`):
 
 - **Connect to the hub's private socket.** Not to the network: it can't reach the internet.
 - **See that something changed in the data folder,** by name. It can't open the files in it.
+- **Read a file you hand it,** such as a picture you copied in Finder and paste. Only to read,
+  and no other file.
 
 It asks for no Accessibility, Screen Recording or Full Disk Access. Links open in your
 browser, and only `http` and `https` ones. Unsent answers are saved in the app's own
 storage, `~/Library/Containers/io.github.ankitkumar746.asyncprompts`.
 
-**Why there is no download:** the two permissions name your own data folder, so the app
+A pasted picture is made smaller in the app if it is large. One in a format Claude can't read
+(TIFF, HEIC, BMP) is first turned into a PNG or JPEG by `sips`, a program that comes with macOS and
+runs under the same limits.
+
+**Why there is no download:** the first two permissions name your own data folder, so the app
 is built for your Mac. That also means no paid Apple certificate is needed: macOS
 doesn't question an app that was built on the same Mac.
 
