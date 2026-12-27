@@ -1,5 +1,6 @@
 import { PROJECT_STORAGE_KEY as PROJECT_KEY, parseRoute, projectHashOf } from '../lib/route';
 import type {
+  AttachmentRef,
   HumanReply,
   ItemView,
   ProjectSummary,
@@ -185,7 +186,7 @@ export function createClient(token: string, key: string) {
 
   return {
     eventsUrl: `${base}/events?token=${encodeURIComponent(token)}`,
-    /** An image the agent attached (img tags can't send the bearer token). */
+    /** An image on a card or in a message (img tags can't send the bearer token). */
     attachment: async (id: string): Promise<Blob> => {
       const res = await fetch(`${base}/attachments/${encodeURIComponent(id)}`, {
         headers: { authorization: `Bearer ${token}` },
@@ -193,6 +194,16 @@ export function createClient(token: string, key: string) {
       if (!res.ok) throw new ApiError(res.status, 'attachment', res.statusText);
       return res.blob();
     },
+    /** Hold a pasted picture until a message takes it; its id goes in `attachments`. */
+    addPicture: (name: string, picture: Blob) =>
+      request<{ attachment: AttachmentRef }>(`/attachments?name=${encodeURIComponent(name)}`, {
+        method: 'POST',
+        headers: { 'content-type': picture.type },
+        body: picture,
+      }),
+    /** Throw away a pasted picture that was not sent. */
+    removePicture: (id: string) =>
+      request<{ ok: true }>(`/attachments/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     /** HTTP status of an authenticated GET, or 0 when nothing is listening. */
     probe: () =>
       fetch(`${base}/state`, { headers: { authorization: `Bearer ${token}` } }).then(
@@ -213,10 +224,14 @@ export function createClient(token: string, key: string) {
         body: JSON.stringify({ ...reply, clientId }),
       }),
     /** A message from the prompt bar to a Claude session (default: the most recently active). */
-    prompt: (text: string, session: string | undefined, clientId: string) =>
+    prompt: (
+      message: Pick<HumanReply, 'text' | 'attachments'>,
+      session: string | undefined,
+      clientId: string,
+    ) =>
       request<{ item: ItemView }>('/prompt', {
         method: 'POST',
-        body: JSON.stringify({ text, session, clientId }),
+        body: JSON.stringify({ ...message, session, clientId }),
       }),
     /** The human's own name for a card; null goes back to Claude's. */
     rename: (itemId: string, title: string | null) =>

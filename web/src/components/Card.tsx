@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { ItemView } from '../api/types';
 import { type Action, useAction } from '../hooks/useAction';
-import { type DraftHandle, useDraft } from '../hooks/useDraft';
+import { type DraftHandle, hasMessage, messageOf, useDraft } from '../hooks/useDraft';
 import { KeptContext, useKept } from '../hooks/useKept';
 import { useSettled } from '../hooks/useSettled';
 import { barHeight, onBarHeight } from '../lib/barHeight';
@@ -25,13 +25,13 @@ import { mayNeedNudge, NUDGE, OWNER_GONE, type Reach } from '../lib/reach';
 import { currentWork, decidingMessage } from '../lib/summary';
 import { useSession } from '../session';
 import { Attachments } from './Attachments';
-import { AutoTextarea } from './AutoTextarea';
 import { CardTitle, ShownTitle, type TitleEdit, type TitleEditState, titleText } from './CardTitle';
 import {
   ActionAlert,
   Composer,
   DraftBadge,
   type FocusCarry,
+  Note,
   onSendShortcut,
   SendHint,
   useCarriedFocus,
@@ -39,6 +39,7 @@ import {
 import { CopyButton } from './CopyButton';
 import { FullScreenButton, FullScreenPanel, LayoutButton, useFullScreen } from './FullScreen';
 import { CheckIcon, ChevronIcon, KindBadge, PencilIcon, PinIcon, ToEndIcon } from './Icons';
+import { PictureAlert } from './Pictures';
 import { PinButton, PriorityControl, PriorityTag } from './Priority';
 import { Proposal } from './Proposal';
 import { Inline, Prose } from './Prose';
@@ -111,7 +112,7 @@ function swallowRestOfClicks() {
 
 export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
   const { sessionId, client, reach } = useSession();
-  const draft = useDraft(sessionId, item.id);
+  const draft = useDraft(client, sessionId, item.id);
   const [focusCarry] = useState<FocusCarry>(() => ({ current: false, muted: false }));
   const articleRef = useRef<HTMLElement>(null);
   // Full screen: the card's body moves into a sheet over the page; the
@@ -133,7 +134,8 @@ export function Card({ item, epoch, enterIndex, blocker }: CardProps) {
   // mid-way through something in it, or waiting there for a summary.
   const wait = waitStatus(item, reach, proposedBy, blocker);
   const keepOpen =
-    Boolean(draft.value.text?.trim() || draft.value.other?.trim()) ||
+    hasMessage(draft.value) ||
+    Boolean(draft.value.other?.trim()) ||
     titleEdit[0] !== null ||
     wait.nudge ||
     wait.gone ||
@@ -873,7 +875,7 @@ function WorkingBody({
   // response): that text is on its way, not a draft.
   const [adding, setAdding] = useKept(
     'adding',
-    () => (Boolean(draft.value.text) && !action.busy) || focusCarry.current,
+    () => (hasMessage(draft.value) && !action.busy) || focusCarry.current,
   );
 
   const { label: status, held, nudge, gone, work } = waitStatus(item, reach, proposedBy, blocker);
@@ -898,10 +900,10 @@ function WorkingBody({
   );
 
   const send = async () => {
-    const text = (draft.value.text ?? '').trim();
-    if (!text) return;
-    await action.run((clientId) => client.reply(item.id, { text }, clientId), {
-      key: JSON.stringify({ text }),
+    const reply = messageOf(draft.value);
+    if (!reply || draft.pictures.adding) return;
+    await action.run((clientId) => client.reply(item.id, reply, clientId), {
+      key: JSON.stringify(reply),
       onSuccess: () => {
         draft.clear();
         setAdding(false);
@@ -1005,7 +1007,7 @@ function WorkingBody({
                 focusCarry={focusCarry}
                 onSend={() => void send()}
                 onCancel={() => {
-                  draft.clear();
+                  draft.discard();
                   setAdding(false);
                 }}
               />
@@ -1359,18 +1361,19 @@ function FollowUp({
   const ref = useCarriedFocus(focusCarry);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: keyboard shortcut for the field inside
-    <div className="followup__in answer" onKeyDown={onSendShortcut(onSend)}>
-      <div className="note">
-        <PencilIcon />
-        <AutoTextarea
-          ref={ref}
-          rows={1}
-          value={draft.value.text ?? ''}
-          placeholder="Add to what you sent"
-          aria-label="Message for Claude"
-          onChange={(e) => draft.update({ text: e.target.value })}
-        />
-      </div>
+    <div
+      className="followup__in answer"
+      onKeyDown={onSendShortcut(onSend)}
+      onPaste={draft.pictures.onPaste}
+      data-pastes
+    >
+      <PictureAlert draft={draft.pictures} />
+      <Note
+        draft={draft}
+        inputRef={ref}
+        placeholder="Add to what you sent"
+        label="Message for Claude"
+      />
       <ActionAlert action={action} />
       <div className="answer__foot">
         <DraftBadge draft={draft} />
@@ -1387,7 +1390,7 @@ function FollowUp({
           <button
             type="button"
             className="btn btn--primary"
-            disabled={action.busy}
+            disabled={action.busy || draft.pictures.adding > 0}
             onClick={onSend}
           >
             Send message

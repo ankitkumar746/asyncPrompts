@@ -4,6 +4,7 @@ import { createHubClient } from './api/client';
 import type { LiveSession, Notice } from './api/types';
 import { openCardInAddress } from './components/FullScreen';
 import { Gate } from './components/Gate';
+import { PictureViewer } from './components/Pictures';
 import { Sidebar } from './components/Sidebar';
 import { TipLayer } from './components/TipLayer';
 import { noticeTitle, notify } from './lib/notify';
@@ -88,6 +89,7 @@ export function Shell({ token, initialProject }: { token: string; initialProject
         onCollapse={collapseRail}
       />
       <TipLayer />
+      <PictureViewer />
       <div className="shell__main">
         <App
           key={selected}

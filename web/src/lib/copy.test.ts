@@ -27,6 +27,14 @@ describe('messageText', () => {
     expect(messageText(answer)).toBe('Redis\nor Valkey\nSessions only.');
   });
 
+  it('pictures you pasted are counted: they are not text', () => {
+    const picture = { id: 'a', name: 'image.png', mime: 'image/png', size: 1 };
+    const answer = m(3, { author: 'human', event: 'reply', attachments: [picture] });
+    expect(messageText(answer)).toBe('[1 picture]');
+    const two = { ...answer, text: 'Like this.', attachments: [picture, picture] };
+    expect(messageText(two)).toBe('[2 pictures]\nLike this.');
+  });
+
   it('a verdict with no words says the verdict', () => {
     expect(messageText(m(3, { author: 'human', event: 'reply', verdict: 'approve' }))).toBe(
       'Approved',

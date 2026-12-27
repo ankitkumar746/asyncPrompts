@@ -44,6 +44,8 @@ export interface HumanReply {
   choices?: string[];
   other?: string;
   verdict?: 'approve' | 'reject' | 'acknowledge';
+  /** Ids of pictures pasted for this message (`addPicture`). */
+  attachments?: string[];
   optionsVersion?: number;
   /** thread[0].id of the card as shown: refused if Claude has rewritten it since. */
   revision?: string | undefined;

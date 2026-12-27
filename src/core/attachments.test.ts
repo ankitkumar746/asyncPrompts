@@ -51,16 +51,16 @@ describe('attachments', () => {
       expect(new Uint8Array(await files.get(ref.id)!.read())).toEqual(PNG);
     });
 
-    it('restore counts restored sizes against the 50 MB budget', () => {
+    it('restore counts restored sizes against the 200 MB budget', () => {
       const dir = tmp();
       const first = new AttachmentStore({ dir });
       const ref = first.add('a.png', PNG);
       const ghost = { ...ref, id: 'e'.repeat(32) }; // no file on disk
-      const files = AttachmentStore.restore(dir, [{ ...ref, size: 49 * 1024 * 1024 }, ghost]);
+      const files = AttachmentStore.restore(dir, [{ ...ref, size: 199 * 1024 * 1024 }, ghost]);
       expect(files.has(ref.id)).toBe(true);
       expect(files.has(ghost.id)).toBe(false);
-      expect(() => files.assertRoom(2 * 1024 * 1024)).toThrow(/50 MB/);
-      expect(files.refs()).toEqual([{ ...ref, size: 49 * 1024 * 1024 }]);
+      expect(() => files.assertRoom(2 * 1024 * 1024)).toThrow(/200 MB/);
+      expect(files.refs()).toEqual([{ ...ref, size: 199 * 1024 * 1024 }]);
     });
 
     it('restore ignores refs whose id is not a plain blob name', () => {

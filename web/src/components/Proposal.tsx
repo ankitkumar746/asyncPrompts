@@ -1,19 +1,20 @@
 import { AnimatePresence, motion } from 'motion/react';
 import type { ItemView } from '../api/types';
 import type { Action } from '../hooks/useAction';
-import type { DraftHandle } from '../hooks/useDraft';
+import { type DraftHandle, hasMessage, messageOf } from '../hooks/useDraft';
 import { useKept } from '../hooks/useKept';
 import { COLLAPSE } from '../lib/motion';
 import { useSession } from '../session';
-import { AutoTextarea } from './AutoTextarea';
 import {
   ActionAlert,
+  Field,
   type FocusCarry,
   onSendShortcut,
   SendHint,
   useCarriedFocus,
 } from './Composer';
 import { CheckIcon } from './Icons';
+import { PictureAlert } from './Pictures';
 import { Inline } from './Prose';
 
 export interface ProposalProps {
@@ -32,26 +33,27 @@ export function Proposal({ item, draft, action, focusCarry }: ProposalProps) {
   // Kept (for this proposal) across the card opening or closing full screen.
   const [declining, setDeclining] = useKept(
     `declining.${item.resolution.state === 'proposed' ? item.resolution.at : 0}`,
-    () => Boolean(draft.value.text),
+    () => hasMessage(draft.value),
   );
   const summary = item.resolution.state === 'proposed' ? item.resolution.summary : undefined;
 
   const agree = () =>
     void action.run((clientId) => client.resolve(item.id, 'accept', undefined, clientId), {
       key: 'accept',
-      onSuccess: draft.clear,
+      onSuccess: draft.discard,
     });
 
   // With a reason, a plain reply: any reply cancels the proposal, and it keeps
   // the reply limits (a decline summary is much shorter). Without, a decline.
   const decline = () => {
-    const text = (draft.value.text ?? '').trim();
+    if (draft.pictures.adding) return;
+    const reply = messageOf(draft.value);
     void action.run(
       (clientId) =>
-        text
-          ? client.reply(item.id, { text }, clientId)
+        reply
+          ? client.reply(item.id, reply, clientId)
           : client.resolve(item.id, 'decline', undefined, clientId),
-      { key: JSON.stringify({ decline: text }), onSuccess: draft.clear },
+      { key: JSON.stringify({ decline: reply }), onSuccess: draft.clear },
     );
   };
 
@@ -69,7 +71,7 @@ export function Proposal({ item, draft, action, focusCarry }: ProposalProps) {
           <motion.div key="decline" className="proposal__decline" {...COLLAPSE}>
             <DeclineForm
               draft={draft}
-              busy={action.busy}
+              busy={action.busy || draft.pictures.adding > 0}
               focusCarry={focusCarry}
               onSend={decline}
               onCancel={() => setDeclining(false)}
@@ -131,15 +133,14 @@ function DeclineForm({
   const ref = useCarriedFocus(focusCarry);
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: keyboard shortcut for the field inside
-    <div onKeyDown={onSendShortcut(onSend)}>
-      <AutoTextarea
-        ref={ref}
-        className="field"
+    <div onKeyDown={onSendShortcut(onSend)} onPaste={draft.pictures.onPaste} data-pastes>
+      <PictureAlert draft={draft.pictures} />
+      <Field
+        draft={draft}
+        inputRef={ref}
         rows={2}
-        value={draft.value.text ?? ''}
         placeholder="What is still open? (optional)"
-        aria-label="What is still open"
-        onChange={(e) => draft.update({ text: e.target.value })}
+        label="What is still open"
       />
       <div className="proposal__actions">
         <SendHint />

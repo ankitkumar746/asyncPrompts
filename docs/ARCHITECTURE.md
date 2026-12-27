@@ -463,7 +463,7 @@ UI tree:
     on the open handle (a regular file, owned by us, at most 5 MB), then read
     through that handle with a hard cap.
   - **Type:** sniffed from the bytes (PNG, JPEG, GIF or WebP; never SVG).
-  - **Limits:** 6 per message, 12 per call, 50 MB per session.
+  - **Limits:** 6 per message, 12 per call, 200 MB per project.
   - **All or nothing:** a call validates its input before reading any file,
     reads files one at a time, and checks the session budget before storing
     anything. If the post then fails, the stored images are removed, so

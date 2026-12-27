@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { AttachmentRef } from '../api/types';
-import { useSession } from '../session';
+import { useAttachment } from '../hooks/useAttachment';
 
 /** Images Claude attached to a card or a reply. Click one to see it full size. */
 export function Attachments({ files }: { files: readonly AttachmentRef[] | undefined }) {
@@ -15,29 +15,10 @@ export function Attachments({ files }: { files: readonly AttachmentRef[] | undef
 }
 
 function Attachment({ file }: { file: AttachmentRef }) {
-  const { client } = useSession();
-  const [url, setUrl] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { url, problem } = useAttachment(file.id);
   const [zoomed, setZoomed] = useState(false);
 
-  useEffect(() => {
-    let live = true;
-    let objectUrl: string | undefined;
-    client.attachment(file.id).then(
-      (blob) => {
-        if (!live) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      },
-      () => live && setFailed(true),
-    );
-    return () => {
-      live = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [client, file.id]);
-
-  if (failed) return <p className="attachment attachment--failed">Couldn’t load {file.name}</p>;
+  if (problem) return <p className="attachment attachment--failed">Couldn’t load {file.name}</p>;
   return (
     <figure className="attachment" data-zoomed={zoomed || undefined}>
       <button

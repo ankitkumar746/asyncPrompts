@@ -2,6 +2,7 @@
  * Unsent input per card, kept in localStorage so a refresh never loses it.
  * Keyed by project + item.
  */
+import type { AttachmentRef } from '../api/types';
 import { staleProjects } from './retention';
 
 export interface Draft {
@@ -10,9 +11,12 @@ export interface Draft {
   other?: string;
   /** The item's optionsVersion when the choices were picked. */
   optionsVersion?: number | undefined;
+  /** Pasted pictures: the hub holds them until they are sent. */
+  pictures?: readonly AttachmentRef[];
 }
 
-export const isEmptyDraft = (d: Draft) => !d.text && !d.other && !d.choices?.length;
+export const isEmptyDraft = (d: Draft) =>
+  !d.text && !d.other && !d.choices?.length && !d.pictures?.length;
 
 const PREFIX = 'asyncPrompts.draft.';
 const key = (sessionId: string, itemId: string) => `${PREFIX}${sessionId}.${itemId}`;

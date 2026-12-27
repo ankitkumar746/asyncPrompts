@@ -246,6 +246,12 @@
   font: 400 var(--fs-prose) / var(--lh-prose) var(--font-serif);
   white-space: pre-wrap;
 }
+.pmsg__bubble p {
+  margin: 0;
+}
+.pmsg__bubble .pics + p {
+  margin-top: 6px;
+}
 .pmsg__text {
   font-size: var(--fs-prose);
 }

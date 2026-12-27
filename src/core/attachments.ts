@@ -13,7 +13,7 @@ import type { AttachmentRef } from './types.js';
 
 export const ATTACHMENT_LIMITS = {
   fileBytes: 5 * 1024 * 1024,
-  sessionBytes: 50 * 1024 * 1024,
+  sessionBytes: 200 * 1024 * 1024,
   perMessage: 6,
   /** Per tool call, across all its items: bounds what one call reads into memory. */
   perCall: 12,
@@ -92,7 +92,10 @@ export class AttachmentStore {
   /** Throws if adding `bytes` more (after freeing `freeing`) would exceed the budget. */
   assertRoom(bytes: number, freeing = 0): void {
     if (this.#total - freeing + bytes > ATTACHMENT_LIMITS.sessionBytes) {
-      throw new DomainError('invalid', 'This session already holds 50 MB of images.');
+      throw new DomainError(
+        'invalid',
+        'This project already holds 200 MB of pictures. Clear its resolved cards to make room.',
+      );
     }
   }
 
