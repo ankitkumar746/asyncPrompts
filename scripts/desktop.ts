@@ -78,9 +78,11 @@ const literal = (path: string) => `(literal "${path.replace(/["\\]/g, '\\$&')}")
 const plist = (body: string) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n${body}\n</dict></plist>\n`;
 
-/** All the app may do: connect to the hub's socket, and see that its folder changed (names only). */
+/** All the app may do: connect to the hub's socket, see that its folder changed (names only),
+ * and read a file you hand it yourself, as a picture you copied in Finder and paste. */
 export function entitlements(sock: string, folder: string): string {
   return plist(`<key>com.apple.security.app-sandbox</key><true/>
+<key>com.apple.security.files.user-selected.read-only</key><true/>
 <key>com.apple.security.temporary-exception.sbpl</key><array>
 <string>${xml(`(allow network-outbound ${literal(sock)})`)}</string>
 <string>${xml(`(allow file-read* ${literal(folder)})`)}</string>
