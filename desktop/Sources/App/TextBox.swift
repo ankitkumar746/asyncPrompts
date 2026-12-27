@@ -16,6 +16,7 @@ struct TextBox: View {
   /// Each change puts the cursor in it; 0 does not.
   var calls = 0
   var onClick: () -> Void = {}
+  var onPictures: ([PastedPicture]) -> Void = { _ in }
   var onCursor: (Bool) -> Void = { _ in }
   @Environment(WindowParts.self) private var window
   @Environment(\.isPicture) private var isPicture
@@ -40,7 +41,7 @@ struct TextBox: View {
         .modifier(LinesHigh(lines: lines))
     } else {
       let baseline = Self.font.ascender
-      Field(box: self, board: window.board).alignmentGuide(.firstTextBaseline) { _ in baseline }
+      Field(box: self, board: window.board, pasteboard: window.tips.pasteboard).alignmentGuide(.firstTextBaseline) { _ in baseline }
     }
   }
 }
@@ -71,6 +72,7 @@ private struct LinesHigh: ViewModifier {
 private struct Field: NSViewRepresentable {
   let box: TextBox
   let board: Board
+  let pasteboard: NSPasteboard
 
   func makeCoordinator() -> Writer { Writer(self) }
 
@@ -85,6 +87,7 @@ private struct Field: NSViewRepresentable {
     writer.box = self
     let field = scroller.field
     field.hint = box.hint
+    field.pasteboard = pasteboard
     field.setLook(box.look)
     // Not while letters are put together, which the text doesn't hold yet.
     if field.string != box.text, !field.hasMarkedText() { scroller.replace(with: box.text) }
@@ -156,6 +159,7 @@ final class FieldScroller: NSScrollView {
     field.delegate = writer
     field.onCursor = { [weak writer] in writer?.box.box.onCursor($0) }
     field.onClick = { [weak writer] in writer?.box.box.onClick() }
+    field.onPictures = { [weak writer] in writer?.box.box.onPictures($0) }
     documentView = field
     contentView.postsBoundsChangedNotifications = true
     let center = NotificationCenter.default
@@ -288,6 +292,9 @@ final class FieldText: NSTextView {
   }
   fileprivate var onCursor: (Bool) -> Void = { _ in }
   fileprivate var onClick: () -> Void = {}
+  fileprivate var onPictures: ([PastedPicture]) -> Void = { _ in }
+  /// The app's own check has another one: the real one belongs to the person.
+  fileprivate(set) var pasteboard = NSPasteboard.general
   private var look: TextBox.Look?
   private var hintColour = NSColor.secondaryLabelColor
 
@@ -356,6 +363,25 @@ final class FieldText: NSTextView {
     guard super.resignFirstResponder() else { return false }
     onCursor(false)
     return true
+  }
+
+  // MARK: pictures
+
+  override func paste(_ sender: Any?) {
+    let pictures = pasteboard.pictures
+    if !pictures.isEmpty {
+      onPictures(pictures)
+    } else if pasteboard.name == .general {
+      super.paste(sender)
+    } else {
+      _ = readSelection(from: pasteboard, type: .string)
+    }
+  }
+
+  /// A field for plain text would not even try to paste a picture.
+  override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+    if item.action == #selector(paste(_:)), isEditable, pasteboard.mayHoldPictures { return true }
+    return super.validateUserInterfaceItem(item)
   }
 
   // Tab leads on, as in any text field.

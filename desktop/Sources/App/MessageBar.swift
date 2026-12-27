@@ -102,9 +102,13 @@ struct MessageBar: View {
   }
 
   private var field: some View {
-    TextBox(
-      hint: desk.messages.isEmpty ? "Message Claude…" : "Reply, or send something new…",
-      text: Bindable(desk).message, look: .dark, name: "/message", calls: calls.wrappedValue)
+    VStack(alignment: .leading, spacing: 8) {
+      PastedPictures(files: desk.messagePictures, project: desk.partner, draft: Desk.messageField)
+      TextBox(
+        hint: desk.messages.isEmpty ? "Message Claude…" : "Reply, or send something new…",
+        text: Bindable(desk).message, look: .dark, name: "/message", calls: calls.wrappedValue,
+        onPictures: { pictures in Task { await desk.paste(pictures, on: Desk.messageField) } })
+    }
   }
 
   private func chip(_ session: LiveSession) -> some View {
@@ -262,15 +266,19 @@ private struct MessageList: View {
 
   private func yours(_ said: Desk.Said) -> some View {
     VStack(alignment: .trailing, spacing: 4) {
-      Text(verbatim: said.message.text ?? "").font(Type.ui(15.5)).textSelection(.enabled)
-        .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 14).padding(.vertical, 9)
-        .background(Type.tint, in: .rect(cornerRadius: 12))
+      PastedPictures(files: said.message.attachments ?? [], project: desk.partner)
+      if let text = said.message.text, !text.isEmpty {
+        Text(verbatim: text).font(Type.ui(15.5)).textSelection(.enabled)
+          .fixedSize(horizontal: false, vertical: true)
+          .padding(.horizontal, 14).padding(.vertical, 9)
+          .background(Type.tint, in: .rect(cornerRadius: 12))
+      }
       Text(verbatim: "You · \(time(said.message))" + (said.progress.map { " · " + $0 } ?? ""))
         .font(Type.ui(12.5)).foregroundStyle(Type.ink3)
     }
     .padding(.leading, 90).frame(maxWidth: .infinity, alignment: .trailing)
-    .accessibilityElement(children: .combine)
+    // Each picture is a button of its own.
+    .accessibilityElement(children: said.message.attachments?.isEmpty == false ? .contain : .combine)
   }
 
   private func claudes(_ message: Message) -> some View {

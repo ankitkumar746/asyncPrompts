@@ -119,6 +119,8 @@ extension Desk {
     partner.map { drafts[$0, Drafts.message].pictures } ?? []
   }
 
+  public var hasMessagePictures: Bool { !messagePictures.isEmpty || adding(to: Drafts.message) > 0 }
+
   /// The message, where a card's id is asked for (`paste`).
   public nonisolated static var messageField: String { Drafts.message }
 

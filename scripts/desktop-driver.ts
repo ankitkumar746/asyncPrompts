@@ -13,6 +13,8 @@ export interface Draft {
   other: string;
   text: string;
   verdict?: string;
+  /** Pasted, and with the hub already. */
+  pictures?: { id: string; name: string }[];
 }
 
 export interface AppState {
@@ -69,6 +71,11 @@ export interface AppState {
   /** Where a picture lies on its card, and where once it is enlarged. */
   picture?: number[];
   enlarged?: number[];
+  /** Where every picture lies, by its id. */
+  picturePlaces: Record<string, number[]>;
+  /** Pasted ones on their way to the hub, and those beside the message. */
+  adding: number;
+  messagePictures: string[];
   /** The card that is big, where it lies, and how far down its text is. */
   big?: string;
   bigCard?: number[];

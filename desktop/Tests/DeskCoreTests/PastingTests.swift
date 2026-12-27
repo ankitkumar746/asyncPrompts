@@ -121,10 +121,29 @@ private func noise(_ type: UTType, _ width: Int, _ height: Int, alpha: UInt8 = 2
     #expect(packed.starts(with: type == .tiff ? png : jpeg))
   }
 
-  @Test(arguments: ["", "%PDF-1.4", "not a picture", "II*\u{0}junk"])
+  @Test(arguments: ["", "%PDF-1.4", "not a picture", "II*\u{0}junk", "%!PS-Adobe-3.0", "8BPS"])
   func `what is no picture is refused`(text: String) async {
     await #expect(throws: PictureNotAdded.unreadable) {
       try await PastedPicture.data(Data(text.utf8)).packed()
+    }
+  }
+
+  /// Told by its header, before anything unpacks it.
+  @Test func `one with far too many dots is refused before it is turned into another type`()
+    async throws
+  {
+    // 10,000 by 6,000 dots, one bit each: 7.5 MB here, 240 MB unpacked.
+    var file = Data("BM".utf8)
+    func add(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) } }
+    for value: UInt32 in [62 + 1252 * 6000, 0, 62, 40, 10_000, 6000, 1 << 16 | 1, 0, 0, 0, 0, 2, 0, 0, 0xFFFFFF] {
+      add(value)
+    }
+    file.append(Data(count: 1252 * 6000))
+    await #expect(throws: PictureNotAdded.tooLarge) {
+      try await PastedPicture.data(file).packed()
+    }
+    await #expect(throws: PictureNotAdded.tooLarge) {
+      try await PastedPicture.data(Data(count: 101 * 1024 * 1024)).packed()
     }
   }
 

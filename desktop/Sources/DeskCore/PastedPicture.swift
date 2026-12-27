@@ -55,7 +55,9 @@ public enum PastedPicture: Equatable, Sendable {
 
   private func read() throws -> Data {
     switch self {
-    case .data(let data): return data
+    case .data(let data):
+      guard data.count <= Self.mostRead else { throw PictureNotAdded.tooLarge }
+      return data
     case .file(let url):
       guard let about = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
         about.isRegularFile == true
@@ -105,34 +107,50 @@ public enum PastedPicture: Equatable, Sendable {
   // MARK: other types
 
   /// This app reads no other types (`PictureFile`), and must not start to for a paste:
-  /// macOS' own `sips` turns them into one it reads, in a process of its own. Many
-  /// apps copy a picture as TIFF, and an iPhone's photos are HEIC.
+  /// macOS' own `sips` turns them into one it reads, in a process of its own, which
+  /// macOS holds to what this app may do. Many apps copy a picture as TIFF, and an
+  /// iPhone's photos are HEIC; it gets no other types, though it knows many.
   private static func converted(_ file: Data) async throws -> Data {
     let folder = FileManager.default.temporaryDirectory
       .appending(path: "asyncprompts-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     let (from, to) = (folder.appending(path: "from"), folder.appending(path: "to"))
-    // A screenshot may be a TIFF, and is sharper as PNG; the rest are mostly photos.
     let isTIFF = file.starts(with: [0x49, 0x49, 0x2A, 0]) || file.starts(with: [0x4D, 0x4D, 0, 0x2A])
+    let brand = String(decoding: file.dropFirst(4).prefix(8), as: UTF8.self)
+    let isHEIC = ["ftypheic", "ftypheix", "ftypmif1", "ftypmsf1"].contains(brand)
+    guard isTIFF || isHEIC || file.starts(with: Data("BM".utf8)) else {
+      throw PictureNotAdded.unreadable
+    }
     do {
       try FileManager.default.createDirectory(
         at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
       try file.write(to: from)
-      let sips = Process()
-      sips.executableURL = URL(filePath: "/usr/bin/sips")
-      sips.arguments = ["-s", "format", isTIFF ? "png" : "jpeg", from.path, "--out", to.path]
-      sips.standardInput = FileHandle.nullDevice
-      sips.standardOutput = FileHandle.nullDevice
-      sips.standardError = FileHandle.nullDevice
-      try await run(sips)
-      return try Data(contentsOf: to)
+      // Its size first, which is in the header: unpacked it may take gigabytes.
+      let about = try await sips(["-g", "pixelWidth", "-g", "pixelHeight", from.path])
+      let width = about.firstMatch(of: /pixelWidth: (\d+)/).flatMap { Int($0.1) }
+      let height = about.firstMatch(of: /pixelHeight: (\d+)/).flatMap { Int($0.1) }
+      guard let width, let height else { throw PictureNotAdded.unreadable }
+      guard PictureFile.allows(width, height, unpacksWhole: false) else {
+        throw PictureNotAdded.tooLarge
+      }
+      // A screenshot may be a TIFF, and is sharper as PNG; the rest are mostly photos.
+      _ = try await sips(["-s", "format", isTIFF ? "png" : "jpeg", from.path, "--out", to.path])
+      return try PastedPicture.file(to).read()
+    } catch let problem as PictureNotAdded {
+      throw problem
     } catch {
       throw PictureNotAdded.unreadable
     }
   }
 
-  /// Returns once it has ended, whatever came of it.
-  private static func run(_ process: Process) async throws {
+  /// What it printed, once it has ended.
+  private static func sips(_ arguments: [String]) async throws -> String {
+    let (process, printed) = (Process(), Pipe())
+    process.executableURL = URL(filePath: "/usr/bin/sips")
+    process.arguments = arguments
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = printed
+    process.standardError = FileHandle.nullDevice
     let (ended, end) = AsyncStream<Void>.makeStream()
     process.terminationHandler = { _ in end.finish() }
     try process.run()
@@ -144,5 +162,6 @@ public enum PastedPicture: Equatable, Sendable {
     }
     for await _ in ended {}
     late.cancel()
+    return String(decoding: printed.fileHandleForReading.availableData, as: UTF8.self)
   }
 }

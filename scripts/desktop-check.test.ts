@@ -37,6 +37,7 @@ import { bigChecks } from './desktop-check-big.js';
 import { darkChecks } from './desktop-check-dark.js';
 import { listChecks } from './desktop-check-lists.js';
 import { messageChecks } from './desktop-check-message.js';
+import { pictureChecks } from './desktop-check-pictures.js';
 import { placeChecks } from './desktop-check-places.js';
 import { stackChecks, type World } from './desktop-check-stack.js';
 import { type AppState, binaryOf, DrivenApp } from './desktop-driver.js';
@@ -362,6 +363,7 @@ const world: World = {
 stackChecks(world);
 listChecks(world);
 messageChecks(world);
+pictureChecks(world);
 bigChecks(world);
 placeChecks(world);
 darkChecks(world);

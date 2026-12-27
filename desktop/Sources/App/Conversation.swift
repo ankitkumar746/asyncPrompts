@@ -53,11 +53,15 @@ struct Conversation: View {
 
   @ViewBuilder private func yours(_ message: Message) -> some View {
     let words = [message.picked, message.text].compactMap { $0 }.filter { !$0.isEmpty }
-    if !words.isEmpty {
-      Text(verbatim: "You: " + words.joined(separator: "\n")).font(Type.serif(18))
-        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, 14)
-        .overlay(alignment: .leading) { Type.blue.frame(width: 2) }
+    let files = message.attachments ?? []
+    if !words.isEmpty || !files.isEmpty {
+      VStack(alignment: .leading, spacing: 8) {
+        PastedPictures(files: files, project: window.board.desk.project(of: item.id))
+        Text(verbatim: words.isEmpty ? "You" : "You: " + words.joined(separator: "\n"))
+          .font(Type.serif(18)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+      }
+      .padding(.leading, 14)
+      .overlay(alignment: .leading) { Type.blue.frame(width: 2) }
     }
   }
 

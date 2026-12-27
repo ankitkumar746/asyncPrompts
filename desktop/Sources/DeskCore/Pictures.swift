@@ -7,7 +7,7 @@ import Observation
 @MainActor @Observable public final class Pictures {
   public struct Key: Hashable, Sendable {
     let project: String
-    let attachment: String
+    public let attachment: String
     public init(project: String, attachment: String) {
       self.project = project
       self.attachment = attachment
@@ -69,6 +69,7 @@ import Observation
   }
 
   public func appeared(_ key: Key) { views[key, default: 0] += 1 }
+  public func isInAView(_ key: Key) -> Bool { views[key] != nil }
 
   /// Without a view there is no need for the picture, unless it is one of the last two.
   public func disappeared(_ key: Key) {

@@ -75,7 +75,9 @@ struct Overlay: View {
       VStack(spacing: Self.footGap) {
         Spacer()
         if window.isWriting {
-          MessageBar(desk: desk, width: width, room: min(460, size.height - floor - 330))
+          let pictures = desk.hasMessagePictures ? MovesUp.pictures : 0
+          MessageBar(
+            desk: desk, width: width, room: min(460, size.height - floor - 330 - pictures))
         }
         FloorLine(width: min(size.width * 0.8, width * 1.5))
           .opacity(isBig ? 0 : 1)
@@ -115,13 +117,16 @@ private struct MovesUp: ViewModifier {
   @Environment(WindowParts.self) private var window
 
   private static let bar: CGFloat = 74
+  /// A row of pictures in it, with the gap below.
+  static let pictures = PastedPictures.size.height + 8
 
   func body(content: Content) -> some View {
     let card = window.places[.front]?.height ?? 0
     let room = window.places[.stack]?.height ?? 0
-    let isUp = window.isWriting && card > room - Self.bar
-    content.offset(y: isUp ? -Self.bar : 0)
-      .animation(window.isCalm() ? nil : .easeOut(duration: 0.2), value: isUp)
+    let bar = Self.bar + (window.board.desk.hasMessagePictures ? Self.pictures : 0)
+    let up = window.isWriting && card > room - bar ? bar : 0
+    content.offset(y: -up)
+      .animation(window.isCalm() ? nil : .easeOut(duration: 0.2), value: up)
   }
 }
 
