@@ -118,7 +118,7 @@ describe('Hub', () => {
     expect(hub.projects()[0]?.sessions.map((s) => s.id)).toEqual([a.sessionId, b.sessionId]);
     expect(hub.projects()[0]?.sessions[0]).toMatchObject({ startedAt: 1_000, lastActiveAt: 3_000 });
 
-    const sent = project?.prompt('Add CSV export', undefined, 'c1');
+    const sent = project?.prompt({ text: 'Add CSV export' }, undefined, 'c1');
     await tick();
     expect(sent?.item).toMatchObject({ kind: 'prompt', owner: a.sessionId });
     expect(ta.pushes).toHaveLength(1);
@@ -128,15 +128,15 @@ describe('Hub', () => {
     // Not a card to answer: the needs / working counts leave it out.
     expect(hub.projects()[0]).toMatchObject({ needs: 1, working: 0 });
 
-    project?.prompt('Run the tests', b.sessionId, 'c2');
+    project?.prompt({ text: 'Run the tests' }, b.sessionId, 'c2');
     await tick();
     expect(tb.pushes).toHaveLength(1);
-    expect(() => project?.prompt('x', 'not-a-session', 'c3')).toThrow(
+    expect(() => project?.prompt({ text: 'x' }, 'not-a-session', 'c3')).toThrow(
       expect.objectContaining({ code: 'not_found' }),
     );
     hub.detach(a.sessionId);
     hub.detach(b.sessionId);
-    expect(() => project?.prompt('x', undefined, 'c4')).toThrow(
+    expect(() => project?.prompt({ text: 'x' }, undefined, 'c4')).toThrow(
       expect.objectContaining({ code: 'invalid_state' }),
     );
   });
@@ -605,6 +605,28 @@ describe('Hub', () => {
       readFileSync(join(home, 'projects', b.projectKey, 'state.json'), 'utf8'),
     );
     expect(saved).toMatchObject({ items: [], attachments: [] });
+  });
+
+  it('a pasted picture not sent yet outlives a restart, for a week', async () => {
+    let t = 1_000_000;
+    const now = () => t;
+    const first = await startHub({ now });
+    const a = await first.attach(hello(), new FakeTransport());
+    const id = first.project(a.projectKey)?.store.addPicture('image.png', PNG).id ?? '';
+    await first.close();
+
+    t += 6 * 24 * 3600_000;
+    const second = await startHub({ now });
+    const b = await second.attach(hello(), new FakeTransport());
+    expect(second.project(b.projectKey)?.store.attachments.has(id)).toBe(true);
+    await second.close();
+
+    t += 2 * 24 * 3600_000;
+    const third = await startHub({ now });
+    const c = await third.attach(hello(), new FakeTransport());
+    expect(third.project(c.projectKey)?.store.attachments.has(id)).toBe(false);
+    expect(existsSync(join(home, 'projects', c.projectKey, 'blobs', id))).toBe(false);
+    await third.close();
   });
 
   it("a project's unused launch codes die when its last session detaches", async () => {

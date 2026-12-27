@@ -36,7 +36,7 @@ export function projectFeed(project: ProjectView, write: Write): () => void {
     if (e.type === 'item') sendItem(e.item);
     else if (e.type === 'session') write('session', e.session);
     // Cards removed for good: the client takes the whole list again.
-    else sendSnapshot();
+    else if (e.type === 'cleared') sendSnapshot();
   });
   const unsubscribeLive =
     project.onLiveChange?.(() => {

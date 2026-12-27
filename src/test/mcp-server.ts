@@ -71,6 +71,9 @@ export function createMcpServer({
   mcp.registerTool('list_items', TOOL_DEFS.list_items, (args, extra) =>
     handlers.list_items(args, extra.signal),
   );
+  mcp.registerTool('view_images', TOOL_DEFS.view_images, (args, extra) =>
+    handlers.view_images(args, extra.signal),
+  );
   mcp.registerTool('ui_link', TOOL_DEFS.ui_link, (args, extra) =>
     handlers.ui_link(args, extra.signal),
   );

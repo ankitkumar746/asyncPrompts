@@ -11,9 +11,10 @@ import { basename, join, sep } from 'node:path';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { AgentActivity } from '../core/activity.js';
-import { AttachmentStore } from '../core/attachments.js';
+import { AttachmentStore, UNSENT_MS } from '../core/attachments.js';
 import { DomainError } from '../core/errors.js';
 import { Inbox } from '../core/inbox.js';
+import type { PromptInput } from '../core/schema.js';
 import { type HumanReplyResult, SessionStore, statusOf } from '../core/store.js';
 import type {
   AccountUsage,
@@ -161,7 +162,7 @@ export class Project {
           () => this.files.ensureDirs(),
         ),
       });
-      const dropped = this.#dropUnusedBlobs();
+      const dropped = this.#dropUnusedBlobs((options.now ?? Date.now)() - UNSENT_MS);
       this.store.subscribe((event) => {
         if (this.#removed || event.type === 'session') return;
         this.files.scheduleSave(() => this.#saved());
@@ -275,7 +276,7 @@ export class Project {
    * the most recently active). Throws invalid_state when no session is
    * connected, not_found for a session that isn't.
    */
-  prompt(text: string, sessionId: string | undefined, clientId: string): HumanReplyResult {
+  prompt(input: PromptInput, sessionId: string | undefined, clientId: string): HumanReplyResult {
     const live = this.#latestFirst();
     if (live.length === 0) {
       throw new DomainError(
@@ -287,7 +288,7 @@ export class Project {
     if (!target) {
       throw new DomainError('not_found', 'That Claude session has ended. Pick another.');
     }
-    return this.store.postPrompt(target.id, { text, clientId });
+    return this.store.postPrompt(target.id, { ...input, clientId });
   }
 
   /**
@@ -383,14 +384,16 @@ export class Project {
    * Images of cards pruned on load (or left by a crash before a save) free
    * their space. Returns whether any saved reference was dropped.
    */
-  #dropUnusedBlobs(): boolean {
+  #dropUnusedBlobs(unsentSince: number): boolean {
     const used = new Set(
       this.store
         .list()
         .flatMap((i) => i.thread.flatMap((m) => m.attachments ?? []).map((a) => a.id)),
     );
-    const held = this.store.attachments.refs().map((r) => r.id);
-    const unused = held.filter((id) => !used.has(id));
+    const unused = this.store.attachments
+      .refs()
+      .filter((r) => !used.has(r.id) && (r.unsentAt ?? 0) < unsentSince)
+      .map((r) => r.id);
     this.store.attachments.remove(unused);
     for (const name of existsSync(this.files.blobDir) ? readdirSync(this.files.blobDir) : []) {
       if (BLOB_NAME.test(name) && !this.store.attachments.has(name)) {
@@ -474,8 +477,8 @@ export class Hub {
         store: project.store,
         deliverNow: () => project.deliverNow(),
         handOver: (itemId: string) => project.handOver(itemId),
-        prompt: (text: string, session: string | undefined, clientId: string) =>
-          project.prompt(text, session, clientId),
+        prompt: (input: PromptInput, session: string | undefined, clientId: string) =>
+          project.prompt(input, session, clientId),
         isLive: (owner?: string) => project.isLive(owner),
         onLiveChange: (listener: () => void) => project.onLiveChange(listener),
       }

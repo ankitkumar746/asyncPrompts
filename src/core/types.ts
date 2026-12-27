@@ -121,7 +121,7 @@ export interface Message {
   delivery?: Delivery | undefined;
   /** Client-supplied idempotency key (human messages). */
   clientId?: string | undefined;
-  /** Agent messages only: images posted with the card or reply. */
+  /** Images posted with the card or reply, or pictures the human pasted. */
   attachments?: AttachmentRef[] | undefined;
   /** Agent replies only: the work state the reply set (a progress update). */
   work?: WorkState | undefined;
