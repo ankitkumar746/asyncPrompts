@@ -49,6 +49,7 @@
         "state": "open"
       },
       "createdAt": 1750000000000,
+      "agentAt": 1750000000000,
       "updatedAt": 1750000000000,
       "version": 4,
       "status": "awaiting_agent",

@@ -317,6 +317,49 @@ test('a long thread scrolls inside its card; the answer box stays put', async ({
   expect((await state()).top).toBeCloseTo(reading, 0);
 });
 
+test('a card says when it was created, and once Claude changed it when that was', async ({
+  page,
+}) => {
+  await open(page);
+  const time = byId(page, FIRST).locator('.card__time');
+  await expect(time).toHaveText(/^Created \S/);
+  const created = (await time.textContent()) ?? '';
+  await time.hover();
+  await page.waitForTimeout(700);
+  await expect(page.locator('.tooltip')).toBeHidden();
+  demo.store.humanReply(FIRST, { text: 'Tell me more.' });
+  await expect(byId(page, FIRST)).toContainText('Tell me more.');
+  await expect(byId(page, FIRST).locator('.card__time')).toHaveText(created);
+  demo.store.agentReply(FIRST, { text: 'Here is more.' });
+  await expect(time).toHaveText(/^Updated \S/);
+  await time.hover();
+  await expect(page.locator('.tooltip')).toHaveText(created);
+});
+
+test('the buttons at the top of a card stay in it, however narrow the window is', async ({
+  page,
+}) => {
+  // Of yesterday, which is the longest a time gets.
+  const day = 24 * 60 * 60 * 1000;
+  await page.clock.setFixedTime(Date.now() + day);
+  demo.store.agentReply(FIRST, { text: 'Here is more.' });
+  await open(page);
+  const card = byId(page, FIRST);
+  await expect(card.locator('.card__time')).toHaveText(/^Updated .+, /);
+  for (const width of [360, 421, 480, 560, 641, 720]) {
+    await page.setViewportSize({ width, height: 760 });
+    await expect
+      .poll(() =>
+        card.evaluate((el) => {
+          const parts = [...el.querySelectorAll('.card__top *')];
+          const right = Math.max(...parts.map((part) => part.getBoundingClientRect().right));
+          return right - el.getBoundingClientRect().right;
+        }),
+      )
+      .toBeLessThan(0);
+  }
+});
+
 test('a long card offers to scroll to its end, a shorter one does not', async ({ page }) => {
   const [, SECOND = ''] = DEMO_ITEMS.map((i) => i.id);
   const body = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');

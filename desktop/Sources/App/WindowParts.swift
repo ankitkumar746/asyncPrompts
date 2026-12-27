@@ -61,7 +61,15 @@ import SwiftUI
   /// The info boxes' own, by what they explain.
   var infoPlaces: [InfoSpot: CGRect] {
     var found: [InfoSpot: CGRect] = [:]
-    for spot in InfoSpot.every { found[spot] = places[.info(spot)] }
+    for case (.info(let spot), let place) in places {
+      // Of a card's own, only what is in sight: the big card covers the others.
+      guard case .created(_, _, let isBig) = spot else {
+        found[spot] = place
+        continue
+      }
+      let room = isBig || board.arrangement == .stack ? place : places[.list] ?? .null
+      if isBig == (board.big != nil), room.contains(place) { found[spot] = place }
+    }
     found[.working] = places[.working]
     found[.resolved] = places[.resolved]
     return found

@@ -13,7 +13,10 @@ public enum InfoSpot: Hashable, Sendable {
   case all
   /// The button for a message to Claude. What the session does is said with it.
   case message
+  /// The time on a card that Claude has changed: says when it was made.
+  case created(card: String, words: String, isBig: Bool)
 
+  /// Those that are always there; the bar's lie over the cards.
   public static let every: [InfoSpot] =
     [.project, .all, .working, .resolved, .shade, .quit, .message] + [Desk.later, 1, 2, 3].map(InfoSpot.priority)
 
@@ -29,6 +32,7 @@ public enum InfoSpot: Hashable, Sendable {
     case .resolved: "Resolved"
     case .message: "Message Claude (/)"
     case .shade: "Light or Dark"
+    case .created(_, let words, _): words
     case .quit: "Quit asyncPrompts on the desktop (⌘Q)"
     }
   }
@@ -42,7 +46,8 @@ public enum InfoBox {
     at pointer: CGPoint?, in places: [InfoSpot: CGRect], shown: InfoSpot?, box: CGRect?
   ) -> InfoSpot? {
     guard let pointer else { return nil }
-    if let spot = InfoSpot.every.first(where: { places[$0]?.contains(pointer) == true }) {
+    let under = places.filter { $0.value.contains(pointer) }
+    if let spot = InfoSpot.every.first(where: { under[$0] != nil }) ?? under.keys.first {
       return spot
     }
     guard shown == .project, let box, let button = places[.project] else { return nil }

@@ -123,9 +123,12 @@ extension CardsWindow {
   /// From the window's upper left corner; nil when it is not in there.
   func point(at pointer: CGPoint?) {
     guard visit.isOpen, let parts else { return }
-    let isCovered = parts.isChoosing || parts.isWriting || parts.enlarged != nil || board.big != nil
-    parts.tips.point(
-      at: isCovered ? nil : pointer, in: parts.infoPlaces, box: parts.places[.box])
+    let isCovered = parts.isChoosing || parts.isWriting || parts.enlarged != nil
+    var places = parts.infoPlaces
+    if board.big != nil {
+      places = places.filter { if case .created = $0.key { true } else { false } }
+    }
+    parts.tips.point(at: isCovered ? nil : pointer, in: places, box: parts.places[.box])
   }
 
   // MARK: swipes and the mouse wheel

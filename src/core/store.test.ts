@@ -82,6 +82,38 @@ describe('SessionStore', () => {
       expect(second!.version).toBeGreaterThan(first!.version); // clients take the newer one
     });
 
+    it('says when Claude last changed a card, whatever you do to it', () => {
+      let now = 100;
+      store = new SessionStore({ session: store.session, now: () => now });
+      const at = () => store.get(question.id)?.agentAt;
+      store.postItems([question]);
+      expect(at()).toBeUndefined();
+      const steps: [string, () => unknown, boolean][] = [
+        ['a post again', () => store.postItems([{ ...question, background: 'New.' }]), true],
+        ['your answer', () => store.humanReply(question.id, { text: 'hi' }), false],
+        ['your pin', () => store.setPinned(question.id, true), false],
+        ['a status', () => store.setWork(question.id, { state: 'working' }), true],
+        ['a reply', () => store.agentReply(question.id, { text: 'Done.' }), true],
+        [
+          'your thanks',
+          () => {
+            for (let n = 0; n < 5; n++) store.humanReply(question.id, { text: `Good ${n}.` });
+          },
+          false,
+        ],
+        ['your request', () => store.requestSummary(question.id, { mode: 'fold' }), false],
+        ['a summary', () => store.agentSummary(question.id, { text: 'All of it.' }), true],
+        ['a proposal', () => store.resolve(question.id, 'agent', 'propose'), true],
+        ['your yes', () => store.resolve(question.id, 'human', 'accept'), false],
+      ];
+      for (const [name, step, isClaude] of steps) {
+        const before = at();
+        now += 10;
+        step();
+        expect(at(), name).toBe(isClaude ? now : before);
+      }
+    });
+
     it('refuses an answer written against a card Claude has since rewritten', () => {
       const [v1] = store.postItems([{ ...question, background: 'Old.' }]);
       const [v2] = store.postItems([{ ...question, background: 'New.' }]);

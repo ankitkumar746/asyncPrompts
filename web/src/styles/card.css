@@ -207,12 +207,13 @@
 }
 /* Narrow screens: the meta (time, pin, fold) drops to its own line rather
    than pushing the card wider than the screen. */
-@media (max-width: 420px) {
+@media (max-width: 640px) {
   .card__top {
     flex-wrap: wrap;
     row-gap: 8px;
   }
   .card__meta {
+    flex-wrap: wrap;
     max-width: 100%;
   }
 }

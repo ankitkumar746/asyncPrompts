@@ -25,6 +25,13 @@ export const capitalize = (s: string): string => s.charAt(0).toUpperCase() + s.s
 const timeFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 export const clock = (at: number): string => timeFormat.format(at);
 
+const dayFormat = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
+/** The time, and the day too unless it is today. */
+export const moment = (at: number, now = Date.now()): string =>
+  new Date(at).toDateString() === new Date(now).toDateString()
+    ? clock(at)
+    : `${dayFormat.format(at)}, ${clock(at)}`;
+
 /**
  * Markdown as plain text, for places that can't render markup (folded rows,
  * the tab title, notifications): link text only, no marks.

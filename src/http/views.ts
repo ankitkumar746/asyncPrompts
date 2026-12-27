@@ -22,6 +22,8 @@ export interface ItemView extends Item {
 /** `isLive`: whether a card's owner is connected (absent: one process, always). */
 export const toView = (item: Item, isLive?: (owner?: string) => boolean): ItemView => ({
   ...item,
+  // A card saved before `agentAt` was: its messages say when.
+  agentAt: item.agentAt ?? item.thread.slice(1).findLast((m) => m.author === 'agent')?.at,
   status: statusOf(item),
   ownerGone: isLive ? !isLive(item.owner) : false,
   summaryView: summaryView(item),

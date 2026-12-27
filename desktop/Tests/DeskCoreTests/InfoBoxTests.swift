@@ -24,6 +24,15 @@ import Testing
     #expect(InfoBox.spot(at: nil, in: places, shown: .project, box: box) == nil)
   }
 
+  @Test func `a card's time is named too, but not over the bar`() {
+    let time = InfoSpot.created(card: "a", words: "Created 11:28 PM", isBig: false)
+    var all = places
+    all[time] = CGRect(x: 380, y: 100, width: 60, height: 300)
+    #expect(InfoBox.spot(at: CGPoint(x: 410, y: 300), in: all, shown: nil, box: nil) == time)
+    #expect(InfoBox.spot(at: CGPoint(x: 410, y: 110), in: all, shown: nil, box: nil) == .priority(1))
+    #expect(time.words == "Created 11:28 PM")
+  }
+
   @Test func `the project's box stays while the pointer is on it or on its way there`() {
     #expect(spot(300, 180, shown: .project) == .project)
     #expect(spot(150, 138, shown: .project) == .project)

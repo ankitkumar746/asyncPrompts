@@ -42,6 +42,7 @@
       "at": 1750000000000
     },
     "createdAt": 1750000000000,
+    "agentAt": 1750000000000,
     "updatedAt": 1750000000000,
     "version": 3,
     "status": "awaiting_human",
