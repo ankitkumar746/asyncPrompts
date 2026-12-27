@@ -490,7 +490,7 @@ final class CheckRun {
       [place.minX, place.minY, place.width, place.height].map(Double.init)
     }
     var spots = Dictionary(
-      uniqueKeysWithValues: (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) })
+      (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) }) { one, _ in one }
     spots["box"] = parts?.places[.box].map(corners)
     spots["keys"] = parts?.places[.keys].map(corners)
     spots["Scroll to end"] = parts?.places.first {

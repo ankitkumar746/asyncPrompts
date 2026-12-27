@@ -18,7 +18,7 @@ import { barHeight, onBarHeight } from '../lib/barHeight';
 import { conversationText } from '../lib/copy';
 import { pressDismissedSomething } from '../lib/dismiss';
 import { useFoldEntry, useNewCards } from '../lib/folds';
-import { clock, cx } from '../lib/format';
+import { clock, cx, moment } from '../lib/format';
 import { type FullLayout, useFullLayout } from '../lib/layout';
 import { ARRIVE, COLLAPSE, EASE_OUT, TRAVEL } from '../lib/motion';
 import { mayNeedNudge, NUDGE, OWNER_GONE, type Reach } from '../lib/reach';
@@ -761,6 +761,17 @@ function FoldedRow({
   );
 }
 
+/** When the card was made or, once Claude has changed it, when that was. */
+function CardTime({ item }: { item: ItemView }) {
+  const created = `Created ${moment(item.createdAt)}`;
+  if (item.agentAt === undefined) return <span className="card__time">{created}</span>;
+  return (
+    <span className="card__time" data-tip={created}>
+      Updated {moment(item.agentAt)}
+    </span>
+  );
+}
+
 function MarkResolved({ action, onClick }: { action: Action; onClick: () => void }) {
   return (
     <button
@@ -800,7 +811,7 @@ function NeedsBody({
         <PriorityControl item={item} />
         <span className="card__meta">
           {item.group && <span className="card__group">{item.group}</span>}
-          <span>Asked {clock(item.createdAt)}</span>
+          <CardTime item={item} />
           {proposedBy !== 'agent' && <MarkResolved action={action} onClick={markResolved} />}
           <CopyButton label="Copy conversation" text={() => conversationText(item)} />
           <SummarizeButton item={item} />
@@ -905,7 +916,7 @@ function WorkingBody({
         <PriorityControl item={item} />
         <span className="card__meta">
           {item.group && <span className="card__group">{item.group}</span>}
-          <span>Asked {clock(item.createdAt)}</span>
+          <CardTime item={item} />
           <CopyButton label="Copy conversation" text={() => conversationText(item)} />
           <SummarizeButton item={item} />
           <PinButton item={item} />

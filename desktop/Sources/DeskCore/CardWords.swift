@@ -18,6 +18,15 @@ extension Item {
     }
   }
 
+  /// When Claude last changed the card, or when it was made. Nil while only its heading is here.
+  public func timeWords(now: Date = .now) -> String? {
+    agentAt.map { "Updated \(moment($0, now: now))" } ?? createdWords(now: now)
+  }
+
+  public func createdWords(now: Date = .now) -> String? {
+    createdAt.map { "Created \(moment($0, now: now))" }
+  }
+
   /// Where the card stands; empty when it simply waits for the human.
   public var standing: String {
     switch status {
@@ -124,4 +133,12 @@ func plainWords(_ markdown: String) -> String {
   let words = read.map { String($0.characters) } ?? markdown
   let line = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
   return line.isEmpty ? markdown : line
+}
+
+/// The time, and the day too unless it is today.
+private func moment(_ at: Int, now: Date) -> String {
+  let date = Date(timeIntervalSince1970: Double(at) / 1000)
+  let time = date.formatted(date: .omitted, time: .shortened)
+  if Calendar.current.isDate(date, inSameDayAs: now) { return time }
+  return "\(date.formatted(.dateTime.day().month(.abbreviated))), \(time)"
 }

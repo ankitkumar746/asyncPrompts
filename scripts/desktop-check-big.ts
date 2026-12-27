@@ -111,6 +111,54 @@ export function bigChecks({ ask, card, ...world }: World): void {
       await driven.tell('arrange', { text: 'stack' });
     });
 
+    it('says when Claude changed it, and when it was made to the pointer on that', async () => {
+      const { client } = await show('card time', [card('a'), card('b')]);
+      const folder = join(world.dir(), 'card time');
+      const made = async () =>
+        Object.entries((await driven.state()).spots).filter(([name]) => /^Created /.test(name));
+      const hover = (mouse?: { x: number; y: number }) =>
+        driven.tell('hover', mouse && { mouse: { ...mouse, click: 0 } });
+      /** The pointer rests on the time that is in sight. */
+      const tells = async () => {
+        await until(async () => expect(await made()).toHaveLength(1));
+        const [name = '', [x = 0, y = 0, width = 0, height = 0] = []] = (await made())[0] ?? [];
+        await hover({ x: x + width / 2, y: y + height / 2 });
+        await state((now) => {
+          expect(now.tip).toBe(name);
+          const [left = 0, top = 0, wide = 0] = now.spots.box ?? [];
+          expect(left + wide / 2).toBeCloseTo(x + width / 2, 0); // right below it
+          expect(top).toBeGreaterThan(y + height);
+          expect(top).toBeLessThan(y + height + 20);
+        });
+      };
+      await picture('time-made');
+      expect(await made()).toEqual([]); // nothing more to say
+      const args = { item_id: 'a', text: 'Which of the two?' };
+      await client.call('reply', args, [folder], new AbortController().signal);
+      await tells();
+      await pause(200);
+      await picture('time-changed');
+      await hover();
+      await state((now) => expect(now.tip).toBeUndefined());
+      await pressSize((await driven.state()).front, 44);
+      await grown('a');
+      await tells();
+      await picture('time-big');
+      await key('escape');
+      await small();
+      await driven.tell('arrange', { text: 'all' });
+      await driven.tell('open all');
+      await tells();
+      await picture('time-list');
+      await hover();
+      // The other card in front: nothing lies there any more.
+      await driven.tell('arrange', { text: 'stack' });
+      await driven.tell('open all', { text: 'off' });
+      await key('right');
+      await state((now) => expect(now.stack[0]).toBe('b front'));
+      await until(async () => expect(await made()).toEqual([]));
+    });
+
     it('offers to scroll a long text to its end, in the stack, big and in the list', async () => {
       const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');
       await show('to the end', [card('a', { body: long }), card('b')]);

@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { plain } from './format';
+import { clock, moment, plain } from './format';
+
+describe('moment', () => {
+  it('names the day unless it is today', () => {
+    const at = new Date(2026, 11, 26, 23, 35).getTime();
+    expect(moment(at, new Date(2026, 11, 26, 23, 59).getTime())).toBe(clock(at));
+    const later = moment(at, new Date(2026, 11, 27, 0, 1).getTime());
+    expect(later).toContain('26');
+    expect(later.endsWith(`, ${clock(at)}`)).toBe(true);
+  });
+});
 
 describe('plain', () => {
   it('keeps underscores inside names', () => {

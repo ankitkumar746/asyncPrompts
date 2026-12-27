@@ -198,6 +198,8 @@ export interface Item {
   /** The session id that posted or adopted this card; answers are pushed only to it. */
   owner?: string | undefined;
   createdAt: number;
+  /** When Claude last changed the card, once it has: by a message, new text or a status. */
+  agentAt?: number | undefined;
   updatedAt: number;
   /** Bumped on every change; clients keep the highest version they have seen. */
   version: number;

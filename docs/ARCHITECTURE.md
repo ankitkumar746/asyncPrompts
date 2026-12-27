@@ -200,6 +200,7 @@ interface Item {
     at: number;
   };
   createdAt: number;
+  agentAt?: number; // when Claude last changed it
   updatedAt: number;
   version: number;
 }

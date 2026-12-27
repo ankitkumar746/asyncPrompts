@@ -211,6 +211,7 @@ export class SessionStore {
         // A re-post fixes the card's text; what the agent is doing about it stands.
         work: previous?.work && clone(previous.work),
         createdAt: previous?.createdAt ?? at,
+        agentAt: previous && at,
         updatedAt: at,
         version: previous?.version ?? 0,
       };
@@ -260,7 +261,7 @@ export class SessionStore {
       work: input.work?.state,
       priority: priority && { level: priority.level, reason: priority.reason },
     });
-    return this.#commit(item, message);
+    return this.#byAgent(item, message);
   }
 
   /** Open cards the agent marked as blocked by `itemId`. */
@@ -280,7 +281,7 @@ export class SessionStore {
     this.#assertNotResolved(item, 'set the status of');
     if (input) this.#assertBlocker(item, input);
     item.work = input ? this.#work(input) : undefined;
-    return this.#commit(item);
+    return this.#byAgent(item);
   }
 
   /**
@@ -500,7 +501,7 @@ export class SessionStore {
       summaryMode: request.summaryMode,
       throughSeq: request.seq,
     });
-    return this.#commit(item, message);
+    return this.#byAgent(item, message);
   }
 
   /**
@@ -627,7 +628,7 @@ export class SessionStore {
       clientId,
       delivery: actor === 'human' ? 'pending' : undefined,
     });
-    return this.#commit(item, message);
+    return actor === 'agent' ? this.#byAgent(item, message) : this.#commit(item, message);
   }
 
   // ── delivery bookkeeping (driven by Inbox) ─────────────────────────────
@@ -806,6 +807,12 @@ export class SessionStore {
     item.thread.push(message);
     if (message.author === 'agent') item.handedOver = undefined; // it knows the card now
     return message;
+  }
+
+  /** A change by Claude: the card says when. */
+  #byAgent(item: Item, message?: Message): Item {
+    item.agentAt = this.#now();
+    return this.#commit(item, message);
   }
 
   #commit(item: Item, message?: Message): Item {

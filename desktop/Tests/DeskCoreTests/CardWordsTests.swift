@@ -33,6 +33,35 @@ import Testing
     #expect(try TestDeskCard.make { $0.status = .resolved }.standing == "Resolved")
   }
 
+  @Test func `says when it was created, and once Claude changed it when that was`() throws {
+    let day = 24 * 60 * 60 * 1000
+    let created = 1_790_000_000_000
+    let now = Date(timeIntervalSince1970: Double(created) / 1000 + 60)
+    let new = try TestDeskCard.make {
+      $0.createdAt = created
+      $0.agentAt = nil
+    }
+    let time = Date(timeIntervalSince1970: Double(created) / 1000)
+      .formatted(date: .omitted, time: .shortened)
+    #expect(new.timeWords(now: now) == "Created \(time)")
+    let changed = try TestDeskCard.make {
+      $0.createdAt = created
+      $0.agentAt = created + 3 * day
+    }
+    #expect(changed.createdWords(now: now) == "Created \(time)")
+    #expect(changed.timeWords(now: now + 3 * 86400) == "Updated \(time)")
+    // On another day, the day too.
+    let earlier = try #require(changed.timeWords(now: now + 9 * 86400))
+    #expect(earlier.hasPrefix("Updated ") && earlier.hasSuffix(time))
+    #expect(earlier.count > "Updated \(time)".count)
+    // Only the heading is here yet.
+    let brief = try TestDeskCard.make {
+      $0.createdAt = nil
+      $0.agentAt = nil
+    }
+    #expect(brief.timeWords(now: now) == nil)
+  }
+
   @Test func `says when an answer has to wait for a session`() throws {
     guard case .session(_, var session) = try Fixtures.event("event-session") else { return }
     session.ended = true

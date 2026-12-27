@@ -143,6 +143,7 @@ private struct Beside: View {
         HStack(spacing: 8) {
           Spacer()
           Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
+          CardTime(item: item, isBig: true)
           SizeButton(item: item)
         }
         .modifier(HeadingArea(id: item.id))

@@ -67,6 +67,7 @@ struct CardBody: View {
           .help("⌘ ↵ sends this card").accessibilityLabel("Command Return sends this card")
       }
       Text(verbatim: item.standing).font(Type.ui(13)).foregroundStyle(Type.ink3)
+      CardTime(item: item)
       SizeButton(item: item)
       if style == .listed {
         Button {
@@ -96,6 +97,28 @@ struct Loading: View {
       }
     } else {
       Text("Loading the rest of this card…").font(Type.ui(14)).foregroundStyle(Type.ink3)
+    }
+  }
+}
+
+/// When the card was made, or once Claude has changed it, when that was. The pointer
+/// on it then shows when it was made.
+struct CardTime: View {
+  let item: Item
+  var isBig = false
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    if let words = item.timeWords() {
+      let time = Text(verbatim: words).font(Type.ui(13)).foregroundStyle(Type.ink3)
+        .monospacedDigit().lineLimit(1).fixedSize().padding(.leading, 6)
+      if item.agentAt != nil, let created = item.createdWords() {
+        let spot = WindowParts.Spot.info(.created(card: item.id, words: created, isBig: isBig))
+        time.spot(spot, in: window).onDisappear { window.places[spot] = nil }
+          .accessibilityLabel("\(words). \(created)")
+      } else {
+        time
+      }
     }
   }
 }

@@ -77,6 +77,7 @@ const savedShape = z.looseObject({
       resolution: z.looseObject({ state: z.enum(['open', 'proposed', 'resolved']) }),
       optionsVersion: z.number(),
       createdAt: z.number(),
+      agentAt: z.number().optional(),
       updatedAt: z.number(),
       version: z.number(),
       owner: z.string().optional(),

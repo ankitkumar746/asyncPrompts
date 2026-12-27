@@ -238,11 +238,13 @@ public struct Item: Codable, Equatable, Sendable {
   public var pinned: Bool?
   /// Not on a brief card.
   public var createdAt: Int?
+  /// When Claude last changed the card, once it has. Not on a brief card.
+  public var agentAt: Int?
 
   enum CodingKeys: String, CodingKey {
     case id, kind, title, humanTitle, status, agentPriority, humanPriority, resolution
     case updatedAt, version, background, recommendation, impact, body, otherFacts, options
-    case optionsVersion, allowOther, group, thread, work, pinned, ownerGone, createdAt
+    case optionsVersion, allowOther, group, thread, work, pinned, ownerGone, createdAt, agentAt
     case later, owner
     case isBrief = "brief"
     case isCut = "cut"
@@ -285,6 +287,7 @@ extension Item {
     owner = try from.decodeIfPresent(String.self, forKey: .owner)
     ownerGone = try from.decode(Bool.self, forKey: .ownerGone)
     createdAt = try from.decode(Int.self, forKey: .createdAt)
+    agentAt = try from.decodeIfPresent(Int.self, forKey: .agentAt)
   }
 }
 
