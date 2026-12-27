@@ -27,7 +27,10 @@ export function bigChecks({ ask, card, ...world }: World): void {
     const key = (text: string) => driven.tell('key', { text });
     const choice = (id: string, more: Record<string, unknown> = {}) =>
       card(id, { kind: 'single_choice', options, ...more });
-    const picture = async (name: string, more: { width?: number; height?: number } = {}) => {
+    const picture = async (
+      name: string,
+      more: { width?: number; height?: number; live?: boolean } = {},
+    ) => {
       const folder = process.env.BIG_PICTURES;
       if (!folder) return;
       mkdirSync(folder, { recursive: true });
@@ -57,7 +60,7 @@ export function bigChecks({ ask, card, ...world }: World): void {
       await pause(450);
     };
     const show = async (name: string, items: object[], arrangement = 'stack') => {
-      await ask(name, items);
+      const session = await ask(name, items);
       await until(async () => {
         await driven.tell('show', { text: name });
         await driven.tell('arrange', { text: arrangement });
@@ -67,6 +70,7 @@ export function bigChecks({ ask, card, ...world }: World): void {
         expect(now.onScreen.length).toBeGreaterThan(arrangement === 'stack' ? 0 : -1);
       });
       await pause(400);
+      return session;
     };
     const grown = async (id: string) => {
       await state((now) => expect(now).toMatchObject({ big: id, isMoving: false }));
@@ -105,6 +109,85 @@ export function bigChecks({ ask, card, ...world }: World): void {
         expect(now.drafts.b?.text).toBe('Only for orders of this year.');
       });
       await driven.tell('arrange', { text: 'stack' });
+    });
+
+    it('offers to scroll a long text to its end, in the stack, big and in the list', async () => {
+      const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');
+      await show('to the end', [card('a', { body: long }), card('b')]);
+      const button = async () => (await driven.state()).spots['Scroll to end'];
+      const offered = () => until(async () => expect(await button()).toBeDefined());
+      const middle = async () => {
+        const [x = 0, y = 0, width = 0, height = 0] = (await button()) ?? [];
+        return { x: x + width / 2, y: y + height / 2 };
+      };
+      const press = async () => {
+        await offered();
+        await pause(200);
+        const mouse = { ...(await middle()), click: 1 as const, inWindow: true };
+        await driven.tell('mouse', { mouse });
+        await until(async () => expect(await button()).toBeUndefined());
+      };
+      const turn = async (by: number, at: { x: number; y: number }) => {
+        const swipe = { ...at, by, across: 0, steps: 5, glide: 0, wheel: true };
+        await driven.tell('swipe', { swipe });
+      };
+      expect(await button()).toBeUndefined(); // its text fits
+      await driven.tell('details', { card: 'a' });
+      await offered();
+      await picture('to-end-stack', { live: true });
+      const { front } = await driven.state();
+      const at = await middle();
+      await turn(-20, at); // it is no obstacle for the wheel
+      await state((now) => expect(now.scrolled).toBeGreaterThan(50));
+      await press();
+      const { scrolled, front: after } = await driven.state();
+      expect(scrolled).toBeGreaterThan(1000);
+      expect(after).toEqual(front);
+      await turn(-400, at);
+      expect((await driven.state()).scrolled).toBeCloseTo(scrolled, 0);
+      expect((await driven.state()).stack[0]).toBe('a front');
+
+      await pressSize(front, 44);
+      await grown('a');
+      await press();
+      expect((await driven.state()).bigScrolled).toBeGreaterThan(500);
+      await key('escape');
+      await small();
+
+      await driven.tell('arrange', { text: 'all' });
+      await until(async () => {
+        if (!(await driven.state()).open.includes('a')) await driven.tell('fold', { card: 'a' });
+        expect((await driven.state()).cards.a?.[3]).toBeGreaterThan(200);
+      });
+      await press();
+      await driven.tell('arrange', { text: 'stack' });
+    });
+
+    it('reaches the end of a conversation of which only a part is built', async () => {
+      const { client } = await show('to the end of a talk', [card('talk'), card('b')]);
+      for (let i = 1; i <= 60; i++) {
+        const said = { item_id: 'talk', text: `Message ${i}. ${paragraph}` };
+        await client.call(
+          'reply',
+          said,
+          [join(world.dir(), 'to the end of a talk')],
+          new AbortController().signal,
+        );
+      }
+      await pause(500);
+      for (let i = 0; i < 3; i++) await driven.tell('earlier', { card: 'talk' });
+      await until(async () => expect((await driven.state()).spots['Scroll to end']).toBeDefined());
+      await pause(300);
+      const { spots } = await driven.state();
+      const [x = 0, y = 0, width = 0, height = 0] = spots['Scroll to end'] ?? [];
+      const at = { x: x + width / 2, y: y + height / 2 };
+      await driven.tell('mouse', { mouse: { ...at, click: 1, inWindow: true } });
+      await state((now) => expect(now.spots['Scroll to end']).toBeUndefined());
+      const { scrolled } = await driven.state();
+      const swipe = { ...at, by: -400, across: 0, steps: 5, glide: 0, wheel: true };
+      await driven.tell('swipe', { swipe });
+      await pause(200);
+      expect((await driven.state()).scrolled - scrolled).toBeLessThan(25);
     });
 
     it('grows out of the stack, is answered there, and the next one is small', async () => {

@@ -113,6 +113,13 @@ export const SummarizeIcon = ({ size = 15 }: IconProps) => (
   </Svg>
 );
 
+/** To the end of a long text: down to a line. */
+export const ToEndIcon = ({ size = 14 }: IconProps) => (
+  <Svg size={size}>
+    <path d="M8 2.5v7.5M4.5 6.75 8 10.25l3.5-3.5M3.5 13.5h9" />
+  </Svg>
+);
+
 /** Answer beside the conversation: two panes side by side. */
 export const ColumnsIcon = ({ size = 15 }: IconProps) => (
   <Svg size={size}>

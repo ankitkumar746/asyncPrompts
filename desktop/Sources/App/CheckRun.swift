@@ -493,6 +493,9 @@ final class CheckRun {
       uniqueKeysWithValues: (parts?.infoPlaces ?? [:]).map { ($0.key.words, corners($0.value)) })
     spots["box"] = parts?.places[.box].map(corners)
     spots["keys"] = parts?.places[.keys].map(corners)
+    spots["Scroll to end"] = parts?.places.first {
+      if case .toEnd = $0.key { true } else { false }
+    }.map { corners($0.value) }
     let screen = app.window.panel?.screen
     let dock = screen.map { $0.visibleFrame.minY - $0.frame.minY } ?? 0
     let below = (app.window.panel?.frame.height ?? 0) - (parts?.places[.keys]?.maxY ?? 0)

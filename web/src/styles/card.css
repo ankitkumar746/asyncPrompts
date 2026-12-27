@@ -554,6 +554,39 @@
   padding-block: 3px;
 }
 
+/* Over the text's lower edge and no taller than nothing, so that the card
+   stays as it is when the button comes or goes. */
+.to-end {
+  display: none;
+  position: relative;
+  height: 0;
+}
+.conversation[data-far] + .to-end {
+  display: block;
+}
+.to-end button {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  translate: -50%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid var(--c-rule-strong);
+  border-radius: var(--r-pill);
+  background: var(--c-field);
+  box-shadow: 0 3px 10px rgb(0 0 0 / 0.2);
+  font: 500 13.5px / 1 var(--font-ui);
+  color: var(--c-ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.to-end button:hover {
+  background: var(--c-sunken);
+}
+
 /* ---------- thread ---------- */
 .thread {
   margin-top: 20px;

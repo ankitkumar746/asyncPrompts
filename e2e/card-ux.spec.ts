@@ -317,6 +317,49 @@ test('a long thread scrolls inside its card; the answer box stays put', async ({
   expect((await state()).top).toBeCloseTo(reading, 0);
 });
 
+test('a long card offers to scroll to its end, a shorter one does not', async ({ page }) => {
+  const [, SECOND = ''] = DEMO_ITEMS.map((i) => i.id);
+  const body = Array.from({ length: 60 }, (_, i) => `Paragraph ${i}.`).join('\n\n');
+  demo.store.agentReply(FIRST, { text: `${body}\n\nThe last words.` });
+  await open(page);
+  const card = byId(page, FIRST);
+  const conversation = card.locator('.conversation');
+  const toEnd = card.getByRole('button', { name: 'Scroll to end' });
+  const left = () =>
+    conversation.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  // At the end there is nowhere to go.
+  await expect.poll(left).toBeLessThan(24);
+  await expect(toEnd).toBeHidden();
+  await expect(byId(page, SECOND).getByRole('button', { name: 'Scroll to end' })).toBeHidden();
+
+  for (const isFull of [false, true]) {
+    if (isFull) await card.getByRole('button', { name: 'Full screen' }).click();
+    const shown = isFull ? page.getByRole('dialog') : card;
+    const text = shown.locator('.conversation');
+    const button = shown.getByRole('button', { name: 'Scroll to end' });
+    // What scrolls while the card is being laid out isn't you, and is undone.
+    await expect(async () => {
+      await text.evaluate((el) => el.scrollTo(0, 0));
+      await expect(button).toBeVisible({ timeout: 300 });
+    }).toPass();
+    // It lies over the text's lower edge, above the answer, and moves neither.
+    const [over, room, answer] = [
+      await button.boundingBox(),
+      await text.boundingBox(),
+      await shown.locator('.card__side').boundingBox(),
+    ];
+    if (!over || !room || !answer) throw new Error('missing parts');
+    expect(over.y).toBeGreaterThan(room.y + room.height / 2);
+    expect(over.y + over.height).toBeLessThanOrEqual(answer.y + 1);
+    await button.click();
+    await expect
+      .poll(() => text.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+      .toBeLessThan(24);
+    await expect(button).toBeHidden();
+    expect((await text.boundingBox())?.height).toBeCloseTo(room.height, 0);
+  }
+});
+
 test('the terminal reading style sets Claude’s words in monospace and stays on', async ({
   page,
 }) => {

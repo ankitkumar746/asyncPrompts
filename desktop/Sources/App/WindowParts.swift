@@ -53,6 +53,8 @@ import SwiftUI
     case enlarged
     /// The big card, and its text.
     case big, bigText
+    /// "Scroll to end", on a card with a long text.
+    case toEnd(String)
   }
   /// From the window's upper left corner.
   @ObservationIgnored var places: [Spot: CGRect] = [:]

@@ -38,7 +38,7 @@ import {
 } from './Composer';
 import { CopyButton } from './CopyButton';
 import { FullScreenButton, FullScreenPanel, LayoutButton, useFullScreen } from './FullScreen';
-import { CheckIcon, ChevronIcon, KindBadge, PencilIcon, PinIcon } from './Icons';
+import { CheckIcon, ChevronIcon, KindBadge, PencilIcon, PinIcon, ToEndIcon } from './Icons';
 import { PinButton, PriorityControl, PriorityTag } from './Priority';
 import { Proposal } from './Proposal';
 import { Inline, Prose } from './Prose';
@@ -1077,6 +1077,7 @@ function Conversation({
     const edges = () => {
       el.toggleAttribute('data-more-above', el.scrollTop > 1);
       el.toggleAttribute('data-more-below', !atEnd());
+      el.toggleAttribute('data-far', !atEnd() && el.scrollHeight > 2 * el.clientHeight);
       // A scroll box is a tab stop, so the keyboard can read back through it.
       if (el.scrollHeight > el.clientHeight + 1) el.tabIndex = 0;
       else el.removeAttribute('tabindex');
@@ -1204,10 +1205,26 @@ function Conversation({
     place.current();
   }, [item.thread.length]);
 
+  const toEnd = () => {
+    memory.pinned = true;
+    place.current();
+    // The button goes; the keyboard carries on in the text.
+    ref.current?.focus({ preventScroll: true });
+  };
+
   return (
-    <div ref={ref} className="conversation">
-      <div>{children}</div>
-    </div>
+    <>
+      <div ref={ref} className="conversation">
+        <div>{children}</div>
+      </div>
+      {/* Shown by CSS while the box says there is far to go (data-far). */}
+      <div className="to-end">
+        <button type="button" onClick={toEnd}>
+          <ToEndIcon />
+          Scroll to end
+        </button>
+      </div>
+    </>
   );
 }
 
