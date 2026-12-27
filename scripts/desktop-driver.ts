@@ -25,6 +25,8 @@ export interface AppState {
   /** Light or dark cards: what was chosen, and what they are now. */
   shade: 'mac' | 'light' | 'dark';
   isDark: boolean;
+  /** Whether screenshots, recordings and shared screens show the tab. */
+  isTabCaptured: boolean;
   arrangement: 'stack' | 'all';
   /** The cards of the stack that can be seen, as "id front", "id line" or "id edge". */
   stack: string[];

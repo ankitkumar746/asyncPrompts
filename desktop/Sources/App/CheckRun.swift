@@ -369,6 +369,14 @@ final class CheckRun {
 
   // MARK: what the app knows and costs
 
+  /// As macOS has it: `sharingType` keeps saying `.none` after that was changed back.
+  private var isTabCaptured: Bool {
+    let about =
+      CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(app.tab.windowNumber))
+      as? [[String: Any]]
+    return about?.first?[kCGWindowSharingState as String] as? Int != 0
+  }
+
   private struct State: Encodable {
     var isOpen: Bool
     var isVisible: Bool
@@ -378,6 +386,7 @@ final class CheckRun {
     /// What was chosen, and what the cards are now.
     var shade: String
     var isDark: Bool
+    var isTabCaptured: Bool
     var arrangement: String
     /// The cards of the stack that can be seen, as `id role`.
     var stack: [String]
@@ -509,6 +518,7 @@ final class CheckRun {
       opacity: app.window.panel?.alphaValue ?? 0,
       isDrawn: app.window.panel?.occlusionState.contains(.visible) == true,
       shade: app.tabView.shade.rawValue, isDark: app.window.parts?.isDark ?? Type.isDark,
+      isTabCaptured: isTabCaptured,
       arrangement: board.arrangement.rawValue,
       stack: board.slots.map { "\($0.item.id) \($0.role)" }, behind: board.behind,
       isMoving: app.window.parts?.isTurning == true,

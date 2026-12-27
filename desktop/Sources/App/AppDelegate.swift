@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let seenReplies = "seenReplies"
   private static let tabPlace = "tabPlace"
   private static let shade = "shade"
+  private static let tabInCaptures = "tabInCaptures"
   /// Where you dragged the tab; nil until you do.
   private var tabPlace = UserDefaults.standard.string(forKey: tabPlace).flatMap(TabPlace.init)
 
@@ -58,6 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     NSApp.mainMenu = mainMenu()
     tab.contentView = tabView
     tab.hasShadow = true
+    showInCaptures(UserDefaults.standard.bool(forKey: Self.tabInCaptures))
     tabView.onClick = { [weak self] in self?.toggleWindow() }
     tabView.onResize = { [weak self] in self?.placeTab() }
     tabView.onDrag = { [weak self] in self?.dragTab(to: $0, grabbedAt: $1) }
@@ -65,6 +67,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     window.onOpen = { [weak self] _ in self?.showTab() }
     tabView.onMenu = { [weak self] in self?.connect() }
     tabView.onShade = { [weak self] in self?.choose($0) }
+    tabView.onCaptures = { [weak self] in
+      UserDefaults.standard.set($0, forKey: Self.tabInCaptures)
+      self?.showInCaptures($0)
+    }
     tabView.onLook = { [weak self] in self?.window.shadeChanged() }
     window.chooseShade = { [weak self] in self?.choose($0) }
     // A check must see the same on every Mac.
@@ -146,6 +152,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       case .light: NSAppearance(named: .aqua)
       case .dark: NSAppearance(named: .darkAqua)
       }
+  }
+
+  /// Whether screenshots, recordings and shared screens show the tab. You always see it.
+  private func showInCaptures(_ isShown: Bool) {
+    tabView.isInCaptures = isShown
+    tab.sharingType = isShown ? .readOnly : .none
   }
 
   private func dropTab() {
