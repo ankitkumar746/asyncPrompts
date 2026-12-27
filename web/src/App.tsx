@@ -17,6 +17,7 @@ import { COLLAPSE, TRAVEL } from './lib/motion';
 import { noticeTitle, notify } from './lib/notify';
 import {
   isPutAside,
+  isToReview,
   pinnedFirst,
   pruneFilters,
   shownPriority,
@@ -72,6 +73,7 @@ export function App({
   // put aside, which count only while "Later" shows them; the priority filter only
   // hides cards, it never reorders them.
   const aside = all.filter(isPutAside);
+  const toReview = all.filter(isToReview).length;
   const withAside = filter.selected.has('later');
   const inSection = (status: ItemStatus) =>
     pinnedFirst(all.filter((i) => i.status === status && (withAside || !isPutAside(i))));
@@ -227,6 +229,7 @@ export function App({
           needs={0}
           working={0}
           resolved={0}
+          toReview={0}
           aside={0}
           filter={filter}
           showFilter={false}
@@ -247,6 +250,7 @@ export function App({
         session={session}
         needs={waiting}
         working={inWork}
+        toReview={toReview}
         aside={aside.length}
         resolved={resolved.length}
         filter={filter}
@@ -498,7 +502,7 @@ function Hidden({
 }) {
   return (
     <Empty epoch={epoch}>
-      Your priority filter hides {count === 1 ? 'the card' : `all ${count} cards`} here.{' '}
+      Your filter hides {count === 1 ? 'the card' : `all ${count} cards`} here.{' '}
       <button type="button" className="linkish" onClick={onShowAll}>
         Show all
       </button>

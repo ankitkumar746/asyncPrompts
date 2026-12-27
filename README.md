@@ -87,6 +87,8 @@ check, all at once. In the chat they share one scroll:
   Filter by priority, or pin a card to the top.
 - Mark a card **Later** to put it aside: it leaves the lists and counts until you
   bring it back or answer it.
+- **Review** shows only the cards Claude wants to close and that wait for you to
+  agree.
 - Cards fold to one line while Claude works on them, and stay folded until you
   open them ("New from Claude" when it replies). New cards arrive folded with a
   blue dot (Settings can switch that off); each section has Fold all /

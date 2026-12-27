@@ -1168,7 +1168,10 @@ describe("the cards' window, with all cards in a list", () => {
       await until(async () => {
         await other.tell('click');
         await other.tell('show', { text: 'closes' });
-        expect((await other.state()).needs).toContain('closes');
+        // Only what Claude wants to close.
+        await other.tell('filter', { text: 'R' });
+        await other.tell('arrange', { text: 'all' });
+        expect((await other.state()).sections).toEqual({ 'Needs you': ['closes'] });
       });
       await other.tell('agree', { card: 'closes' });
     } finally {

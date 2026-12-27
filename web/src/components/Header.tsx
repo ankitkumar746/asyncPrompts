@@ -52,6 +52,8 @@ export interface HeaderProps {
   > | null;
   needs: number;
   working: number;
+  /** Cards Claude wants to close. */
+  toReview: number;
   /** Cards put aside for later. */
   aside: number;
   resolved: number;
@@ -67,12 +69,14 @@ const CHIP: Record<FilterKey, { label: string; tip: string }> = {
   '2': { label: 'P2', tip: `P2: ${PRIORITY_MEANING[2]}` },
   '3': { label: 'P3', tip: `P3: ${PRIORITY_MEANING[3]}` },
   later: { label: 'Later', tip: 'Cards you put aside for later' },
+  review: { label: 'Review', tip: 'Cards Claude wants to close, if you agree' },
 };
 
 export function Header({
   session,
   needs,
   working,
+  toReview,
   aside,
   resolved,
   filter,
@@ -125,7 +129,7 @@ export function Header({
 
         {session && showFilter && (
           <fieldset className="pfilter">
-            <legend className="sr">Show only these priorities (hides cards, never reorders)</legend>
+            <legend className="sr">Show only these cards (hides cards, never reorders)</legend>
             {FILTER_KEYS.map((key) => (
               <button
                 key={key}
@@ -140,6 +144,7 @@ export function Header({
               >
                 {CHIP[key].label}
                 {key === 'later' && aside > 0 && ` ${aside}`}
+                {key === 'review' && toReview > 0 && ` ${toReview}`}
               </button>
             ))}
           </fieldset>

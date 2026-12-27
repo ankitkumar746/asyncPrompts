@@ -53,6 +53,8 @@ public struct Headline: Equatable, Sendable {
     let hidden =
       desk.filter == [Desk.later]
       ? "Nothing is put aside for later."
+      : desk.filter == [Desk.review]
+      ? "No card waits for you to agree and close it."
       : desk.filter.isEmpty ? caughtUp : "No cards with this priority."
     self.init(title: title, note: note)
     if desk.projects.isEmpty {
