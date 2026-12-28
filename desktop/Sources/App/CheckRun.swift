@@ -295,7 +295,7 @@ final class CheckRun {
     let keys: [String: (code: UInt16, letters: String)] = [
       "return": (36, "\r"), "escape": (53, "\u{1b}"), "up": (126, "\u{f700}"),
       "down": (125, "\u{f701}"), "page up": (116, "\u{f72c}"), "page down": (121, "\u{f72d}"),
-      "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "left": (123, "\u{f702}"),
+      "x": (7, "x"), "1": (18, "1"), "2": (19, "2"), "9": (25, "9"), "left": (123, "\u{f702}"),
       "right": (124, "\u{f703}"), "r": (15, "r"), "/": (44, "/"),
     ]
     let isCommand = name.hasPrefix("command ")
@@ -447,8 +447,11 @@ final class CheckRun {
     /// The card that is big, and where it lies.
     var big: String?
     var bigCard: [Double]?
-    /// How far down its text is scrolled.
+    /// How far down its text is scrolled, and where that lies.
     var bigScrolled: Double?
+    var bigText: [Double]?
+    /// Where big cards are answered.
+    var answerPlace: String
     /// How many pixels wide the enlarged one is.
     var enlargedPixels: Int?
     /// The message bar and your messages, if they are open.
@@ -583,6 +586,8 @@ final class CheckRun {
         ? nil
         : parts?.places[.bigText].flatMap { app.window.panel?.scroller(at: $0) }
           .map { Double($0.contentView.bounds.minY) },
+      bigText: board.big == nil ? nil : parts?.places[.bigText].map(corners),
+      answerPlace: board.answerPlace.rawValue,
       enlargedPixels: parts?.enlarged?.image.width,
       isWriting: parts?.isWriting == true, showsMessages: parts?.showsMessages == true,
       message: desk.message, messageError: desk.messageError,

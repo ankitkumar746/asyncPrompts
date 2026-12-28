@@ -98,6 +98,11 @@ extension Item {
   /// Claude asks to close the card: `Desk.agree` or `Desk.keepOpen` answers.
   public var proposesToClose: Bool { resolution.state == .proposed && resolution.by == .agent }
 
+  /// How many there are to pick from, with "Other".
+  public var optionCount: Int {
+    kind == .suggestion ? 2 : (options?.count ?? 0) + (allowOther == true ? 1 : 0)
+  }
+
   /// Another one means Claude posted the card again.
   fileprivate var revision: String? { thread.first?.id }
 
@@ -203,6 +208,16 @@ public enum Answer {
       return nil
     }
     return input
+  }
+
+  /// What is picked and not sent yet, for where the options are hidden.
+  public static func pickedWords(_ draft: Draft, on item: Item) -> String? {
+    var words = (item.options ?? []).filter { draft.picks.contains($0.id) }.map(\.label)
+    if draft.picks.contains(other) { words.append(filled(draft.other) ?? "Other") }
+    if item.kind == .suggestion {
+      words = draft.verdict == .approve ? ["Approve"] : draft.verdict == .reject ? ["Reject"] : []
+    }
+    return words.isEmpty ? nil : "Picked: " + words.joined(separator: ", ")
   }
 
   /// Without the space around it; nil when nothing is left.

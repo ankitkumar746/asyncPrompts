@@ -297,6 +297,103 @@ export function bigChecks({ ask, card, ...world }: World): void {
       expect((await driven.state()).drafts.a?.picks).toEqual(['part']);
     });
 
+    it('is answered below its text, or at the right, with its options out of the way', async () => {
+      const body = `${paragraph}\n\n`.repeat(12);
+      const many = Array.from({ length: 9 }, (_, i) => ({
+        id: `o${i + 1}`,
+        label: `Way ${i + 1}`,
+      }));
+      await show('answer place', [
+        choice('a', { title: 'How should the shop pay out refunds?', body, options: many }),
+        choice('b'),
+      ]);
+      await driven.tell('details', { card: 'a' });
+      await pressSize((await driven.state()).front, 44);
+      await grown('a');
+      const hint = 'Add a note…';
+      /** Where its text, the note and the paper lie: left, top, width, height. */
+      const places = async () => {
+        const { bigText = [], fields, bigCard = [] } = await driven.state();
+        return { text: bigText, note: fields[hint]?.slice(3, 7) ?? [], card: bigCard };
+      };
+      const click = async (fromRight: number) => {
+        const [left = 0, top = 0, width = 0] = (await places()).card;
+        const mouse = {
+          x: left + width - fromRight,
+          y: top + 37,
+          click: 1 as const,
+          inWindow: true,
+        };
+        await driven.tell('mouse', { mouse });
+      };
+      const bottom = ([, top = 0, , height = 0]: number[]) => top + height;
+      expect((await driven.state()).answerPlace).toBe('below');
+      const below = await places();
+      expect(below.note[1]).toBeGreaterThan(bottom(below.text));
+      expect(bottom(below.note)).toBeLessThan(bottom(below.card));
+      expect(below.text[2]).toBeGreaterThan((below.card[2] ?? 0) - 100);
+      expect(below.text[3]).toBeGreaterThan((below.card[3] ?? 0) * 0.25);
+      await picture('below');
+
+      // Without the options the text gets their room, and the note stays where it was.
+      await driven.tell('write', { card: 'a', text: 'From Monday on.' });
+      await driven.tell('listen');
+      expect(await driven.tell('act', { text: 'Hide options' })).toBe('true');
+      await until(async () =>
+        expect((await places()).text[3]).toBeGreaterThan((below.text[3] ?? 0) + 150),
+      );
+      expect((await places()).note).toEqual(below.note);
+      await picture('hidden');
+      // A number shows them again, down to the one it picked.
+      await key('9');
+      await state((now) => expect(now.drafts.a?.picks).toEqual(['o9']));
+      await until(async () => expect((await places()).text).toEqual(below.text));
+      await pause(300);
+      // It lies right above the note now: a click takes the pick away, another brings it back.
+      const [noteLeft = 0, noteTop = 0] = below.note;
+      const ninth = { x: noteLeft + 200, y: noteTop - 50, click: 1 as const, inWindow: true };
+      for (const picks of [undefined, ['o9']]) {
+        await driven.tell('mouse', { mouse: ninth });
+        await state((now) => expect(now.drafts.a?.picks ?? []).toEqual(picks ?? []));
+        await pause(500);
+      }
+      expect(await driven.tell('act', { text: 'Hide options' })).toBe('true');
+      await until(async () => expect((await places()).text).not.toEqual(below.text));
+      await picture('hidden-picked');
+
+      // The icon moves the answer; what was picked, written and read stays.
+      await key('down');
+      await state((now) => expect(now.bigScrolled).toBeGreaterThan(20));
+      const { bigScrolled = 0 } = await driven.state();
+      await click(88);
+      await state((now) => expect(now.answerPlace).toBe('right'));
+      await until(async () => {
+        const { text, note } = await places();
+        expect(note[0]).toBeGreaterThan((text[0] ?? 0) + (text[2] ?? 0));
+      });
+      await state((now) => {
+        expect(now.drafts.a).toMatchObject({ picks: ['o9'], text: 'From Monday on.' });
+        expect(now.bigScrolled).toBeCloseTo(bigScrolled, 0);
+      });
+      await picture('right');
+      // The next card is answered there too, and so is one after a new start.
+      await key('escape');
+      await small();
+      await driven.quit();
+      await start();
+      await driven.tell('show', { text: 'answer place' });
+      await state((now) => expect(now.stack[0]).toBe('a front'));
+      await pause(500);
+      await pressSize((await driven.state()).front, 44);
+      await grown('a');
+      expect((await driven.state()).answerPlace).toBe('right');
+      await click(72);
+      await state((now) => expect(now.answerPlace).toBe('below'));
+      expect((await driven.state()).big).toBe('a');
+      await key('escape');
+      await small();
+    });
+
     it('grows with a double-click on its heading in the stack, and is small after another', async () => {
       await show('big double', [choice('a'), choice('b')]);
       const { front } = await driven.state();
