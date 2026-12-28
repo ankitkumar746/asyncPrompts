@@ -176,8 +176,7 @@ and is acted on.
 ## 4. Domain model (`src/core`, pure, no I/O)
 
 ```ts
-type ItemKind =
-  "question" | "single_choice" | "multi_choice" | "suggestion" | "result";
+type ItemKind = 'question' | 'single_choice' | 'multi_choice' | 'suggestion' | 'result';
 
 interface Item {
   id: string; // agent-chosen slug, unique per session
@@ -195,7 +194,7 @@ interface Item {
   thread: Message[]; // append-only
   resolution: Resolution; // two-party protocol
   work?: {
-    state: "working" | "on_hold" | "blocked";
+    state: 'working' | 'on_hold' | 'blocked';
     note?: string;
     blockedBy?: string;
     at: number;
@@ -209,33 +208,33 @@ interface Item {
 interface Message {
   id: string;
   seq: number; // seq: session-global monotonic counter
-  author: "agent" | "human";
+  author: 'agent' | 'human';
   at: number;
   text?: string; // markdown
   choices?: { id: string; label: string }[]; // snapshotted labels
   other?: string; // human free-text "other"
-  verdict?: "approve" | "reject" | "acknowledge";
+  verdict?: 'approve' | 'reject' | 'acknowledge';
   event:
-    | "post"
-    | "reply"
-    | "resolve_propose"
-    | "resolve_accept"
-    | "resolve_decline"
-    | "reopen"
-    | "summarize_request"
-    | "summary";
-  summaryMode?: "fold" | "delete" | "keep_last"; // summarize requests and summaries
+    | 'post'
+    | 'reply'
+    | 'resolve_propose'
+    | 'resolve_accept'
+    | 'resolve_decline'
+    | 'reopen'
+    | 'summarize_request'
+    | 'summary';
+  summaryMode?: 'fold' | 'delete' | 'keep_last'; // summarize requests and summaries
   throughSeq?: number; // summaries: the request's seq; it covers every message up to it
   changes?: string[]; // item fields the agent patched with this reply
-  work?: "working" | "on_hold" | "blocked"; // agent reply: the work state it set (progress update)
-  delivery?: "pending" | "pushed" | "delivered"; // human messages only
+  work?: 'working' | 'on_hold' | 'blocked'; // agent reply: the work state it set (progress update)
+  delivery?: 'pending' | 'pushed' | 'delivered'; // human messages only
   clientId?: string; // idempotency key (human messages, resolution actions)
 }
 
 type Resolution =
-  | { state: "open" }
-  | { state: "proposed"; by: "agent" | "human"; summary?: string; at: number }
-  | { state: "resolved"; summary?: string; at: number };
+  | { state: 'open' }
+  | { state: 'proposed'; by: 'agent' | 'human'; summary?: string; at: number }
+  | { state: 'resolved'; summary?: string; at: number };
 ```
 
 **Derived status.** Status is never stored: it is computed from the thread,
