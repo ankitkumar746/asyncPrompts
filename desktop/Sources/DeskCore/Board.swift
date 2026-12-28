@@ -11,11 +11,12 @@ import Observation
 
   public init(
     _ desk: Desk, hub: any HubSending, arrangement: Arrangement = .stack,
-    browse: @escaping (URL) -> Bool
+    answerPlace: AnswerPlace = .below, browse: @escaping (URL) -> Bool
   ) {
     self.desk = desk
     self.hub = hub
     self.arrangement = arrangement
+    self.answerPlace = answerPlace
     home = arrangement
     self.browse = browse
     desk.findFront = { [weak self] in
@@ -43,6 +44,12 @@ import Observation
   @ObservationIgnored public weak var stage: (any Stage)?
   /// The card you made big, as long as it is there; see `big`.
   var grown: String?
+  /// Where every big card is answered.
+  public internal(set) var answerPlace: AnswerPlace
+  /// Told when you move it.
+  @ObservationIgnored public var onAnswerPlace: ((AnswerPlace) -> Void)?
+  /// Cards whose options you put out of the way.
+  var optionless: Set<String> = []
 
   // MARK: where you were (see BoardPlaces.swift)
 
@@ -114,6 +121,7 @@ import Observation
     kept = [:]
     longTalks = []
     changing = []
+    optionless = []
     held = []
     inUse = nil
     chosen = []
@@ -130,7 +138,7 @@ import Observation
     let open = arrangement == .stack ? unfolded : unfolded.union(holding)
     return Reading(
       unfolded: open, details: details, kept: kept, longTalks: longTalks, changing: changing,
-      texts: texts, lists: lists, fields: fields, grown: left?.grown ?? grown,
+      optionless: optionless, texts: texts, lists: lists, fields: fields, grown: left?.grown ?? grown,
       waiting: left?.waiting ?? Set(desk.needs.map(\.id)))
   }
 
@@ -142,6 +150,7 @@ import Observation
     kept = reading.kept
     longTalks = reading.longTalks
     changing = reading.changing
+    optionless = reading.optionless
     texts = reading.texts
     lists = reading.lists
     fields = reading.fields
@@ -159,6 +168,7 @@ import Observation
     kept = reading.kept
     longTalks = reading.longTalks
     changing = reading.changing
+    optionless = reading.optionless
     texts = reading.texts
     fields = reading.fields
     guard let left else { return }
@@ -340,7 +350,10 @@ import Observation
     let draft = desk[draft: item.id]
     return !draft.picks.isEmpty || draft.verdict != nil || !draft.other.isEmpty
   }
-  public func changeAnswer(_ id: String) { changing.insert(id) }
+  public func changeAnswer(_ id: String) {
+    changing.insert(id)
+    optionless.remove(id)
+  }
 
   /// A press on an option, or on `Answer.other`.
   public func pick(_ option: String, on item: Item) {

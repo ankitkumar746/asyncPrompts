@@ -11,6 +11,8 @@ struct CardBody: View {
     case front(room: CGFloat?)
     /// Nearly as large as the window (`BigCard`), with the answer beside the text.
     case beside
+    /// The same with the answer below, in no more than this room.
+    case under(room: CGFloat)
   }
 
   let desk: Desk

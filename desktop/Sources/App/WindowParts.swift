@@ -234,6 +234,15 @@ import SwiftUI
     board.shrink()
     moves.rearranged(at: .now)
   }
+  /// The big card's answer gets a new view there, so the cursor would be lost anyway.
+  func moveAnswer() {
+    releaseField()
+    board.moveAnswer()
+  }
+  func hideOptions(_ card: String) {
+    releaseField()  // it may be the one of "Other"
+    board.hideOptions(card)
+  }
   /// A click on the upper part of a card.
   func clickHeading(of card: String, inList: Bool) {
     let isBig = board.big?.id == card

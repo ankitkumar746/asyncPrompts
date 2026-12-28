@@ -82,6 +82,9 @@ export interface AppState {
   big?: string;
   bigCard?: number[];
   bigScrolled?: number;
+  /** Where its text lies, and where it is answered. */
+  bigText?: number[];
+  answerPlace: 'below' | 'right';
   /** How many pixels wide the enlarged one is. */
   enlargedPixels?: number;
   /** The message bar is open, and your messages over it. */

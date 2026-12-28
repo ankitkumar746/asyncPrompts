@@ -117,6 +117,21 @@ extension Board {
   }
   public func shrink() { grown = nil }
 
+  /// To the right of the text, or below it again, on every big card.
+  public func moveAnswer() {
+    answerPlace = answerPlace == .below ? .right : .below
+    onAnswerPlace?(answerPlace)
+  }
+
+  /// Puts the options of a card out of the way, so there is more room for its text, or
+  /// brings them back.
+  public func hideOptions(_ id: String) { optionless.formSymmetricDifference([id]) }
+  /// Not when Claude changed the card since you picked: you have to look at them again.
+  public func hidesOptions(_ item: Item) -> Bool {
+    optionless.contains(item.id)
+      && !Answer.current(desk[draft: item.id], for: item).optionsChanged
+  }
+
   // MARK: turning
 
   /// Down: the next card comes forward and this one goes last. Up:
@@ -232,10 +247,12 @@ extension Board {
         return nil
       }
       pick(verdict, on: item)
+      optionless.remove(item.id)
       return verdict.rawValue
     }
     guard let options = item.options, options.indices.contains(number - 1) else { return nil }
     pick(options[number - 1].id, on: item)
+    optionless.remove(item.id)
     return options[number - 1].id
   }
 }

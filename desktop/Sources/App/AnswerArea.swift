@@ -31,8 +31,10 @@ struct AnswerArea: View {
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
     Group {
-      if style == .beside { beside(draft, optionsChanged: optionsChanged) } else {
-        below(draft, optionsChanged: optionsChanged)
+      switch style {
+      case .beside: beside(draft, optionsChanged: optionsChanged)
+      case .under(let room): under(draft, optionsChanged: optionsChanged, room: room)
+      case .listed, .front: below(draft, optionsChanged: optionsChanged)
       }
     }
     // Resolved by someone else, or scrolled away: the cursor went with it.
@@ -125,6 +127,26 @@ struct AnswerArea: View {
       .frame(maxHeight: .infinity, alignment: .top)
       waiting
       buttonRow
+    }
+  }
+
+  /// Below the text of a big card. You can put the options out of the way to read it;
+  /// the note and the buttons are always there.
+  private func under(_ draft: Draft, optionsChanged: Bool, room: CGFloat) -> some View {
+    let picks = !item.proposesToClose && item.optionCount > 0 && board.showsOptions(item)
+    let isHidden = picks && board.hidesOptions(item)
+    return FitColumn(room: room) {
+      if picks { OptionsFold(item: item, draft: draft, isHidden: isHidden).padding(.bottom, 10) }
+      if !isHidden, picks || item.proposesToClose || item.settled != nil {
+        ScrollViewReader { options in
+          Scroller { choices(draft) }
+            .onChange(of: window.pickedByKey, initial: true) {
+              window.pickedByKey.map { options.scrollTo($0) }
+            }
+        }
+        .padding(.bottom, 10).givesWay()
+      }
+      foot(draft, optionsChanged: optionsChanged)
     }
   }
 
@@ -311,6 +333,32 @@ struct AnswerArea: View {
 
   private func accepts(clicks: Int?) -> Bool {
     rule.wrappedValue.press.accepts(clicks: clicks, at: .now, in: window.moves)
+  }
+}
+
+/// Hides the options, or shows them again; what is picked can still be read.
+private struct OptionsFold: View {
+  let item: Item
+  let draft: Draft
+  let isHidden: Bool
+  @Environment(WindowParts.self) private var window
+
+  var body: some View {
+    let count = item.optionCount
+    Button {
+      window.hideOptions(item.id)
+    } label: {
+      HStack(spacing: 6) {
+        Image(systemName: "chevron.right").font(.system(size: 10, weight: .bold))
+          .rotationEffect(.degrees(isHidden ? 0 : 90))
+        Text(verbatim: isHidden ? "Show \(count) option\(count == 1 ? "" : "s")" : "Hide options")
+        if isHidden, let picked = Answer.pickedWords(draft, on: item) {
+          Text(verbatim: picked).foregroundStyle(Type.blue).lineLimit(1).padding(.leading, 8)
+        }
+        Spacer(minLength: 0)
+      }
+      .font(Type.ui(14, 500)).foregroundStyle(Type.ink3).contentShape(.rect)
+    }
   }
 }
 

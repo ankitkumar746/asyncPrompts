@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   private static let seenReplies = "seenReplies"
   private static let tabPlace = "tabPlace"
   private static let shade = "shade"
+  private static let answerPlace = "answerPlace"
   private static let tabInCaptures = "tabInCaptures"
   /// Where you dragged the tab; nil until you do.
   private var tabPlace = UserDefaults.standard.string(forKey: tabPlace).flatMap(TabPlace.init)
@@ -34,7 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let desk = Desk(hub: link, drafts: Drafts(file: drafts))
     let arrangement = UserDefaults.standard.string(forKey: Self.arrangement)
       .flatMap(Arrangement.init)
-    board = Board(desk, hub: link, arrangement: arrangement ?? .stack) { page in
+    let answerPlace = UserDefaults.standard.string(forKey: Self.answerPlace)
+      .flatMap(AnswerPlace.init)
+    board = Board(
+      desk, hub: link, arrangement: arrangement ?? .stack, answerPlace: answerPlace ?? .below
+    ) { page in
       isChecking ? CheckRun.say("browser \(page.absoluteString)") : NSWorkspace.shared.open(page)
     }
     visit = Visit(board, last: UserDefaults.standard.string(forKey: Self.lastProject)) { project in
@@ -49,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     desk.seen = UserDefaults.standard.dictionary(forKey: Self.seenReplies) as? [String: Int] ?? [:]
     desk.onSeen = { UserDefaults.standard.set($0, forKey: Self.seenReplies) }
     board.onArrange = { UserDefaults.standard.set($0.rawValue, forKey: Self.arrangement) }
+    board.onAnswerPlace = {
+      UserDefaults.standard.set($0.rawValue, forKey: Self.answerPlace)
+    }
     visit.onLeave = { [weak window, pictures] in
       window?.takeDown()
       pictures.clear()

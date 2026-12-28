@@ -31,6 +31,7 @@ struct Reading {
   var kept: [String: Talk.Kept] = [:]
   var longTalks: Set<String> = []
   var changing: Set<String> = []
+  var optionless: Set<String> = []
   /// How far down each text is, by card.
   var texts: [String: [Reader: CGFloat]] = [:]
   var lists: [Arrangement: ListPlace] = [:]
@@ -47,6 +48,7 @@ struct Reading {
     kept = kept.filter { ids.contains($0.key) }
     longTalks.formIntersection(ids)
     changing.formIntersection(ids)
+    optionless.formIntersection(ids)
     texts = texts.filter { ids.contains($0.key) }
     // The bar's own begins with the "/".
     fields = fields.filter { name, _ in
@@ -71,3 +73,6 @@ extension Board {
     if arrangement != .stack, isComplete, let findListPlace { lists[arrangement] = findListPlace() }
   }
 }
+
+/// Where a big card is answered, in a window wide enough for both.
+public enum AnswerPlace: String, Sendable { case below, right }
