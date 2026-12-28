@@ -301,19 +301,47 @@ export function bigChecks({ ask, card, ...world }: World): void {
       await show('big double', [choice('a'), choice('b')]);
       const { front } = await driven.state();
       const [x = 0, y = 0] = front;
-      // The heading's words, the free room beside them, and beside the card's kind.
+      // The heading's words, the free room beside them, beside the card's kind, and
+      // the paper's edge above and at the left.
       for (const [dx, dy] of [
         [60, 78],
         [650, 78],
         [420, 34],
+        [420, 6],
+        [8, 60],
       ] as const) {
         await clickFast(x + dx, y + dy, 2);
         await grown('a');
         const [left = 0, top = 0] = (await driven.state()).bigCard ?? [];
-        await clickFast(left + 44 + dx, top + dy, 2);
+        await clickFast(left + (dx < 32 ? dx : 44 + dx), top + dy, 2);
         await small();
         expect((await driven.state()).front, `${dx} ${dy}`).toEqual(front);
       }
+      // Everywhere at the paper's edge, also beside and below the text and the answer.
+      for (const [across, down] of [
+        [3, 3],
+        [8, 'middle'],
+        [-8, 'middle'],
+        [300, -6],
+        [-3, -20],
+      ] as const) {
+        const at = ([left = 0, top = 0, width = 0, height = 0]: number[]) =>
+          [
+            left + (across < 0 ? width : 0) + across,
+            top + (down === 'middle' ? height / 2 : (down < 0 ? height : 0) + down),
+          ] as const;
+        await clickFast(...at(front), 2);
+        await grown('a');
+        await clickFast(...at((await driven.state()).bigCard ?? []), 2);
+        await small();
+        expect((await driven.state()).front, `${across} ${down}`).toEqual(front);
+      }
+      // Not on "Send" while nothing is picked, though that does nothing then.
+      const [, , width = 0, height = 0] = front;
+      await clickFast(x + width - 60, y + height - 48, 2);
+      await pause(500);
+      expect(await driven.state()).toMatchObject({ isOpen: true, isMoving: false });
+      expect((await driven.state()).big).toBeUndefined();
       // One click does nothing here, and a third one presses nothing.
       await driven.tell('mouse', { mouse: { x: x + 60, y: y + 78, click: 1, inWindow: true } });
       await pause(500);
@@ -333,10 +361,11 @@ export function bigChecks({ ask, card, ...world }: World): void {
       for (const was of ['folded', 'open']) {
         const [x = 0, y = 0] = (await driven.state()).cards.a ?? [];
         expect((await driven.state()).open).toEqual(was === 'open' ? ['a'] : []);
-        await clickFast(x + 300, y + 30, 2);
+        await clickFast(x + 300, y + (was === 'open' ? 6 : 30), 2);
         await grown('a');
-        const [left = 0, top = 0] = (await driven.state()).bigCard ?? [];
-        await clickFast(left + 300, top + 34, 2);
+        const [left = 0, top = 0, width = 0] = (await driven.state()).bigCard ?? [];
+        // Also above the answer, when that is at the right.
+        await clickFast(left + (was === 'open' ? width - 200 : 300), top + 8, 2);
         await small();
         await pause(500); // no fold comes late
         expect((await driven.state()).open, was).toEqual(['a']);
