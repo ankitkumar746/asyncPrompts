@@ -19,9 +19,16 @@ export const PRIORITY_MEANING: Record<PriorityLevel, string> = {
 export const isPutAside = (item: Pick<ItemView, 'later' | 'status'>): boolean =>
   item.later === true && item.status !== 'resolved';
 
-/** A filter chip: a priority level, or the cards put aside. */
-export type FilterKey = '1' | '2' | '3' | 'later';
-export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'later'];
+/** Claude proposed to close it, and waits for the human to agree. */
+export const isToReview = (item: Pick<ItemView, 'resolution' | 'later' | 'status'>): boolean =>
+  item.status !== 'resolved' &&
+  item.resolution.state === 'proposed' &&
+  item.resolution.by === 'agent' &&
+  !isPutAside(item);
+
+/** A filter chip: a priority level, the cards put aside, or those Claude wants to close. */
+export type FilterKey = '1' | '2' | '3' | 'later' | 'review';
+export const FILTER_KEYS: readonly FilterKey[] = ['1', '2', '3', 'later', 'review'];
 
 /**
  * A card without a priority goes with P3, so a filter can always reach it.
@@ -34,7 +41,11 @@ const keyOf = (item: ItemView) => String(shownPriority(item) ?? 3) as FilterKey;
  * with "Later". The filter only hides, never reorders.
  */
 export const matchesFilter = (item: ItemView, selected: ReadonlySet<FilterKey>) =>
-  isPutAside(item) ? selected.has('later') : selected.size === 0 || selected.has(keyOf(item));
+  isPutAside(item)
+    ? selected.has('later')
+    : selected.size === 0 ||
+      selected.has(keyOf(item)) ||
+      (selected.has('review') && isToReview(item));
 
 /** Pinned cards first, each group in its existing (creation) order. */
 export const pinnedFirst = (items: readonly ItemView[]): ItemView[] => [

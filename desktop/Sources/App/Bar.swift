@@ -20,6 +20,7 @@ struct Bar: View {
         ForEach([1, 2, 3], id: \.self, content: priority)
         Color.white.opacity(0.24).frame(width: 1, height: 16).padding(.horizontal, 3)
         priority(Desk.later)
+        priority(Desk.review)
       }
       .padding(2).overlay(Capsule().stroke(.white.opacity(0.24)))
       HStack(spacing: 0) {
@@ -49,20 +50,21 @@ struct Bar: View {
 
   private func priority(_ level: Int) -> some View {
     let isOn = desk.filter.contains(level)
-    let count = desk.putAside.count
-    let label =
+    let (name, count) =
       switch level {
-      case Desk.later: count > 0 ? "Later \(count)" : "Later"
-      default: "P\(level)"
+      case Desk.later: ("Later", desk.putAside.count)
+      case Desk.review: ("Review", desk.toReview.count)
+      default: ("P\(level)", 0)
       }
-    return pill(label, isOn: isOn) {
+    let words = InfoSpot.priority(level).words
+    return pill(count > 0 ? "\(name) \(count)" : name, isOn: isOn) {
       desk.filter.formSymmetricDifference([level])
     }
     .spot(.info(.priority(level)), in: window)
     .accessibilityLabel(
-      level == Desk.later
-        ? "Put aside for later: \(count) \(count == 1 ? "card" : "cards")"
-        : "Only \(InfoSpot.priority(level).words.lowercased())")
+      level < 0
+        ? "\(words.prefix(1))\(words.dropFirst().lowercased()): \(count) \(count == 1 ? "card" : "cards")"
+        : "Only \(words.lowercased())")
   }
 
   private func arrangement(_ label: String, _ arrangement: Arrangement) -> some View {

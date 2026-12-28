@@ -33,6 +33,7 @@ same cards.
 | See cards from every project  | **All** in the bar, with P1, P2 or P3: with none of them it shows nothing      |
 | Put a card aside              | **Later** on the card; it leaves every list and count but **Later** in the bar |
 | Bring it back                 | **Later** in the bar, then **Bring back** on the card, or answer it            |
+| See what you can close        | **Review** in the bar: the cards Claude wants to close, if you agree           |
 | Go to the next or last card   | in the stack: arrow keys, or swipe with two fingers                            |
 | Pick an option                | in the stack: its number                                                       |
 | Change an answer              | "Change" beside "You picked: …"                                                |

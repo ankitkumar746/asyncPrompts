@@ -113,7 +113,7 @@ test('the filter hides cards without reordering them, and the counts say so', as
     'aria-pressed',
     'true',
   );
-  await expect(filter.getByRole('button')).toHaveText(['P1', 'P2', 'P3', 'Later']);
+  await expect(filter.getByRole('button')).toHaveText(['P1', 'P2', 'P3', 'Later', 'Review']);
   await filter.getByRole('button', { name: 'P3', exact: true }).click();
   await expect
     .poll(() => idsIn(page, 'needs'))
@@ -124,7 +124,7 @@ test('the filter hides cards without reordering them, and the counts say so', as
   await filter.getByRole('button', { name: 'P3', exact: true }).click();
   setClaudes('payment-provider', 1, 'Blocks the launch');
   await filter.getByRole('button', { name: 'P2', exact: true }).click();
-  await expect(page.getByText('Your priority filter hides all')).toBeVisible();
+  await expect(page.getByText('Your filter hides all')).toBeVisible();
   await page.getByRole('button', { name: 'Show all' }).first().click();
   await expect.poll(() => idsIn(page, 'needs')).toEqual(before);
   await expect(needsHead).not.toContainText('shown');
@@ -320,6 +320,42 @@ test('a card marked Later is put aside: only its chip shows it, and it can come 
   await chip('Later').click();
   await expect.poll(() => idsIn(page, 'needs')).toEqual(before);
   expect(demo.store.get('guest-cart')?.later).toBeUndefined();
+});
+
+test('Review shows only the cards Claude wants to close', async ({ page }) => {
+  setClaudes('guest-cart', 1, 'Blocks checkout');
+  await open(page);
+  const before = await idsIn(page, 'needs');
+  const chip = (name: string) =>
+    page.locator('.pfilter').getByRole('button', { name, exact: true });
+
+  await chip('Review').click();
+  await expect(page.getByText('Your filter hides all')).toBeVisible();
+  // Yours to close is not Claude's: only what waits for your word is here.
+  demo.store.resolve('guest-cart', 'human', 'propose');
+  demo.store.resolve('rate-limits', 'agent', 'propose', { summary: 'Limits stay as they are.' });
+  await expect(chip('Review 1')).toBeVisible();
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(['rate-limits']);
+  await page.reload();
+  await expect(chip('Review 1')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(['rate-limits']);
+
+  // One you put aside stays under Later.
+  demo.store.resolve('payment-provider', 'agent', 'propose', { summary: 'Settled.' });
+  await expect.poll(() => idsIn(page, 'needs')).toHaveLength(2);
+  demo.store.setLater('payment-provider', true);
+  await expect.poll(() => idsIn(page, 'needs')).toEqual(['rate-limits']);
+  await expect(chip('Review 1')).toBeVisible();
+
+  await byId(page, 'rate-limits').getByRole('button', { name: 'Agree & resolve' }).click();
+  await expect.poll(() => demo.store.get('rate-limits')?.resolution.state).toBe('resolved');
+  await expect(chip('Review')).toBeVisible();
+  await chip('Review').click();
+  await expect
+    .poll(() => idsIn(page, 'needs'))
+    .toEqual(
+      before.filter((id) => !['rate-limits', 'payment-provider', 'guest-cart'].includes(id ?? '')),
+    );
 });
 
 test('with every card put aside, the page says where they are; answering one brings it back', async ({

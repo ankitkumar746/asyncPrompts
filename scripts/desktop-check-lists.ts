@@ -307,6 +307,7 @@ export function listChecks({ ask, call, card, ...world }: World): void {
         ...[
           'Only low priority',
           'Put aside for later: 0 cards',
+          'Claude wants to close: 0 cards',
           'Stack',
           'All cards',
           'Quit',

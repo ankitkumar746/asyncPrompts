@@ -46,7 +46,8 @@ import Testing
       InfoSpot.every.map(\.words) == [
         "Project", "Cards from All Projects", "Claude is working", "Resolved",
         "Light or Dark", "Quit asyncPrompts on the desktop (⌘Q)",
-        "Message Claude (/)", "Put Aside for Later", "Highest Priority", "Medium Priority", "Low Priority",
+        "Message Claude (/)", "Claude Wants to Close", "Put Aside for Later", "Highest Priority",
+        "Medium Priority", "Low Priority",
       ])
   }
 }
