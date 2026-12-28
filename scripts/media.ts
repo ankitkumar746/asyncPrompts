@@ -472,7 +472,108 @@ async function focus(browser: Browser) {
   }
 }
 
-const ALL = { topics, projects, rich, focus } as const;
+/**
+ * The README's one GIF of the page: show only what is urgent, ask about one
+ * topic, answer another while Claude works, agree on both, then dark and
+ * another project.
+ */
+async function web(browser: Browser) {
+  const demo = await startDemo({
+    port: 0,
+    open: false,
+    delayMs: 2000,
+    fakeHome: true,
+    items: ITEMS,
+  });
+  try {
+    await demo.addFolder('billing-api', [
+      {
+        id: 'tax-rounding',
+        kind: 'single_choice',
+        title: 'Round tax per line or per invoice?',
+        background: 'The two give different totals by up to a cent per line.',
+        options: [
+          { id: 'line', label: 'Per line', description: 'Matches what the shop shows today.' },
+          { id: 'invoice', label: 'Per invoice', description: 'What accounting asked for.' },
+        ],
+        priority: { level: 1, reason: 'Blocks the tax tests.' },
+      },
+      {
+        id: 'invoice-format',
+        kind: 'question',
+        title: 'Should invoices be PDF, HTML, or both?',
+        background:
+          'Customers get a plain-text email today. Accounting asked for something they can file.',
+        priority: { level: 2, reason: 'Needed for the January invoice run.' },
+      },
+    ]);
+    await pause(500);
+    const page = await openPage(browser, demo, { theme: 'light' });
+    await foldAll(page);
+    const h = hand(page);
+    await h.park();
+    const chip = (key: string) => page.locator(`.pfilter__chip[data-key="${key}"]`);
+    const toTop = async () => {
+      await page.evaluate(() => scrollTo({ top: 0, behavior: 'smooth' }));
+      await page.waitForTimeout(500);
+    };
+    await record('web', page, async () => {
+      await page.waitForTimeout(500);
+      // Only what is urgent.
+      await h.click(chip('1'));
+      await page.waitForTimeout(600);
+      // Topic 1: ask Claude to explain.
+      await h.click(folded(page, /coupons_v1/), 0.3);
+      const coupons = card(page, /coupons_v1/);
+      await h.click(coupons.getByRole('textbox').first(), 0.3);
+      await h.type('Who still queries it every night?');
+      await h.click(coupons.getByRole('button', { name: /Send/ }));
+      await page.waitForTimeout(500);
+      // Topic 2, while Claude works on topic 1.
+      await h.click(folded(page, /payment provider/), 0.3);
+      const payment = card(page, /payment provider/);
+      await h.click(payment.getByText('Stripe', { exact: true }).first());
+      await h.click(payment.getByRole('button', { name: /Send/ }));
+      // Topic 1 is back, with Claude's answer inside it.
+      const answer = coupons.getByText(/here's more detail/i);
+      await answer.waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(400);
+      await h.glide(answer, 0.2);
+      await page.waitForTimeout(1300);
+      await h.click(coupons.getByRole('textbox').first(), 0.3);
+      await h.type('Fine, keep the dump and drop it.');
+      await h.click(coupons.getByRole('button', { name: /Send/ }));
+      await coupons.getByText('Claude thinks this is resolved').waitFor({ timeout: 15_000 });
+      await page.waitForTimeout(500);
+      // What Claude wants to close.
+      await toTop();
+      await h.click(chip('1'));
+      await h.click(chip('review'));
+      await page.waitForTimeout(900);
+      for (const done of [payment, coupons]) {
+        await h.click(done.getByRole('button', { name: 'Agree & resolve' }));
+        await page.waitForTimeout(400);
+      }
+      await toTop();
+      await h.click(chip('review'));
+      await page.waitForTimeout(500);
+      // Dark, and another project.
+      const themes = page.getByRole('group', { name: 'Theme' });
+      await h.glide(themes);
+      await h.click(themes.locator('label').nth(2));
+      await h.glide(page.getByRole('heading', { level: 1 }));
+      await page.waitForTimeout(900);
+      const list = page.getByRole('navigation', { name: 'Projects' });
+      await h.click(list.getByText('billing-api', { exact: true }));
+      await page.waitForTimeout(1500);
+    });
+    await page.context().close();
+  } finally {
+    await demo.close();
+  }
+}
+
+const ALL = { web, topics, projects, rich, focus } as const;
 type Name = keyof typeof ALL;
 const wanted = process.argv.slice(2) as Name[];
 mkdirSync(OUT, { recursive: true });
