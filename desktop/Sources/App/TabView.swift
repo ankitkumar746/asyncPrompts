@@ -27,6 +27,9 @@ final class TabView: NSView {
   /// Light or dark cards: what you chose, and what to do when you choose.
   var shade = Shade.mac
   var onShade: ((Shade) -> Void)?
+  /// Whether screenshots, recordings and shared screens show the tab.
+  var isInCaptures = false
+  var onCaptures: ((Bool) -> Void)?
   /// The Mac, or the app by your choice, turned light or dark.
   var onLook: (() -> Void)?
 
@@ -79,6 +82,11 @@ final class TabView: NSView {
     let opens = menu.addItem(withTitle: login.title, action: #selector(pressLogin), keyEquivalent: "")
     opens.target = self
     opens.state = login.isOn ? .on : .off
+    let captures = menu.addItem(
+      withTitle: "Show icon in screenshots and recordings", action: #selector(pressCaptures),
+      keyEquivalent: "")
+    captures.target = self
+    captures.state = isInCaptures ? .on : .off
     let shades = NSMenu()
     for shade in Shade.allCases {
       let line = shades.addItem(
@@ -95,6 +103,7 @@ final class TabView: NSView {
   }
 
   @objc private func pressLogin() { login.press() }
+  @objc private func pressCaptures() { onCaptures?(!isInCaptures) }
   @objc private func pressShade(_ line: NSMenuItem) {
     (line.representedObject as? String).flatMap(Shade.init).map { onShade?($0) }
   }

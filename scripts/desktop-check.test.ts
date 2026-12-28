@@ -50,6 +50,8 @@ import {
 
 const ID = 'io.github.ankitkumar746.asyncprompts.check';
 const SLOW = 300_000;
+/** The menu line that lets captures show the tab. */
+const CAPTURES = 'Show icon in screenshots and recordings';
 /** An empty folder macOS makes for every sandboxed app. */
 const scripts = join(homedir(), 'Library', 'Application Scripts', ID);
 const skipped =
@@ -571,14 +573,35 @@ describe("the cards' window, with all cards in a list", () => {
     await state((now) => expect(now.isOpen).toBe(false));
   });
 
+  /** The lines of the tab's own menu; with a text, that line is pressed. */
+  const menu = async (text = '') => (await driven.tell('menu', { text })).split(' | ');
+
   it('offers to open when you log in, off until you say so', async () => {
     const line = 'Open when you log in';
-    const menu = (text = '') => driven.tell('menu', { text });
-    expect(await menu()).toBe(`${line} | Light or dark | Quit`);
-    expect(await menu(line)).toBe(`${line} | Light or dark | Quit`);
-    expect(await menu()).toBe(`✓ ${line} | Light or dark | Quit`);
+    expect(await menu()).toEqual([line, CAPTURES, 'Light or dark', 'Quit']);
     await menu(line);
-    expect(await menu()).toBe(`${line} | Light or dark | Quit`);
+    expect(await menu()).toEqual([`✓ ${line}`, CAPTURES, 'Light or dark', 'Quit']);
+    await menu(line);
+    expect((await menu())[0]).toBe(line);
+  });
+
+  it('keeps the tab out of screenshots and recordings until you say so', async () => {
+    const isCaptured = (isTabCaptured: boolean) =>
+      state((now) => expect(now).toMatchObject({ showsTab: true, isTabCaptured }));
+    expect((await menu())[1]).toBe(CAPTURES);
+    await isCaptured(false);
+    await menu(CAPTURES);
+    expect((await menu())[1]).toBe(`✓ ${CAPTURES}`);
+    await isCaptured(true);
+
+    // Your choice is there again after a restart.
+    await driven.quit();
+    await start();
+    expect((await menu())[1]).toBe(`✓ ${CAPTURES}`);
+    await isCaptured(true);
+    await menu(CAPTURES);
+    expect((await menu())[1]).toBe(CAPTURES);
+    await isCaptured(false);
   });
 
   it('draws a picture of itself without disturbing the window', async () => {

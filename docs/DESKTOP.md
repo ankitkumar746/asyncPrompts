@@ -51,7 +51,12 @@ same cards.
 | Go back, or back to your work | Esc                                                                            |
 | Turn the cards light or dark  | the sun or moon in the bar; right-click the tab for **Match the Mac**          |
 | Open it when you log in       | right-click the tab                                                            |
+| Show the tab in screenshots   | right-click the tab; recordings and shared screens show it then too            |
 | Quit                          | right-click the tab; open it again from `~/Applications`                       |
+
+Screenshots, recordings and shared screens leave the tab out until you turn that on; you
+still see it. The open cards are in them like any other window. macOS decides what a
+capture leaves out, so try it once with the program you share your screen with.
 
 What you write is kept until you send it or the card is closed, also when you close the
 window or quit. The window also opens again where you left it: the same card, its details
