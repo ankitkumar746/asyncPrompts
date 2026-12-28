@@ -297,6 +297,7 @@ and fall back to `get_updates`.
 | `resolve`     | `item_id`, `action: propose\|accept\|decline\|reopen`, `summary?`, `channel_ack?`                                                                               | New resolution state + unseen newer human events                                           |
 | `summarize`   | `item_id`, `summary`, `channel_ack?`                                                                                                                            | Only after the human's summarize request: how many messages the summary folds              |
 | `get_updates` | `wait_seconds?` (0–600)                                                                                                                                         | Undelivered human events; marks them delivered                                             |
+| `view_images` | `item_id`, `images[]` (ids, as the answer gives them)                                                                                                           | The pictures themselves. If they don't all fit in one result, how to get the rest          |
 | `list_items`  | `status?`, `item_id?`                                                                                                                                           | A snapshot with the last 20 messages of each thread. For context recovery after compaction |
 | `ui_link`     | —                                                                                                                                                               | A single-use link to the page, for the agent to show the human                             |
 
@@ -330,11 +331,12 @@ and its own routes under `/api/p/<key>/`.
 | `POST /api/session`                     | Swap a launch code for the session token (and the project it opens)                                       |
 | `GET /api/p/:key/state`                 | Session info + all items of project `key`                                                                 |
 | `GET /api/p/:key/events`                | SSE: a `snapshot` first, then `item` (full item upsert) and `session` events, with a heartbeat every 15 s |
-| `POST /api/p/:key/items/:id/messages`   | Human reply `{text?, choices?, other?, verdict?, clientId}` (idempotent on `clientId`)                    |
+| `POST /api/p/:key/items/:id/messages`   | Human reply `{text?, choices?, other?, verdict?, attachments?, clientId}` (idempotent on `clientId`)      |
 | `POST /api/p/:key/items/:id/resolution` | `{action: propose\|accept\|decline\|reopen, summary?}`                                                    |
 
 The page also uses `PUT …/items/:id/{title,priority,pin,later}`,
-`POST …/deliver-now` and `GET …/attachments/:id` under the same prefix.
+`POST …/deliver-now`, `POST …/attachments?name=` (a pasted picture's bytes;
+returns its id) and `GET` or `DELETE …/attachments/:id` under the same prefix.
 
 The server sends the **full item** on every change, which is idempotent and
 order-tolerant. The client reducer is just `items[id] = item` when the
@@ -463,7 +465,7 @@ UI tree:
     on the open handle (a regular file, owned by us, at most 5 MB), then read
     through that handle with a hard cap.
   - **Type:** sniffed from the bytes (PNG, JPEG, GIF or WebP; never SVG).
-  - **Limits:** 6 per message, 12 per call, 50 MB per session.
+  - **Limits:** 6 per message, 12 per call, 200 MB per project.
   - **All or nothing:** a call validates its input before reading any file,
     reads files one at a time, and checks the session budget before storing
     anything. If the post then fails, the stored images are removed, so
@@ -472,6 +474,15 @@ UI tree:
     metadata the caller supplied. The page fetches the bytes from
     `GET /api/attachments/:id` with its bearer token and shows them as
     `blob:` URLs. The CSP is `img-src 'self' data: blob:`.
+- **Pasted pictures:** the human can paste pictures into an answer or a message.
+  - **Before sending:** the page or the Mac app makes a large one smaller (long
+    side at most 2576 px, the most Claude reads) and sends its bytes to the hub,
+    which applies the same type, size and count limits as above. The answer then
+    names the pictures by id.
+  - **Never sent:** removed with its ×, or dropped after 7 days.
+  - **To Claude:** the event carries only the ids, and says to call
+    `view_images`. A result holds at most 7 MB of them, and says how to get the
+    rest.
 - **Copy = what you see:** code blocks are flattened to plain text before
   they're enhanced, so hidden markup can't put unseen commands on the
   clipboard.
@@ -650,6 +661,7 @@ Two kinds of process:
     wait, so they can arrive before one asked for earlier.
   - A desk that leaves over 32 MB unread is disconnected, like any client of
     the socket.
+
 - **Persistence** (`src/hub/persist.ts`): `~/.asyncPrompts/projects/<key>/`
   holds `state.json` (items, threads, delivery state) and `blobs/`
   (attachments), made on the first save or image. Directories `0700`, files

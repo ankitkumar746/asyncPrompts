@@ -123,6 +123,7 @@ describe('MCP server', () => {
         'set_status',
         'summarize',
         'ui_link',
+        'view_images',
       ].sort(),
     );
   });

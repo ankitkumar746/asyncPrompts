@@ -6,23 +6,31 @@
   margin-top: 18px;
 }
 .field {
-  display: block;
-  width: 100%;
-  min-height: 86px;
-  padding: 12px 14px;
-  resize: none;
-  field-sizing: content;
   background: var(--c-field);
   border: 1px solid var(--c-rule-strong);
   border-radius: var(--r-panel);
-  font: 400 var(--fs-ui) / 1.5 var(--font-ui);
-  color: var(--c-ink);
   transition:
     border-color var(--dur-fast),
     box-shadow var(--dur-fast),
     background var(--dur-fast);
 }
-.field::placeholder,
+.field textarea {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  padding: 12px 14px;
+  resize: none;
+  field-sizing: content;
+  background: none;
+  border: 0;
+  border-radius: inherit;
+  font: 400 var(--fs-ui) / 1.5 var(--font-ui);
+  color: var(--c-ink);
+}
+.field textarea:focus {
+  outline: 0;
+}
+.field textarea::placeholder,
 .note textarea::placeholder,
 .opt__other::placeholder {
   color: var(--c-ink-3);
@@ -31,8 +39,7 @@
 .field:hover {
   border-color: var(--c-ink-3);
 }
-.field:focus {
-  outline: 0;
+.field:has(textarea:focus) {
   border-color: var(--c-accent);
   box-shadow: var(--ring);
   background: var(--c-sheet);
@@ -175,6 +182,7 @@
 
 .note {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   margin-top: 14px;
@@ -184,7 +192,7 @@
     border-color var(--dur-fast),
     color var(--dur-fast);
 }
-.note svg {
+.note > svg {
   margin-top: 9px;
 }
 .note textarea {
@@ -264,6 +272,121 @@
 }
 .answer.is-nudge {
   animation: nudge 360ms var(--ease-out);
+}
+
+/* ---------- pictures you pasted, small ---------- */
+.pics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pic {
+  position: relative;
+  width: 96px;
+  height: 64px;
+}
+.pic--adding {
+  border-radius: 8px;
+  background: var(--c-sunken);
+  animation: breathe 1.2s ease-in-out infinite;
+}
+.pic__open {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--c-rule-strong);
+  border-radius: 8px;
+  background: var(--c-sunken);
+  cursor: zoom-in;
+}
+.pic__open img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pic__open:focus-visible,
+.pic__remove:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: 2px;
+}
+.pic__problem {
+  font: 400 var(--fs-meta) / 1.2 var(--font-ui);
+  color: var(--c-ink-3);
+}
+.pic__remove {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--c-ink);
+  color: var(--c-sheet);
+  cursor: pointer;
+}
+/* Easier to hit than it looks. */
+.pic__remove::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.field > .pics {
+  padding: 14px 14px 0;
+}
+.note > .pics,
+.pbar__bar > .pics {
+  flex: 1 0 100%;
+}
+.note > .pics {
+  padding: 10px 0 4px;
+}
+.pbar__bar > .pics {
+  padding: 6px 0 2px;
+}
+.answer > .alert--picture {
+  margin: 0 0 10px;
+}
+.alert--picture + .note {
+  margin-top: 0;
+}
+
+/* One of them large, over the whole window. */
+.viewer {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--sp-4);
+  border: 0;
+  background: none;
+  cursor: zoom-out;
+}
+.viewer[open] {
+  display: grid;
+  place-items: center;
+}
+.viewer:focus {
+  outline: 0;
+}
+.viewer::backdrop {
+  background: rgba(0, 0, 0, 0.78);
+}
+.viewer img {
+  max-width: 100%;
+  max-height: calc(100dvh - 2 * var(--sp-4));
+  border-radius: 8px;
 }
 
 /* ---------- buttons ---------- */

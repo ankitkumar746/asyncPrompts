@@ -178,6 +178,17 @@ final class CheckRun {
       return app.window.parts?.tips.pasteboard.name.rawValue ?? ""
     case ("copied", _):
       return app.window.parts?.tips.pasteboard.string(forType: .string) ?? "nothing"
+    case ("paste", _):
+      // As the menu does for Command+V, from the pasteboard of this check.
+      guard let field = app.window.panel?.firstResponder as? FieldText,
+        app.window.parts?.tips.pasteboard.name != .general
+      else { return "no field" }
+      let line = NSMenuItem(title: "", action: #selector(NSText.paste(_:)), keyEquivalent: "")
+      guard field.validateUserInterfaceItem(line) else { return "refused" }
+      field.paste(line)
+    case ("remove picture", _):
+      let id = order.card.isEmpty ? Desk.messageField : order.card
+      desk.removePicture(order.text, from: id)
     case ("wheel", _):
       return "\(wheel(by: Int32(order.text) ?? 0, inCard: !order.card.isEmpty))"
     case ("picture", _):
@@ -420,6 +431,10 @@ final class CheckRun {
     /// Where a picture lies on its card, and where once it is enlarged.
     var picture: [Double]?
     var enlarged: [Double]?
+    /// Where each picture lies, by its id; and how many pasted ones are on their way.
+    var picturePlaces: [String: [Double]]
+    var adding: Int
+    var messagePictures: [String]
     /// The card that is big, and where it lies.
     var big: String?
     var bigCard: [Double]?
@@ -547,6 +562,12 @@ final class CheckRun {
         if case .picture = $0.key { true } else { false }
       }.map { corners($0.value) },
       enlarged: parts?.enlarged == nil ? nil : parts?.places[.enlarged].map(corners),
+      picturePlaces: Dictionary(
+        (parts?.places ?? [:]).compactMap {
+          if case .picture(let key) = $0.key { (key.attachment, corners($0.value)) } else { nil }
+        }) { one, _ in one },
+      adding: (cards.map(\.id) + [Desk.messageField]).reduce(0) { $0 + desk.adding(to: $1) },
+      messagePictures: desk.messagePictures.map(\.id),
       big: board.big?.id, bigCard: board.big == nil ? nil : parts?.places[.big].map(corners),
       bigScrolled: board.big == nil
         ? nil

@@ -22,11 +22,12 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { type AttachmentRef, ITEM_KINDS, type PersistedState } from '../core/types.js';
+import type { HeldImage } from '../core/attachments.js';
+import { ITEM_KINDS, type PersistedState } from '../core/types.js';
 
 export type SavedProject = PersistedState & {
   path: string;
-  attachments: AttachmentRef[];
+  attachments: HeldImage[];
   /** The human's name for the project, when they renamed it. */
   name?: string;
   /** Pinned to the top of the project list. */
@@ -84,7 +85,15 @@ const savedShape = z.looseObject({
     }),
   ),
   attachments: z
-    .array(z.looseObject({ id: z.string(), name: z.string(), mime: z.string(), size: z.number() }))
+    .array(
+      z.looseObject({
+        id: z.string(),
+        name: z.string(),
+        mime: z.string(),
+        size: z.number(),
+        unsentAt: z.number().optional(),
+      }),
+    )
     .optional(),
 });
 

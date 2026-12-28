@@ -25,7 +25,8 @@ struct Attempt: Codable, Equatable {
 
   func action(on item: String) -> DeskAction? {
     if item == Drafts.message {
-      return .prompt(answer?.text ?? "", session: session, clientId: clientId)
+      return .prompt(
+        answer?.text ?? "", pictures: answer?.attachments, session: session, clientId: clientId)
     }
     return answer.map { .reply(item: item, $0) }
       ?? closing.map { .resolve(item: item, $0, clientId: clientId) }

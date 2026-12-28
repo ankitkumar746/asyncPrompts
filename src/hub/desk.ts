@@ -12,6 +12,7 @@ import {
   attachmentRefSchema,
   humanReplyRequestSchema,
   laterSchema,
+  pictureNameSchema,
   promptRequestSchema,
   resolutionRequestSchema,
   slugSchema,
@@ -55,7 +56,9 @@ const deskActionSchema = z.discriminatedUnion('do', [
   laterSchema.extend({ do: z.literal('later'), item: slugSchema }),
   z.object({ do: z.literal('handOver'), item: slugSchema }),
   z.object({ do: z.literal('deliverNow') }),
-  promptRequestSchema.extend({ do: z.literal('prompt') }),
+  promptRequestSchema.safeExtend({ do: z.literal('prompt') }),
+  z.object({ do: z.literal('addImage'), name: pictureNameSchema, base64: z.base64() }),
+  z.object({ do: z.literal('removeImage'), attachment: attachmentRefSchema.shape.id }),
   z.object({ do: z.literal('card'), item: slugSchema }),
   z.object({ do: z.literal('image'), attachment: attachmentRefSchema.shape.id }),
   z.object({ do: z.literal('link') }),
@@ -283,8 +286,11 @@ export class DeskLink {
       }
       case 'prompt': {
         if (!project.prompt) throw new DomainError('not_found', 'It takes no messages.');
-        const { text, session, clientId } = action;
-        const { item, duplicate } = replyView(project, project.prompt(text, session, clientId));
+        const { text, attachments, session, clientId } = action;
+        const { item, duplicate } = replyView(
+          project,
+          project.prompt({ text, attachments }, session, clientId),
+        );
         this.#replyCard(id, item, (card) => ({ item: card, duplicate }));
         break;
       }
@@ -305,6 +311,15 @@ export class DeskLink {
         this.#replyCard(id, viewOf(project, item), (card) => ({ item: card }));
         break;
       }
+      case 'addImage': {
+        const bytes = new Uint8Array(Buffer.from(action.base64, 'base64'));
+        this.#reply(id, { attachment: store.addPicture(action.name, bytes) });
+        break;
+      }
+      case 'removeImage':
+        store.removePicture(action.attachment);
+        this.#reply(id, {});
+        break;
       case 'deliverNow':
         project.deliverNow();
         this.#reply(id, {});

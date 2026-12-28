@@ -152,6 +152,8 @@ export function messageChecks({ ask, call, card, ...world }: World): void {
         [card('tall', { kind: 'single_choice', options })],
         listens('first'),
       );
+      // Started in the same millisecond, neither would be the later one.
+      await new Promise((done) => setTimeout(done, 20));
       await ask('message two', [card('b')], listens('second'));
       await show('message two');
       await key('/');

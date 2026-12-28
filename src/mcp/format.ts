@@ -6,7 +6,7 @@
 import type { InboxEntry } from '../core/inbox.js';
 import { statusOf } from '../core/store.js';
 import { agentThread } from '../core/summary.js';
-import type { Item, Message } from '../core/types.js';
+import type { AttachmentRef, Item, Message } from '../core/types.js';
 
 const quote = (text: string) =>
   text
@@ -46,6 +46,13 @@ const header = (item: Item) => {
   return `[${item.id}] ${item.title}  (${item.kind})${marks.length ? `  (${marks.join('; ')})` : ''}`;
 };
 
+/** A picture's name in what Claude reads and calls: enough of its id to tell it apart. */
+export const pictureId = (ref: Pick<AttachmentRef, 'id'>) => ref.id.slice(0, 8);
+
+/** The call that shows pictures of a card. */
+export const viewImages = (itemId: string, refs: readonly AttachmentRef[]) =>
+  `view_images(item_id="${itemId}", images=[${refs.map((r) => `"${pictureId(r)}"`).join(', ')}])`;
+
 /** What the human said or did, without the item header. */
 export function describeHumanMessage(message: Message): string[] {
   const lines: string[] = [];
@@ -74,8 +81,19 @@ export function describeHumanMessage(message: Message): string[] {
   if (message.other) lines.push(`Human answered "other": ${message.other}`);
   if (message.verdict) lines.push(`Human verdict: ${message.verdict}`);
   if (message.text) lines.push(`Human wrote:\n${quote(message.text)}`);
+  if (message.attachments?.length) {
+    const { length } = message.attachments;
+    const ids = message.attachments.map(pictureId).join(', ');
+    lines.push(`Human attached ${length} picture${length === 1 ? '' : 's'}: ${ids}`);
+  }
   return lines;
 }
+
+/** Pictures don't come with the event: say how to get them. */
+const lookFirst = (item: Item, message: Message): string =>
+  message.attachments?.length
+    ? `→ First look at what they attached: ${viewImages(item.id, message.attachments)}.`
+    : '';
 
 function nextStep(item: Item, message: Message, ack?: string): string {
   const ackArg = ack === undefined ? '' : `, channel_ack="${ack}"`;
@@ -88,7 +106,7 @@ function nextStep(item: Item, message: Message, ack?: string): string {
     case 'summarize_request':
       return `→ Write it with summarize(${id}${ackArg}, summary="…"). Keep every decision, open point and fact the human gave.`;
     default:
-      if (message.verdict === 'acknowledge' && !message.text) {
+      if (message.verdict === 'acknowledge' && !message.text && !message.attachments) {
         return `→ No reply needed. Close it with resolve(${id}, action="propose"${ackArg}).`;
       }
       return `→ Respond in the card with reply(${id}${ackArg}, …), not in chat; or resolve(${id}, action="propose"${ackArg}) if this settles it.`;
@@ -116,6 +134,7 @@ export function formatHumanEvent(
         ]
       : []),
     ...describeHumanMessage(message),
+    lookFirst(item, message),
     nextStep(item, message, ack),
     message.event === 'resolve_accept' ? unblocked(waitingOn(item.id)) : '',
   ]
@@ -134,6 +153,7 @@ function formatPrompt(item: Item, message: Message, ack?: string): string {
     `[${item.id}] Message from the human  (prompt)`,
     'The human typed this in the asyncPrompts page, not about any card. Treat it as a new request, as if typed in your terminal.',
     ...describeHumanMessage(message),
+    ...[lookFirst(item, message)].filter(Boolean),
     `→ Do what it asks. Answer on this card with reply(${id}${ackArg}, …) (status="working" while you work, none when you need them); ask questions as new cards with ask.`,
   ].join('\n');
 }

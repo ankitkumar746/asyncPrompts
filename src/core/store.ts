@@ -7,7 +7,7 @@
  * copies, so nothing outside the store can mutate its state.
  */
 
-import { AttachmentStore } from './attachments.js';
+import { AttachmentStore, UNSENT_MS } from './attachments.js';
 import { DomainError, notFound } from './errors.js';
 import type {
   AgentReplyInput,
@@ -15,6 +15,7 @@ import type {
   ItemPatch,
   NewItemInput,
   PriorityInput,
+  PromptInput,
   ResolutionAction,
   WorkInput,
 } from './schema.js';
@@ -46,6 +47,8 @@ import {
 export type StoreEvent =
   | { type: 'item'; item: Item; message?: Message | undefined }
   | { type: 'session'; session: SessionInfo }
+  /** The human pasted a picture, or took one back: nothing on a card changed. */
+  | { type: 'pictures' }
   /** Cards removed for good (the human cleared resolved cards). */
   | { type: 'cleared'; ids: string[] };
 
@@ -344,6 +347,22 @@ export class SessionStore {
     return this.#commit(item);
   }
 
+  /** Hold a picture the human pasted, until an answer or message takes it. */
+  addPicture(name: string, bytes: Uint8Array): AttachmentRef {
+    const now = this.#now();
+    this.attachments.dropUnsentBefore(now - UNSENT_MS);
+    const ref = this.attachments.add(name, bytes, now);
+    this.#emit({ type: 'pictures' });
+    return ref;
+  }
+
+  /** Take back a picture that was not sent. Nothing happens to one that was, or is gone. */
+  removePicture(id: string): void {
+    if (!this.attachments.isUnsent(id)) return;
+    this.attachments.remove([id]);
+    this.#emit({ type: 'pictures' });
+  }
+
   humanReply(itemId: string, input: HumanReplyInput): HumanReplyResult {
     const item = this.#require(itemId);
     if (input.clientId) {
@@ -387,6 +406,7 @@ export class SessionStore {
     // (e.g. a second tap): don't deliver it twice.
     const repeat = this.#repeatedVerdict(item, input);
     if (repeat) return { item: clone(item), message: clone(repeat), duplicate: true };
+    const attachments = this.#pasted(input.attachments);
     this.#cancelProposal(item);
     item.later = undefined;
     const message = this.#append(item, {
@@ -396,9 +416,11 @@ export class SessionStore {
       choices,
       other: input.other || undefined,
       verdict: input.verdict,
+      attachments,
       clientId: input.clientId,
       delivery: 'pending',
     });
+    this.attachments.markSent(input.attachments ?? []);
     const committed = this.#commit(item, message);
     return { item: committed, message: clone(message), duplicate: false };
   }
@@ -411,7 +433,7 @@ export class SessionStore {
    */
   postPrompt(
     owner: string,
-    input: { text: string; clientId?: string | undefined },
+    input: PromptInput & { clientId?: string | undefined },
   ): HumanReplyResult {
     const mine = [...this.#items.values()].filter((i) => i.kind === 'prompt' && i.owner === owner);
     if (input.clientId) {
@@ -420,6 +442,7 @@ export class SessionStore {
         if (sent) return { item: clone(item), message: clone(sent), duplicate: true };
       }
     }
+    this.#pasted(input.attachments); // before a card is made for it
     const room = LIMITS.threadMessages - RESOLUTION_HEADROOM;
     let item = mine.findLast((i) => i.resolution.state !== 'resolved' && i.thread.length < room);
     if (!item) {
@@ -448,6 +471,7 @@ export class SessionStore {
     }
     return this.humanReply(item.id, {
       text: input.text,
+      attachments: input.attachments,
       ...(input.clientId ? { clientId: input.clientId } : {}),
     });
   }
@@ -676,6 +700,18 @@ export class SessionStore {
     });
   }
 
+  /** The pictures an answer takes: only ones the human pasted and has not sent. */
+  #pasted(ids: readonly string[] | undefined): AttachmentRef[] | undefined {
+    if (!ids?.length) return undefined;
+    return ids.map((id) => {
+      const stored = this.attachments.isUnsent(id) ? this.attachments.get(id) : undefined;
+      if (!stored) {
+        throw new DomainError('invalid', 'A picture in this answer is gone. Paste it again.');
+      }
+      return stored.ref;
+    });
+  }
+
   #require(itemId: string): Item {
     const item = this.#items.get(itemId);
     if (!item) throw notFound(itemId);
@@ -711,10 +747,11 @@ export class SessionStore {
    */
   #repeatedVerdict(item: Item, input: HumanReplyInput): Message | undefined {
     if (!input.verdict || input.text || input.choices?.length || input.other) return undefined;
+    if (input.attachments?.length) return undefined;
     if (statusOf(item) !== 'awaiting_agent') return undefined;
     const index = item.thread.findLastIndex((m) => m.author === 'human' && m.event === 'reply');
     const last = item.thread[index];
-    if (!last || last.verdict !== input.verdict || last.text) return undefined;
+    if (!last || last.verdict !== input.verdict || last.text || last.attachments) return undefined;
     const since = item.thread.slice(index + 1);
     return since.every((m) => m.author === 'agent' && m.event === 'reply' && m.work)
       ? last

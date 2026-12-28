@@ -70,10 +70,11 @@ function fakeApp(id: string, commit = 'HEAD'): string {
 }
 
 describe('the permissions', () => {
-  it('are exactly the two exceptions, and no network.client', () => {
+  it('are exactly the two exceptions and the files you hand it, and no network.client', () => {
     const xml = entitlements(SOCK, FOLDER);
     expect([...xml.matchAll(/<key>(.*?)<\/key>/g)].map((m) => m[1])).toEqual([
       'com.apple.security.app-sandbox',
+      'com.apple.security.files.user-selected.read-only',
       'com.apple.security.temporary-exception.sbpl',
     ]);
     expect([...xml.matchAll(/<string>(.*?)<\/string>/g)].map((m) => m[1])).toEqual([
@@ -88,6 +89,7 @@ describe('the permissions', () => {
     const folder = '/Users/me/a "b" \\c & <d>';
     expect(readPlist(entitlements(`${folder}/hub.sock`, folder))).toEqual({
       'com.apple.security.app-sandbox': true,
+      'com.apple.security.files.user-selected.read-only': true,
       'com.apple.security.temporary-exception.sbpl': [
         '(allow network-outbound (literal "/Users/me/a \\"b\\" \\\\c & <d>/hub.sock"))',
         '(allow file-read* (literal "/Users/me/a \\"b\\" \\\\c & <d>"))',

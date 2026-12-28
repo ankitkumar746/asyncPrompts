@@ -38,9 +38,10 @@ struct BigPicture: View {
       // Not beside it in a stack: that would grow with the picture and shift both.
       .overlay(alignment: .topLeading) {
         Image(enlarged.image, scale: 1, label: Text(verbatim: enlarged.name))
-          .resizable().interpolation(.high)
+          // A small one on a card is cut off at its sides.
+          .resizable().interpolation(.high).scaledToFill()
           .frame(width: frame.width, height: frame.height)
-          .clipShape(.rect(cornerRadius: isOut ? 4 : 9))
+          .clipShape(.rect(cornerRadius: isOut ? 4 : 9)).contentShape(.rect)
           .spot(.enlarged, in: window)
           .onTapGesture(count: 2) { window.shrink() }
           .gesture(drag)

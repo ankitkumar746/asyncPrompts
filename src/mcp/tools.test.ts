@@ -3,6 +3,7 @@ import { AgentActivity } from '../core/activity.js';
 import { DomainError } from '../core/errors.js';
 import { Inbox } from '../core/inbox.js';
 import { SessionStore } from '../core/store.js';
+import { PNG } from '../test/fixtures.js';
 import { createToolHandlers, makeClaim, makeEarlierCount, type ToolHandlers } from './tools.js';
 
 const CARD = {
@@ -284,5 +285,72 @@ describe('summarize', () => {
     const r = await t.handlers.summarize({ item_id: 'old', summary: 'S' }, t.signal);
     expect(r.isError).toBe(true);
     expect(t.textOf(r)).toContain('list_items');
+  });
+});
+
+describe('pictures the human pasted', () => {
+  const CALL = /view_images\(item_id="port", images=\["([0-9a-f]{8})"\]\)/;
+
+  it('an answer says how to see its pictures, and view_images shows them', async () => {
+    const t = setup();
+    await t.handlers.ask({ items: [CARD] }, t.signal);
+    const { id } = t.store.addPicture('image.png', PNG);
+    t.store.humanReply('port', { text: 'This one', attachments: [id], clientId: 'c' });
+    const told = t.textOf(await t.handlers.get_updates({}, t.signal));
+    expect(told).toContain('Human attached 1 picture');
+    const short = CALL.exec(told)?.[1] ?? '';
+    expect(id.startsWith(short)).toBe(true);
+
+    const shown = await t.handlers.view_images({ item_id: 'port', images: [short] }, t.signal);
+    expect(shown.isError).toBeFalsy();
+    expect(shown.content.at(-1)).toEqual({
+      type: 'image',
+      mimeType: 'image/png',
+      data: Buffer.from(PNG).toString('base64'),
+    });
+  });
+
+  it('a thread shows the ids too, so they can be seen after a compaction', async () => {
+    const t = setup();
+    await t.handlers.ask({ items: [CARD] }, t.signal);
+    const { id } = t.store.addPicture('image.png', PNG);
+    t.store.humanReply('port', { attachments: [id], clientId: 'c' });
+    await t.handlers.get_updates({}, t.signal);
+    const listed = t.textOf(await t.handlers.list_items({ item_id: 'port' }, t.signal));
+    expect(listed).toContain(id.slice(0, 8));
+  });
+
+  it('what is too much for one answer is named, to be asked for next', async () => {
+    const t = setup();
+    await t.handlers.ask({ items: [CARD] }, t.signal);
+    const big = new Uint8Array(3 * 1024 * 1024);
+    big.set(PNG);
+    const ids = [1, 2, 3].map((n) => t.store.addPicture(`${n}.png`, big).id);
+    t.store.humanReply('port', { attachments: ids, clientId: 'c' });
+    await t.handlers.get_updates({}, t.signal);
+    const images = ids.map((id) => id.slice(0, 8));
+    const shown = await t.handlers.view_images({ item_id: 'port', images }, t.signal);
+    expect(shown.content.filter((c) => c.type === 'image')).toHaveLength(1);
+    expect(t.textOf(shown)).toContain(`images=["${images[1]}", "${images[2]}"]`);
+    expect(JSON.stringify(shown).length).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it('an unknown card or picture is refused in words', async () => {
+    const t = setup();
+    await t.handlers.ask({ items: [CARD] }, t.signal);
+    const none = await t.handlers.view_images({ item_id: 'nope', images: ['00000000'] }, t.signal);
+    expect(none.isError).toBe(true);
+    const gone = await t.handlers.view_images({ item_id: 'port', images: ['00000000'] }, t.signal);
+    expect(gone.isError).toBe(true);
+    expect(t.textOf(gone)).toContain('list_items');
+  });
+
+  it('an acknowledgement with a picture still asks Claude to look', async () => {
+    const t = setup();
+    t.store.postItems([{ id: 'done', kind: 'result', title: 'Done' }], 'me');
+    const { id } = t.store.addPicture('image.png', PNG);
+    t.store.humanReply('done', { verdict: 'acknowledge', attachments: [id], clientId: 'c' });
+    const told = t.textOf(await t.handlers.get_updates({}, t.signal));
+    expect(told).not.toContain('No reply needed');
   });
 });

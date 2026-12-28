@@ -11,11 +11,13 @@ import { HTTPException } from 'hono/http-exception';
 import { streamSSE } from 'hono/streaming';
 import { getMimeType } from 'hono/utils/mime';
 import { z } from 'zod';
+import { ATTACHMENT_LIMITS } from '../core/attachments.js';
 import { DomainError } from '../core/errors.js';
 import {
   humanReplyRequestSchema,
   laterSchema,
   PROJECT_KEY,
+  pictureNameSchema,
   pinSchema,
   prioritySetSchema,
   promptRequestSchema,
@@ -70,6 +72,12 @@ export interface AppHandle {
 /** The hub stream's key in `streams` (never a project key: those match PROJECT_KEY). */
 const HUB_STREAM = '*';
 
+/** Where the page posts a pasted picture. */
+const PICTURES_PATH = /^\/api\/p\/[^/]+\/attachments$/;
+
+/** Over the image limit, so one a little too large is told so in words. */
+const PICTURE_BODY_BYTES = ATTACHMENT_LIMITS.fileBytes + 1024 * 1024;
+
 const DOMAIN_STATUS = { not_found: 404, conflict: 409, invalid: 400, invalid_state: 409 } as const;
 
 /**
@@ -101,7 +109,11 @@ export function createApp(options: AppOptions): AppHandle {
   const app = new Hono<AppEnv>();
 
   app.use('*', securityHeaders, hostGuard(options.allowedHosts), originGuard(options.allowedHosts));
-  app.use('/api/*', fetchMetadataGuard, bodyLimit({ maxSize: 64 * 1024 }));
+  const smallBody = bodyLimit({ maxSize: 64 * 1024 });
+  app.use('/api/*', fetchMetadataGuard, (c, next) =>
+    // A picture is larger: its own limit is on its route, after the token.
+    c.req.method === 'POST' && PICTURES_PATH.test(c.req.path) ? next() : smallBody(c, next),
+  );
 
   // Launch-code exchange: the only unauthenticated API route. Deliberately
   // not rate-limited: 128-bit single-use codes can't be brute-forced, and a
@@ -273,7 +285,20 @@ export function createApp(options: AppOptions): AppHandle {
 
   app.get('/api/p/:key/state', (c) => c.json(snapshot(c.get('project'))));
 
-  // Images attached by the agent. Authenticated like every /api route (the page
+  // A picture the human pasted: the bytes themselves. Its answer names it by the id.
+  app.post('/api/p/:key/attachments', bodyLimit({ maxSize: PICTURE_BODY_BYTES }), async (c) => {
+    const name = pictureNameSchema.parse(c.req.query('name'));
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    return c.json({ attachment: c.get('project').store.addPicture(name, bytes) }, 201);
+  });
+
+  // The human took it back before sending it.
+  app.delete('/api/p/:key/attachments/:id', (c) => {
+    c.get('project').store.removePicture(c.req.param('id'));
+    return c.json({ ok: true });
+  });
+
+  // Images on the cards and pictures the human pasted. Authenticated like every /api route (the page
   // fetches them and shows blob: URLs); served only as the sniffed image type.
   app.get('/api/p/:key/attachments/:id', async (c) => {
     const file = c.get('project').store.attachments.get(c.req.param('id'));
@@ -296,10 +321,10 @@ export function createApp(options: AppOptions): AppHandle {
 
   // A message from the prompt bar: a new request to a Claude session, on its "prompt" card.
   app.post('/api/p/:key/prompt', async (c) => {
-    const { text, session, clientId } = promptRequestSchema.parse(await readJson(c));
+    const { session, clientId, ...input } = promptRequestSchema.parse(await readJson(c));
     const project = c.get('project');
     if (!project.prompt) throw new HTTPException(404, { res: c.json({ error: 'not_found' }, 404) });
-    const result = project.prompt(text, session, clientId);
+    const result = project.prompt(input, session, clientId);
     return c.json(replyView(project, result), result.duplicate ? 200 : 201);
   });
 

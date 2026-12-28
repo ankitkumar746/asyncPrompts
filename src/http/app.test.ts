@@ -731,6 +731,72 @@ describe('attachments route', () => {
   });
 });
 
+describe('pictures the human pastes', () => {
+  const PICTURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]);
+  const paste = (
+    req: ReturnType<typeof setup>['req'],
+    body: Uint8Array,
+    init: { auth?: boolean } = {},
+  ) =>
+    req('/api/p/k1/attachments?name=image.png', {
+      method: 'POST',
+      body: body as unknown as BodyInit,
+      ...init,
+    });
+
+  it('POST keeps one and says what it is; an answer sends it; the page can show it', async () => {
+    const { req, store } = setup();
+    const res = await paste(req, PICTURE);
+    expect(res.status).toBe(201);
+    const { attachment } = await json(res);
+    expect(attachment).toEqual({
+      id: expect.stringMatching(/^[0-9a-f]{32}$/),
+      name: 'image.png',
+      mime: 'image/png',
+      size: 10,
+    });
+    expect((await req(`/api/p/k1/attachments/${attachment.id}`)).status).toBe(200);
+    const sent = await req('/api/p/k1/items/q1/messages', {
+      method: 'POST',
+      body: JSON.stringify({ attachments: [attachment.id], clientId: 'c1' }),
+    });
+    expect(sent.status).toBe(201);
+    expect(store.get('q1')?.thread.at(-1)?.attachments).toEqual([attachment]);
+  });
+
+  it('takes one of 5 MB, not a byte more, and nothing that is no picture', async () => {
+    const { req } = setup();
+    const big = new Uint8Array(5 * 1024 * 1024);
+    big.set(PICTURE);
+    expect((await paste(req, big)).status).toBe(201);
+    const over = new Uint8Array(big.length + 1);
+    over.set(PICTURE);
+    const refused = await paste(req, over);
+    expect(refused.status).toBe(400);
+    expect((await json(refused)).message).toMatch(/larger than 5 MB/);
+    expect((await paste(req, new TextEncoder().encode('<svg/>'))).status).toBe(400);
+    const huge = await paste(req, new Uint8Array(7 * 1024 * 1024));
+    expect(huge.status).toBe(413);
+  });
+
+  it('needs the token; every other route still takes 64 KB at most', async () => {
+    const { req } = setup();
+    expect((await paste(req, PICTURE, { auth: false })).status).toBe(401);
+    const long = JSON.stringify({ text: 'x'.repeat(70 * 1024), clientId: 'c' });
+    const res = await req('/api/p/k1/items/q1/messages', { method: 'POST', body: long });
+    expect(res.status).toBe(413);
+  });
+
+  it('DELETE takes back one that was not sent', async () => {
+    const { req, store } = setup();
+    const { attachment } = await json(await paste(req, PICTURE));
+    const path = `/api/p/k1/attachments/${attachment.id}`;
+    expect((await req(path, { method: 'DELETE' })).status).toBe(200);
+    expect(store.attachments.has(attachment.id)).toBe(false);
+    expect((await req(path, { method: 'DELETE' })).status).toBe(200);
+  });
+});
+
 describe('summarizing a card', () => {
   /** q1 with six alternating replies, every human one delivered. */
   function longCard() {
@@ -1213,9 +1279,9 @@ describe('prompt bar route', () => {
           ? {
               store,
               deliverNow: () => {},
-              prompt: (text, session, clientId) => {
-                calls.push([text, session, clientId]);
-                return store.postPrompt(session ?? 'sess-1', { text, clientId });
+              prompt: (input, session, clientId) => {
+                calls.push([input.text ?? '', session, clientId]);
+                return store.postPrompt(session ?? 'sess-1', { ...input, clientId });
               },
             }
           : undefined,

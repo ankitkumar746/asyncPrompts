@@ -885,6 +885,33 @@ describe('what a desk can do', () => {
     expect(codeOf(await app.act(mine.key, { do: 'image', attachment: unknown }))).toBe('not_found');
   });
 
+  it('a pasted picture is kept, goes with an answer or a message, or is taken back', async () => {
+    await serve();
+    const { key, store } = await project(question('a'));
+    const app = await desk();
+    const paste = async (name: string, bytes: Uint8Array) =>
+      app.act(key, { do: 'addImage', name, base64: Buffer.from(bytes).toString('base64') });
+    const first = resultOf(await paste('image.png', PNG)) as { attachment: { id: string } };
+    expect(first.attachment).toMatchObject({ name: 'image.png', mime: 'image/png', size: 12 });
+    const input = { attachments: [first.attachment.id], clientId: 'c1' };
+    expect(codeOf(await app.act(key, { do: 'reply', item: 'a', input }))).toBe('ok');
+    expect(store.get('a')?.thread.at(-1)?.attachments).toEqual([first.attachment]);
+
+    const second = resultOf(await paste('image.png', PNG)) as { attachment: { id: string } };
+    const attachment = second.attachment.id;
+    expect(codeOf(await app.act(key, { do: 'removeImage', attachment }))).toBe('ok');
+    expect(store.attachments.has(attachment)).toBe(false);
+    expect(codeOf(await paste('page.png', new TextEncoder().encode('<html>')))).toBe('invalid');
+  });
+
+  it('the largest picture fits a line on the way in', async () => {
+    await serve();
+    const { key } = await project(question('a'));
+    const app = await desk();
+    const base64 = Buffer.from(bigImage()).toString('base64');
+    expect(codeOf(await app.act(key, { do: 'addImage', name: 'big.png', base64 }))).toBe('ok');
+  });
+
   it('a file that cannot be read fails that image only', async () => {
     vi.spyOn(log, 'error').mockImplementation(() => {});
     await serve();

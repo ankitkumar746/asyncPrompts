@@ -114,18 +114,32 @@ extension Desk {
     set { if let partner { drafts[partner, Drafts.message].text = newValue } }
   }
 
+  /// The pictures you pasted beside it.
+  public var messagePictures: [AttachmentRef] {
+    partner.map { drafts[$0, Drafts.message].pictures } ?? []
+  }
+
+  public var hasMessagePictures: Bool { !messagePictures.isEmpty || adding(to: Drafts.message) > 0 }
+
+  /// The message, where a card's id is asked for (`paste`).
+  public nonisolated static var messageField: String { Drafts.message }
+
   public var isSendingMessage: Bool { isSending(Drafts.message) }
   public var messageError: String? { errors[Drafts.message] }
 
   public var canSendMessage: Bool {
-    reach.trouble == nil && !isSendingMessage && !message.allSatisfy(\.isWhitespace)
+    guard reach.trouble == nil, !isSendingMessage, let partner else { return false }
+    return drafts[partner, Drafts.message].hasNote && adding(to: Drafts.message) == 0
   }
 
   public func sendMessage() async {
     guard canSendMessage, let recipient else { return }
     let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
     // Always by its name: a second try must not go to another session.
-    let answer = ReplyInput(clientId: UUID().uuidString, text: text)
+    let pictures = messagePictures.map(\.id)
+    let answer = ReplyInput(
+      clientId: UUID().uuidString, text: text.isEmpty ? nil : text,
+      attachments: pictures.isEmpty ? nil : pictures)
     await submit(Drafts.message, Attempt(answer: answer, session: recipient.id))
   }
 

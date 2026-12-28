@@ -3,6 +3,7 @@
  * both edges enforce the same rules.
  */
 import { z } from 'zod';
+import { ATTACHMENT_LIMITS } from './attachments.js';
 import { AGENT_KINDS, CHOICE_KINDS, SUMMARY_MODES } from './types.js';
 
 export const LIMITS = {
@@ -56,7 +57,15 @@ export const attachmentRefSchema = z.strictObject({
   mime: z.string().max(64),
   size: z.number().int().nonnegative(),
 });
-const attachmentsSchema = z.array(attachmentRefSchema).max(6).optional();
+/** The name of a pasted picture: shown nowhere but to Claude and as its alt text. */
+export const pictureNameSchema = attachmentRefSchema.shape.name.trim().catch('image');
+const attachmentsSchema = z.array(attachmentRefSchema).max(ATTACHMENT_LIMITS.perMessage).optional();
+/** Pictures the human pasted, by id: the store knows the rest. */
+const picturesSchema = z
+  .array(attachmentRefSchema.shape.id)
+  .max(ATTACHMENT_LIMITS.perMessage)
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'A picture goes once.' })
+  .optional();
 
 export const priorityLevelSchema = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 
@@ -183,6 +192,7 @@ export const humanReplySchema = z
       .max(LIMITS.optionLabel * 5)
       .optional(),
     verdict: z.enum(['approve', 'reject', 'acknowledge']).optional(),
+    attachments: picturesSchema,
     clientId: z.string().min(1).max(100).optional(),
     /** The options version the human saw (Item.optionsVersion). */
     optionsVersion: z.number().int().positive().optional(),
@@ -194,9 +204,10 @@ export const humanReplySchema = z
      */
     readUpTo: z.number().int().nonnegative().optional(),
   })
-  .refine((r) => Boolean(r.text || r.choices?.length || r.other || r.verdict), {
-    message: 'A reply needs text, a choice, an "other" answer, or a verdict.',
-  });
+  .refine(
+    (r) => Boolean(r.text || r.choices?.length || r.other || r.verdict || r.attachments?.length),
+    { message: 'A reply needs text, a choice, an "other" answer, a verdict or a picture.' },
+  );
 export type HumanReplyInput = z.infer<typeof humanReplySchema>;
 
 /** A reply sent from outside the process: with a clientId, so a retry can never post twice. */
@@ -205,11 +216,17 @@ export const humanReplyRequestSchema = humanReplySchema.and(
 );
 
 /** A message that belongs to no card, to a Claude session (default: the one active last). */
-export const promptRequestSchema = z.object({
-  text: z.string().trim().min(1).max(LIMITS.text),
-  session: z.string().regex(PROJECT_KEY).optional(),
-  clientId: z.string().min(1).max(100),
-});
+export const promptRequestSchema = z
+  .object({
+    text: z.string().trim().max(LIMITS.text).optional(),
+    attachments: picturesSchema,
+    session: z.string().regex(PROJECT_KEY).optional(),
+    clientId: z.string().min(1).max(100),
+  })
+  .refine((p) => Boolean(p.text || p.attachments?.length), {
+    message: 'A message needs text or a picture.',
+  });
+export type PromptInput = Pick<z.infer<typeof promptRequestSchema>, 'text' | 'attachments'>;
 
 export const renameSchema = z.object({
   /** Empty or null: back to Claude's title. */

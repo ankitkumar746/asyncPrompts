@@ -24,7 +24,9 @@ struct AnswerArea: View {
   private enum Buttons { case send, keepOpen, agree }
 
   private var board: Board { window.board }
-  private var hasText: Bool { !desk[draft: item.id].text.allSatisfy(\.isWhitespace) }
+  /// Words or pictures, also those still on their way.
+  private var hasNote: Bool { desk[draft: item.id].hasNote || isAdding }
+  private var isAdding: Bool { desk.adding(to: item.id) > 0 }
 
   var body: some View {
     let (draft, optionsChanged) = Answer.current(desk[draft: item.id], for: item)
@@ -157,11 +159,17 @@ struct AnswerArea: View {
   private func note(_ draft: Draft) -> some View {
     let hint = item.proposesToClose || board.showsOptions(item) ? item.fieldHint : "Reply…"
     let text = Binding { draft.text } set: { board.write($0, on: item) }
-    return box(.note, hint: hint, text: text, lines: style == .beside ? 4...12 : 1...5)
+    return VStack(alignment: .leading, spacing: 10) {
+      PastedPictures(files: draft.pictures, project: desk.project(of: item.id), draft: item.id)
+      box(.note, hint: hint, text: text, lines: style == .beside ? 4...12 : 1...5)
+    }
     .padding(.horizontal, 14).padding(.vertical, 11)
-    .background(Type.field, in: .rect(cornerRadius: 11))
-    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong))
-    .contentShape(.rect).simultaneousGesture(click(into: .note))
+    .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(Type.strong).allowsHitTesting(false))
+    // Behind the pictures, whose clicks are not for the text.
+    .background {
+      RoundedRectangle(cornerRadius: 11).fill(Type.field).contentShape(.rect)
+        .gesture(click(into: .note))
+    }
   }
 
   private var buttonRow: some View {
@@ -190,7 +198,8 @@ struct AnswerArea: View {
   ) -> TextBox {
     TextBox(
       hint: hint, text: text, lines: lines, name: "\(item.id)/\(field.rawValue)",
-      calls: calls.wrappedValue[field, default: 0], onClick: { board.use(item.id) }
+      calls: calls.wrappedValue[field, default: 0], onClick: { board.use(item.id) },
+      onPictures: { pictures in Task { await desk.paste(pictures, on: item.id) } }
     ) { hasCursor in
       let rule = rule.wrappedValue
       if hasCursor {
@@ -264,7 +273,7 @@ struct AnswerArea: View {
   private var shown: Buttons {
     if !item.proposesToClose { return .send }
     // Agreeing would throw away what is written here.
-    return hasText || desk.isSending(item.id) ? .keepOpen : .agree
+    return hasNote || desk.isSending(item.id) ? .keepOpen : .agree
   }
 
   @ViewBuilder private var buttons: some View {
@@ -280,15 +289,15 @@ struct AnswerArea: View {
     }
     switch shown {
     case .send:
-      let label = item.kind == .result && !hasText ? "OK" : "Send"
+      let label = item.kind == .result && !hasNote ? "OK" : "Send"
       AnswerButton(
         label: isSending ? "Sending…" : label, isMain: true, isEnabled: board.canSend(item),
         fills: fills, accepts: accepts
       ) { await board.send(item.id) }
     case .keepOpen:
       AnswerButton(
-        label: isSending ? "Sending…" : "Send and keep open", isMain: true, isEnabled: !isSending,
-        fills: fills, accepts: accepts
+        label: isSending ? "Sending…" : "Send and keep open", isMain: true,
+        isEnabled: !isSending && !isAdding, fills: fills, accepts: accepts
       ) { await board.keepOpen(item.id) }
     case .agree:
       AnswerButton(label: "Keep open", accepts: accepts) { await board.keepOpen(item.id) }

@@ -3,6 +3,7 @@
  * the client gets. Shared by the page's server (./app.ts) and any other client
  * of the hub, so every client gets the same views.
  */
+import type { PromptInput } from '../core/schema.js';
 import { type HumanReplyResult, type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
 import type { AccountUsage, Item, ItemStatus, SummaryView } from '../core/types.js';
@@ -47,7 +48,7 @@ export interface ProjectView {
    * A message from the page's prompt bar to a connected session (default: the
    * most recently active). Absent: the bar is not available (404).
    */
-  prompt?(text: string, session: string | undefined, clientId: string): HumanReplyResult;
+  prompt?(input: PromptInput, session: string | undefined, clientId: string): HumanReplyResult;
 }
 
 export const viewOf = (project: ProjectView, item: Item): ItemView => toView(item, project.isLive);

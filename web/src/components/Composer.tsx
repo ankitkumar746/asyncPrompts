@@ -10,13 +10,14 @@ import {
 } from 'react';
 import type { HumanReply, ItemView } from '../api/types';
 import type { Action } from '../hooks/useAction';
-import type { DraftHandle } from '../hooks/useDraft';
+import { type DraftHandle, hasMessage, messageOf } from '../hooks/useDraft';
 import { useKept } from '../hooks/useKept';
 import { cx, isMac, SEND_HINT } from '../lib/format';
 import { settledAnswer } from '../lib/settled';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
 import { CheckIcon, ChevronIcon, PencilIcon } from './Icons';
+import { PictureAlert, Pictures } from './Pictures';
 
 /** Marks "Other" as selected inside a draft's choices. Never a valid option id (ids can't start with "_"). */
 export const OTHER = '__other';
@@ -84,6 +85,27 @@ export function ActionAlert({ action }: { action: Action }) {
   );
 }
 
+interface FieldProps extends NoteProps {
+  rows: number;
+}
+
+/** A framed text box, with the pasted pictures above the words. */
+export function Field({ draft, placeholder, label, inputRef, rows }: FieldProps) {
+  return (
+    <div className="field">
+      <Pictures files={draft.pictures.files} draft={draft.pictures} />
+      <AutoTextarea
+        ref={inputRef}
+        rows={rows}
+        value={draft.value.text ?? ''}
+        placeholder={placeholder}
+        aria-label={label}
+        onChange={(e) => draft.update({ text: e.target.value })}
+      />
+    </div>
+  );
+}
+
 interface NoteProps {
   draft: DraftHandle;
   placeholder: string;
@@ -91,9 +113,11 @@ interface NoteProps {
   inputRef?: Ref<HTMLTextAreaElement> | undefined;
 }
 
-function Note({ draft, placeholder, label, inputRef }: NoteProps) {
+/** A text box of one line that grows, with the pasted pictures above the words. */
+export function Note({ draft, placeholder, label, inputRef }: NoteProps) {
   return (
     <div className="note">
+      <Pictures files={draft.pictures.files} draft={draft.pictures} />
       <PencilIcon />
       <AutoTextarea
         ref={inputRef}
@@ -159,7 +183,10 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     revealFocus.current = null;
   });
 
-  const text = (draft.value.text ?? '').trim();
+  const { pictures } = draft;
+  const says = hasMessage(draft.value);
+  // A picture still on its way would be left behind.
+  const busy = action.busy || pictures.adding > 0;
   const options = item.options ?? [];
   const isChoice = item.kind === 'single_choice' || item.kind === 'multi_choice';
   const multi = item.kind === 'multi_choice';
@@ -234,23 +261,27 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
   // The answer names the version of the card it was written against: if
   // Claude rewrote the card meanwhile, the server refuses it (409). The same
   // for a pick or a verdict sent just as Claude changed the text.
-  const submit = (reply: HumanReply) =>
-    action.run((clientId) => client.reply(item.id, { ...reply, revision, readUpTo }, clientId), {
-      key: JSON.stringify(reply),
-      onSuccess: draft.clear,
-    });
-
-  const withText = (reply: HumanReply): HumanReply => (text ? { ...reply, text } : reply);
+  const submit = async (words: HumanReply) => {
+    if (busy) return;
+    const reply = { ...words, ...messageOf(draft.value) };
+    await action.run(
+      (clientId) => client.reply(item.id, { ...reply, revision, readUpTo }, clientId),
+      {
+        key: JSON.stringify(reply),
+        onSuccess: draft.clear,
+      },
+    );
+  };
 
   const sendText = () => {
-    if (!text) return nudge(textRef.current);
-    void submit({ text });
+    if (!says) return nudge(textRef.current);
+    void submit({});
   };
 
   const sendChoice = () => {
     if (otherOn && !other && choiceIds.length === 0) return nudgeOption(() => otherRef.current);
-    if (!hasPick) return text ? void submit({ text }) : nudgeOption(() => firstChoiceRef.current);
-    const reply: HumanReply = withText({});
+    if (!hasPick) return says ? void submit({}) : nudgeOption(() => firstChoiceRef.current);
+    const reply: HumanReply = {};
     if (choiceIds.length) {
       reply.choices = choiceIds;
       reply.optionsVersion = pickedAt ?? item.optionsVersion;
@@ -259,8 +290,7 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     void submit(reply);
   };
 
-  const sendVerdict = (verdict: NonNullable<HumanReply['verdict']>) =>
-    void submit(withText({ verdict }));
+  const sendVerdict = (verdict: NonNullable<HumanReply['verdict']>) => void submit({ verdict });
 
   const toggle = (id: string, on: boolean) => {
     if (action.error) action.dismiss();
@@ -292,20 +322,18 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
   if (item.kind === 'question') {
     primary = sendText;
     fields = (
-      <AutoTextarea
-        ref={textRef}
-        className="field"
+      <Field
+        draft={draft}
+        inputRef={textRef}
         rows={3}
-        value={draft.value.text ?? ''}
         placeholder={started ? 'Reply to Claude' : 'Write your answer'}
-        aria-label={started ? 'Reply to Claude' : 'Your answer'}
-        onChange={(e) => draft.update({ text: e.target.value })}
+        label={started ? 'Reply to Claude' : 'Your answer'}
       />
     );
     actions = (
       <>
         <SendHint />
-        <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={primary}>
           {started ? 'Send reply' : 'Send answer'}
         </button>
       </>
@@ -326,7 +354,7 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     actions = (
       <>
         <SendHint />
-        <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={primary}>
           Send reply
         </button>
       </>
@@ -452,8 +480,8 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     actions = (
       <>
         <SendHint />
-        <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
-          {!hasPick && text ? 'Send reply' : multi ? 'Send choices' : 'Send choice'}
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={primary}>
+          {!hasPick && says ? 'Send reply' : multi ? 'Send choices' : 'Send choice'}
         </button>
       </>
     );
@@ -471,13 +499,13 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     actions = (
       <>
         <SendHint />
-        <button type="button" className="btn btn--quiet" disabled={action.busy} onClick={sendText}>
+        <button type="button" className="btn btn--quiet" disabled={busy} onClick={sendText}>
           Send comment only
         </button>
         <button
           type="button"
           className="btn btn--outline btn--danger"
-          disabled={action.busy}
+          disabled={busy}
           onClick={() => sendVerdict('reject')}
         >
           Reject
@@ -485,7 +513,7 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
         <button
           type="button"
           className="btn btn--primary"
-          disabled={action.busy}
+          disabled={busy}
           onClick={() => sendVerdict('approve')}
         >
           Approve
@@ -504,11 +532,11 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
     );
     actions = (
       <>
-        <button type="button" className="btn btn--quiet" disabled={action.busy} onClick={sendText}>
+        <button type="button" className="btn btn--quiet" disabled={busy} onClick={sendText}>
           Send comment
         </button>
         <SendHint />
-        <button type="button" className="btn btn--primary" disabled={action.busy} onClick={primary}>
+        <button type="button" className="btn btn--primary" disabled={busy} onClick={primary}>
           Acknowledge
         </button>
       </>
@@ -521,7 +549,10 @@ export function Composer({ item, draft, action, focusCarry, readUpTo }: Composer
       className={cx('answer', nudged && 'is-nudge')}
       onAnimationEnd={() => setNudged(false)}
       onKeyDown={onSendShortcut(primary)}
+      onPaste={pictures.onPaste}
+      data-pastes
     >
+      <PictureAlert draft={pictures} />
       {fields}
       {optionsChanged && isChoice && !action.error && (
         <p className="alert" role="alert" data-tone="conflict">

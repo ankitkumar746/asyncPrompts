@@ -24,7 +24,7 @@ import Testing
     let first = drafts()
     let draft = Draft(
       picks: ["a", Answer.other], other: "Cash", text: "Hm 🙂", optionsVersion: 3,
-      verdict: .approve, revision: "m1")
+      verdict: .approve, revision: "m1", pictures: [.test("p1")])
     first["shop", "payment"] = draft
     first["blog", "payment"] = Draft(text: "Another project")
     first.save()

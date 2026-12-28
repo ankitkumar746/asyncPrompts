@@ -848,8 +848,11 @@
   grid-column: 2;
   overflow: hidden;
 }
-.proposal__decline .field {
-  min-height: 64px;
+.proposal__decline .field textarea {
+  min-height: 62px;
+}
+.proposal__decline .alert--picture {
+  margin: 0 0 10px;
 }
 .proposal__decline .proposal__actions {
   margin-top: 10px;

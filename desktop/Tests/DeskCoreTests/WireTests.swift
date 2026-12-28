@@ -160,6 +160,15 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
       try HubMessage(line: Data(line.utf8)) == .event(.cardUnreadable(project: "p", id: id)))
   }
 
+  @Test func `a picture the hub took is known by its id`() throws {
+    guard case .reply(_, let result) = try HubMessage(line: Fixtures.data("reply-add-image")) else {
+      throw Unexpected()
+    }
+    let added = try JSONDecoder().decode(AddedImage.self, from: result.get()).attachment
+    #expect(added.id == "fedcba9876543210fedcba9876543210")
+    #expect(added.name == "page.png")
+  }
+
   /// Each file was taken by the hub's own checks; the app must write the same.
   @Test(arguments: Fixtures.named("request-"))
   func `requests are what the hub takes`(name: String) throws {
@@ -198,9 +207,21 @@ private func lost(_ sent: Data, _ kept: some Encodable, part: String) throws -> 
     case "request-accept":
       return act(.resolve(item: "dark-mode", .accept, clientId: "b6"))
     case "request-prompt":
-      return act(.prompt("Add a CSV export.", session: nil, clientId: "b7"))
+      return act(.prompt("Add a CSV export.", pictures: nil, session: nil, clientId: "b7"))
     case "request-prompt-named":
-      return act(.prompt("Add a CSV export.", session: "fedcba9876543210", clientId: "b8"))
+      return act(.prompt("Add a CSV export.", pictures: nil, session: "fedcba9876543210", clientId: "b8"))
+    case "request-prompt-picture":
+      return act(
+        .prompt("", pictures: ["fedcba9876543210fedcba9876543210"], session: nil, clientId: "b9"))
+    case "request-reply-picture":
+      return act(
+        .reply(
+          item: "shop-name",
+          ReplyInput(clientId: "b10", attachments: ["fedcba9876543210fedcba9876543210"])))
+    case "request-add-image":
+      return act(.addImage(name: "page.png", base64: "iVBORw0KGgoAAAAA"))
+    case "request-remove-image":
+      return act(.removeImage(attachment: "fedcba9876543210fedcba9876543210"))
     case "request-image": return act(.image(attachment: "0123456789abcdef0123456789abcdef"))
     case "request-link": return act(.link)
     case "request-later": return act(.later(item: "payment", true))

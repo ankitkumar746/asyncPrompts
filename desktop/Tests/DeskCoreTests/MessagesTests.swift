@@ -102,7 +102,7 @@ import Testing
     hub.answer = { _ in try Self.reply(card) }
     desk.message = "  Add a CSV export\n"
     await desk.sendMessage()
-    guard case .prompt("Add a CSV export", "a", _) = hub.asked.first else { throw Unexpected() }
+    guard case .prompt("Add a CSV export", nil, "a", _) = hub.asked.first else { throw Unexpected() }
     #expect(desk.message.isEmpty)
     #expect(desk.messages.map(\.message.text) == ["Add a CSV export"])
     #expect(desk.messageError == nil)
@@ -134,7 +134,7 @@ import Testing
     #expect(desk.message == "Hi")
     #expect(desk.messageError != nil)
     await desk.sendMessage()
-    let ids = hub.asked.map { if case .prompt(_, _, let id) = $0 { id } else { "" } }
+    let ids = hub.asked.map { if case .prompt(_, _, _, let id) = $0 { id } else { "" } }
     #expect(ids.count == 2 && ids[0] == ids[1])
   }
 
@@ -142,7 +142,7 @@ import Testing
     open(Self.session("a"))
     desk.message = "Hi"
     await desk.sendMessage()
-    guard case .prompt(_, _, let id) = hub.asked.first else { throw Unexpected() }
+    guard case .prompt(_, _, _, let id) = hub.asked.first else { throw Unexpected() }
     load(try kept(clientId: id, ">Hi"))
     #expect(desk.message.isEmpty)
     #expect(desk.messageError == nil)

@@ -7,20 +7,24 @@ import {
   useState,
 } from 'react';
 import type { Client } from '../api/client';
-import type { ItemView, LiveSession, Message } from '../api/types';
+import type { AttachmentRef, ItemView, LiveSession, Message } from '../api/types';
 import { useAction } from '../hooks/useAction';
+import { messageOf } from '../hooks/useDraft';
+import { usePictures } from '../hooks/usePictures';
 import { setBarHeight } from '../lib/barHeight';
 import { clock, cx } from '../lib/format';
 import { useSession } from '../session';
 import { AutoTextarea } from './AutoTextarea';
 import { FullScreenButton, FullScreenPanel, useCardInHash } from './FullScreen';
 import { ChevronIcon } from './Icons';
+import { Pictures } from './Pictures';
 import { Prose } from './Prose';
 import { Ticks } from './Thread';
 
 const OPEN_KEY = 'asyncPrompts.promptPanel';
 const HEIGHT_KEY = 'asyncPrompts.promptHeight';
 const draftKey = (project: string) => `asyncPrompts.promptDraft.${project}`;
+const picturesKey = (project: string) => `asyncPrompts.promptPictures.${project}`;
 const seenKey = (project: string) => `asyncPrompts.promptSeen.${project}`;
 /** The latest messages shown before "Earlier (n)". */
 const RECENT = 6;
@@ -39,6 +43,14 @@ const write = (key: string, value: string | null) => {
     else localStorage.setItem(key, value);
   } catch {
     // Storage blocked: it still works for this page.
+  }
+};
+
+const readPictures = (project: string): readonly AttachmentRef[] => {
+  try {
+    return JSON.parse(read(picturesKey(project)) ?? '[]') as AttachmentRef[];
+  } catch {
+    return [];
   }
 };
 
@@ -145,6 +157,20 @@ export function PromptBar({
     write(draftKey(project), value || null);
   };
 
+  const [files, setFiles] = useState(() => readPictures(project));
+  const latestFiles = useRef(files);
+  const changeFiles = useCallback(
+    (edit: (now: readonly AttachmentRef[]) => readonly AttachmentRef[]) => {
+      const next = edit(latestFiles.current);
+      latestFiles.current = next;
+      setFiles(next);
+      write(picturesKey(project), next.length ? JSON.stringify(next) : null);
+    },
+    [project],
+  );
+  const pictures = usePictures(client, files, changeFiles);
+  const message = messageOf({ text, pictures: files });
+
   // A picked session that ended falls back to the latest.
   const picked = sessions.find((s) => s.id === chosen);
   const target = picked ?? sessions[0];
@@ -163,12 +189,15 @@ export function PromptBar({
   }, [showing, lastAgent, seen, project]);
 
   const send = async () => {
-    const body = text.trim();
-    if (!body || blocked || action.busy) return;
-    const ok = await action.run((clientId) => client.prompt(body, picked?.id, clientId), {
-      key: `${picked?.id ?? ''}:${body}`,
+    if (!message || pictures.adding || blocked || action.busy) return;
+    const ok = await action.run((clientId) => client.prompt(message, picked?.id, clientId), {
+      key: `${picked?.id ?? ''}:${JSON.stringify(message)}`,
       serverText: true,
-      onSuccess: () => changeText(''),
+      onSuccess: () => {
+        changeText('');
+        changeFiles(() => []);
+        pictures.dismiss();
+      },
     });
     if (ok && !full) setOpen(true);
   };
@@ -207,6 +236,7 @@ export function PromptBar({
       onShowEarlier={() => setShowEarlier(true)}
     />
   );
+  const problem = action.error?.text ?? pictures.error;
   const heading = `Your messages · ${projectName}`;
   const bar = (
     <form
@@ -215,7 +245,10 @@ export function PromptBar({
         e.preventDefault();
         void send();
       }}
+      onPaste={pictures.onPaste}
+      data-pastes
     >
+      <Pictures files={files} draft={pictures} />
       {!open && !full && (
         <button
           type="button"
@@ -291,13 +324,13 @@ export function PromptBar({
       <button
         type="submit"
         className="btn btn--primary pbar__send"
-        disabled={Boolean(blocked) || !text.trim() || action.busy}
+        disabled={Boolean(blocked) || !message || pictures.adding > 0 || action.busy}
       >
         Send
       </button>
-      {(blocked || action.error) && (
-        <p className="pbar__note" role={action.error ? 'alert' : 'status'}>
-          {action.error?.text ?? blocked}
+      {(blocked || problem) && (
+        <p className="pbar__note" role={problem ? 'alert' : 'status'}>
+          {problem ?? blocked}
         </p>
       )}
     </form>
@@ -417,7 +450,10 @@ function Conversation({
                 {m.author === 'human' && m.delivery && <Ticks state={m.delivery} gone={gone} />}
               </div>
               {m.author === 'human' ? (
-                <p className="pmsg__bubble">{m.text}</p>
+                <div className="pmsg__bubble">
+                  <Pictures files={m.attachments} />
+                  {m.text && <p>{m.text}</p>}
+                </div>
               ) : (
                 <Prose className="pmsg__text" source={m.text ?? agentEventText(m)} />
               )}

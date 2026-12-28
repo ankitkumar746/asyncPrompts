@@ -4,7 +4,7 @@
  * in-process session and a thin relay in front of the hub.
  */
 
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult, ImageContent } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import type { AgentActivity } from '../core/activity.js';
 import { ATTACHMENT_LIMITS, AttachmentStore } from '../core/attachments.js';
@@ -23,6 +23,7 @@ import { type SessionStore, statusOf } from '../core/store.js';
 import { summaryView } from '../core/summary.js';
 import type { AttachmentRef } from '../core/types.js';
 import { AGENT_KINDS } from '../core/types.js';
+import { log } from '../log.js';
 import { ASK_EXAMPLES } from './examples.js';
 import type { FileReader, ReadFile } from './files.js';
 import {
@@ -30,7 +31,9 @@ import {
   formatEntries,
   formatHumanEvent,
   formatItem,
+  pictureId,
   unblocked,
+  viewImages,
   type WaitingOn,
   withPiggyback,
 } from './format.js';
@@ -117,6 +120,9 @@ const attachmentsParam = z
   .describe(
     'Image files to show (PNG, JPEG, GIF or WebP, up to 5 MB each), e.g. screenshots or charts. Paths inside the project folder or the system temp folder.',
   );
+
+/** Of images in one result, in base64: it must fit a line from the hub (MAX_LINE_BYTES, 8 MB). */
+const IMAGE_RESULT_BYTES = 7 * 1024 * 1024;
 
 const MAX_WAIT_SECONDS = 600;
 
@@ -320,6 +326,7 @@ export type ToolName =
   | 'resolve'
   | 'get_updates'
   | 'list_items'
+  | 'view_images'
   | 'ui_link'
   | 'hook_activity';
 
@@ -420,6 +427,19 @@ export const TOOL_DEFS = {
       item_id: slugSchema.optional(),
     },
   },
+  view_images: {
+    title: 'See pictures from a card',
+    description:
+      "Look at pictures on a card, such as ones the human pasted into an answer. The answer (or list_items) gives each picture's id. If they don't all fit in one result, it says how to get the rest.",
+    inputSchema: {
+      item_id: slugSchema,
+      images: z
+        .array(z.string().regex(/^[0-9a-f]{8,32}$/))
+        .min(1)
+        .max(ATTACHMENT_LIMITS.perMessage)
+        .describe('Picture ids, as the answer gives them.'),
+    },
+  },
   ui_link: {
     title: 'Link to the asyncPrompts page',
     description:
@@ -433,6 +453,9 @@ export const TOOL_DEFS = {
     inputSchema: { state: z.enum(['busy', 'idle']) },
   },
 } satisfies Record<ToolName, ToolDef>;
+
+/** What a handler tells Claude: text, and images after it. */
+type Told = string | { text: string; images: ImageContent[] };
 
 type Args<N extends ToolName> = z.infer<z.ZodObject<(typeof TOOL_DEFS)[N]['inputSchema']>>;
 
@@ -547,7 +570,7 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
    * anything piggybacked on it would be marked delivered but never seen.
    */
   const tool =
-    <A>(handler: (args: A, signal: AbortSignal) => Promise<string> | string) =>
+    <A>(handler: (args: A, signal: AbortSignal) => Promise<Told> | Told) =>
     async (args: A, signal: AbortSignal): Promise<CallToolResult> => {
       activity.busy('tool'); // a tool call means the agent is mid-turn
       const piggyback = (t: string) =>
@@ -555,7 +578,10 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
           ? t
           : `${withPiggyback(t, inbox.takePiggyback(), waitingOn)}${earlierNote()}`;
       try {
-        return text(piggyback(await handler(args, signal)));
+        const told = await handler(args, signal);
+        if (typeof told === 'string') return text(piggyback(told));
+        const result = text(piggyback(told.text));
+        return { ...result, content: [...result.content, ...told.images] };
       } catch (error) {
         if (error instanceof DomainError || error instanceof z.ZodError) {
           return failure(piggyback(toolErrorText(error)));
@@ -607,6 +633,24 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
       store.attachments.remove(added);
       throw error;
     }
+  };
+
+  /** One image's bytes, in base64. */
+  const readImage = async (ref: AttachmentRef): Promise<string> => {
+    const bytes = await store.attachments
+      .get(ref.id)
+      ?.read()
+      .catch((error: unknown) => {
+        log.error('could not read an image:', error);
+        return undefined;
+      });
+    if (!bytes) {
+      throw new DomainError(
+        'not_found',
+        `Picture ${pictureId(ref)} can no longer be read. Ask the human to paste it again.`,
+      );
+    }
+    return Buffer.from(bytes).toString('base64');
   };
 
   const deliveryHint = () => {
@@ -781,6 +825,39 @@ export function createToolHandlers(ctx: ToolContext): ToolHandlers {
           items.some((i) => i.owner !== sessionId && !ctx.isLive(i.owner)) ? [EARLIER_ANSWERS] : [],
         )
         .join('\n\n');
+    }),
+
+    view_images: tool(async ({ item_id, images: wanted }: Args<'view_images'>) => {
+      const item = store.get(item_id);
+      if (!item) throw notFound(item_id);
+      const onCard = item.thread.flatMap((m) => m.attachments ?? []);
+      const refs = wanted.map((id) => {
+        const ref = onCard.find((r) => r.id.startsWith(id));
+        if (ref) return ref;
+        throw new DomainError(
+          'not_found',
+          `Card "${item_id}" has no picture "${id}". Call list_items(item_id="${item_id}") to see the ids.`,
+        );
+      });
+      const images: ImageContent[] = [];
+      let bytes = 0;
+      for (const ref of refs) {
+        const size = Math.ceil(ref.size / 3) * 4;
+        // One alone always fits: the limit on an image is 5 MB.
+        if (images.length > 0 && bytes + size > IMAGE_RESULT_BYTES) break;
+        const data = await readImage(ref);
+        images.push({ type: 'image', mimeType: ref.mime, data });
+        bytes += size;
+      }
+      const shown = refs.slice(0, images.length);
+      const rest = refs.slice(images.length);
+      return {
+        text: [
+          `Pictures on "${item_id}", in this order: ${shown.map((r) => `${pictureId(r)} (${r.name})`).join(', ')}.`,
+          ...(rest.length ? [`Not all fit. For the rest: ${viewImages(item_id, rest)}.`] : []),
+        ].join('\n'),
+        images,
+      };
     }),
 
     ui_link: tool(async () => {

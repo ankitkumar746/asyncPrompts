@@ -270,12 +270,17 @@ instructions.
 | `summarize`   | Answer your Summarize press on a card with one summary of its conversation; the older messages then fold away (or go, per your setting).          |
 | `resolve`     | Propose, accept or decline closing a card, or reopen one.                                                                                         |
 | `get_updates` | Fetch answers it hasn't seen yet. Can wait for one (the fallback when live delivery is off).                                                      |
+| `view_images` | Look at the pictures you pasted into an answer or a message.                                                                                      |
 | `list_items`  | Re-read every card after a long session.                                                                                                          |
 | `ui_link`     | Give you the page's link again, for example if you closed the tab or the link expired.                                                            |
 
 Card types: **question** (free text), **single choice**, **multiple choice**
 (optionally with "Other"), **suggestion** (approve or reject) and **result**
 (acknowledge or comment).
+
+You can paste pictures into any answer or message with ⌘V (Ctrl+V): up to 6 at a
+time, with or without text. Large ones are made smaller first. Claude looks at
+them when it reads your answer.
 
 Messages you send from the prompt bar reach Claude like answers, on a card of
 kind **prompt** (one per session, started only by you). Claude treats each as a

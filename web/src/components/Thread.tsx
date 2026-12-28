@@ -8,6 +8,7 @@ import { useSession } from '../session';
 import { Attachments } from './Attachments';
 import { CopyButton } from './CopyButton';
 import { CheckIcon, CrossIcon, PencilIcon, TicksIcon } from './Icons';
+import { Pictures } from './Pictures';
 import { Inline, Prose } from './Prose';
 import { DeleteEarlier } from './Summarize';
 
@@ -100,6 +101,7 @@ function HumanMessage({ m, fresh, gone }: { m: Message; fresh: boolean; gone: bo
             <span>{m.other}</span>
           </span>
         )}
+        <Pictures files={m.attachments} />
         {m.text && <p>{m.text}</p>}
       </div>
       <div className="msg__meta">

@@ -17,7 +17,7 @@ extension Item {
 /// What the app knows: the projects, the cards of the one it shows, and what
 /// the human is answering. Fed with the hub's events through `apply`.
 @MainActor @Observable public final class Desk {
-  private struct CardKey: Hashable {
+  struct CardKey: Hashable {
     var project: String
     var item: String
   }
@@ -65,7 +65,7 @@ extension Item {
     if isAll { return project == Self.all ? nil : project + "/" + item }
     return project == current ? item : nil
   }
-  private func key(of id: String) -> CardKey? {
+  func key(of id: String) -> CardKey? {
     if id == Drafts.message { return partner.map { CardKey(project: $0, item: id) } }
     guard isAll else { return current.map { CardKey(project: $0, item: id) } }
     guard let slash = id.firstIndex(of: "/") else { return nil }
@@ -102,7 +102,7 @@ extension Item {
     Listing(change: changes, list: lists[project] ?? 0)
   }
 
-  private let hub: any HubSending
+  let hub: any HubSending
   public let drafts: Drafts
 
   public init(hub: any HubSending, drafts: Drafts) {
@@ -282,6 +282,7 @@ extension Item {
       arrived(attempt, key)
     }
     if item.status == .resolved, item.kind != .prompt {
+      giveBack(drafts[project, key.item].pictures, to: project)
       drafts.remove(project, key.item)
       failed[key] = nil
     }
@@ -365,8 +366,10 @@ extension Item {
 
   /// The `clientId` each card waits for, until its reply or the card says it arrived.
   private var sending: [CardKey: String] = [:]
-  /// Why an answer was not sent.
-  private var failed: [CardKey: String] = [:]
+  /// Why an answer was not sent, or a picture not added to it.
+  var failed: [CardKey: String] = [:]
+  /// Pasted pictures on their way to the hub, the first one now (`Pasting.swift`).
+  var pasted: [(key: CardKey, picture: PastedPicture)] = []
 
   /// What went wrong, per card that is shown, in plain words.
   public var errors: [String: String] {
@@ -491,6 +494,10 @@ extension Item {
     // Its draft went when it was closed, so nothing can be tried again.
     let id = id(of: key.item, in: key.project)
     let isClosed = id.flatMap { cards[$0] }?.status == .resolved
+    if error.code == "invalid", attempt.answer?.attachments != nil {
+      failed[key] = Self.pictureRefused
+      return
+    }
     failed[key] =
       key.item == Drafts.message
       ? error.aboutMessages : (isClosed ? HubError.closed : error).inPlainWords

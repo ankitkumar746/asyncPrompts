@@ -28,9 +28,11 @@ export const AGENT_EVENT: Partial<Record<Message['event'], string>> = {
 /** One message's own words: Claude's Markdown as written; your picks, then your text. */
 export function messageText(m: Message): string {
   if (m.author === 'agent') return m.text ?? '';
+  const pictures = m.attachments?.length;
   const lines = [
     ...(m.choices ?? []).map((c) => c.label),
     ...(m.other ? [m.other] : []),
+    ...(pictures ? [`[${pictures} picture${pictures > 1 ? 's' : ''}]`] : []),
     ...(m.text ? [m.text] : []),
   ];
   if (lines.length === 0 && m.verdict) lines.push(VERDICT_LABEL[m.verdict]);
