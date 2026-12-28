@@ -51,6 +51,7 @@ struct CardBody: View {
     }
     .foregroundStyle(Type.ink).padding(.horizontal, 32)
     .padding(.top, Self.above).padding(.bottom, Self.below)
+    .modifier(EmptyPaper(id: item.id))
     .environment(\.openURL, window.openLink(from: item.id))
     .accessibilityElement(children: .contain).accessibilityLabel(Text(verbatim: item.shownTitle))
     .modifier(OnScreen(id: item.id))
@@ -160,6 +161,21 @@ struct HeadingArea: ViewModifier {
       content.simultaneousGesture(click)
     } else {
       content.contentShape(.rect).gesture(click)
+    }
+  }
+}
+
+/// A double-click on the card's paper, up to its edges, does the same. It lies behind
+/// everything on the card, so it gets only the clicks that nothing else takes.
+struct EmptyPaper: ViewModifier {
+  let id: String
+  @Environment(WindowParts.self) private var window
+
+  func body(content: Content) -> some View {
+    content.background {
+      Color.clear.contentShape(.rect)
+        .onTapGesture { window.clickHeading(of: id, inList: false) }
+        .accessibilityHidden(true)
     }
   }
 }

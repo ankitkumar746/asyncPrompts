@@ -44,6 +44,7 @@ struct BigCard: View {
         }
         .id(big.id)
         .frame(width: frame.width, height: frame.height)
+        .modifier(EmptyPaper(id: big.id))
         .background(Type.paper).coordinateSpace(.named(ListView.space))
         .spot(.big, in: window)
         .transition(
@@ -155,7 +156,7 @@ private struct Beside: View {
       }
       .frame(maxHeight: .infinity, alignment: .top)
       .padding(.horizontal, 28).padding(.vertical, 26)
-      .frame(width: min(420, width * 0.34)).background(Type.field)
+      .frame(width: min(420, width * 0.34)).background(Type.field.allowsHitTesting(false))
       .overlay(alignment: .leading) { Type.rule.frame(width: 1) }
     }
     .foregroundStyle(Type.ink)
