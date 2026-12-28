@@ -164,6 +164,11 @@ function agentResponse(
     return { text: `On it: "${(m.text ?? '').slice(0, 80)}". I will report back here.` };
   }
   if (m.text && CLARIFY.test(m.text) && !m.choices && !m.verdict) {
+    if (item.id === 'drop-coupons') {
+      return {
+        text: "Sure, here's more detail. The query comes from host `10.0.4.7` once a night. It only reads, and nothing in this repo runs there, so my guess is an old report.\n\nIf that report matters to someone, it stops working after the drop. The dump in `backups/` can bring the table back.",
+      };
+    }
     return {
       text: `Sure, here's more detail on **${item.title.replace(/`/g, '')}**.\n\nRight now both strategies exist and neither is wired in. Whatever you pick becomes the single code path, and I'll delete the other with its tests. Nothing ships until you confirm.`,
     };
