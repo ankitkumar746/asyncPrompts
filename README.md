@@ -10,7 +10,7 @@ you left off.
 
 A local web inbox for [Claude Code](https://claude.com/claude-code) (and other MCP clients).
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/topics.gif" alt="Opening one topic and asking Claude to explain, switching to another topic and picking an option, then coming back to find Claude's answer inside the first card and resolving it" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/ffe0a1311a40a644bab81848e327a252020c9487/asyncPrompts/gif/web.gif" alt="Showing only the P1 cards, asking Claude about one, answering another while it works, reading Claude's answer inside the first card, agreeing to close both under Review, then switching to the dark theme and another project" width="860" />
 
 </div>
 
@@ -59,8 +59,6 @@ check, all at once. In the chat they share one scroll:
 
 ### Every project on one page
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/projects.gif" alt="Switching between three projects in the sidebar, collapsing it to a strip, and switching between light and dark themes" width="860" />
-
 - Each folder Claude works in is listed with its state and how many cards need you.
   Pin projects to the top, and reorder them by dragging, ⌥↑ / ⌥↓, or the ⋯ menu.
 - Message Claude from the page: the bar at the bottom sends a new task or a
@@ -72,16 +70,12 @@ check, all at once. In the chat they share one scroll:
 
 ### Cards you can answer cold
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/rich.gif" alt="Opening More on a suggestion to show highlighted SQL with a copy button and a sequence diagram, then a results table" width="860" />
-
 - The question, a short background and what each option leads to are always
   shown. Evidence is one click away under **More**.
 - Tables, highlighted code, [Mermaid](https://mermaid.js.org) diagrams and screenshots.
 - Copy any message, or a whole card's conversation as Markdown.
 
 ### Stay on top of many cards
-
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/focus.gif" alt="Filtering to P1 cards, opening one, viewing it full screen and returning" width="860" />
 
 - Claude marks each card P1–P3 (with a reason); your own priority wins.
   Filter by priority, or pin a card to the top.
@@ -207,7 +201,7 @@ Plan limits appear after Claude's first reply in a session.
 
 ### Optional: your cards on the Mac desktop
 
-<img src="https://raw.githubusercontent.com/ankitkumar746/media/0e6cf3f2bd772e44284d1888847c3ae8499f1075/asyncPrompts/gif/desktop.gif" alt="Clicking the tab at the edge of the screen, answering a card that flies to Claude, double-clicking the next one to make it big, then showing the P1 cards of every project and going back to work with Esc" width="860" />
+<img src="https://raw.githubusercontent.com/ankitkumar746/media/ffe0a1311a40a644bab81848e327a252020c9487/asyncPrompts/gif/mac-app.gif" alt="Clicking the tab at the edge of the screen, answering a card that flies to Claude, pasting a screenshot into the next, switching to dark, answering a card made big, agreeing to close one under Review, and going back to work with Esc" width="860" />
 
 A small tab at the edge of the screen shows how many cards wait for you. Click it,
 or press ⌃⌥Space, and they lie over whatever app you are in: answer, and Esc takes
@@ -396,8 +390,8 @@ npm ci
 npm run demo       # API + scripted agent on :4545
 npm run dev:web    # Vite dev server with hot reload, proxied to :4545
 npm run ci         # lint → typecheck → tests → build → e2e (all local)
-npm run media      # record the README GIFs into .media/ to review
-npm run media:publish  # push them to the shared media repo (github.com/ankitkumar746/media)
+npm run media      # record the README's GIF of the page into .media/ to review
+npm run media:publish  # push it to the shared media repo (github.com/ankitkumar746/media)
 ```
 
 The end-to-end tests and media capture use your installed **Google Chrome**
